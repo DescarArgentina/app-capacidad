@@ -1,0 +1,207 @@
+/**
+ * Calendario laboral y aritmetica de semanas.
+ *
+ * Decisiones que implementa (ver DECISIONES.md):
+ *  - D5: el motor trabaja en semanas, pero prorratea la primera y la ultima semana
+ *        por dias habiles reales, y devuelve fechas exactas al dia.
+ *  - D6: dias habiles = lunes a viernes. Los sabados trabajados NO son un sexto dia
+ *        habil: entran como horas extra de la semana.
+ *
+ * Todas las fechas se manejan como `YYYY-MM-DD` interpretadas en UTC, para que el
+ * resultado no dependa de la zona horaria ni del horario de verano de la maquina.
+ */
+
+import type { ISODate, SemanaISO } from './tipos';
+
+export const DIAS_HABILES_POR_SEMANA = 5;
+
+const MS_POR_DIA = 86_400_000;
+const RE_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Convierte `YYYY-MM-DD` a un `Date` a medianoche UTC. */
+export function aFecha(iso: ISODate): Date {
+  if (!RE_ISO.test(iso)) {
+    throw new Error(`Fecha invalida: "${iso}". Se espera el formato YYYY-MM-DD.`);
+  }
+  const anio = Number(iso.slice(0, 4));
+  const mes = Number(iso.slice(5, 7));
+  const dia = Number(iso.slice(8, 10));
+  const d = new Date(Date.UTC(anio, mes - 1, dia));
+  if (
+    d.getUTCFullYear() !== anio ||
+    d.getUTCMonth() !== mes - 1 ||
+    d.getUTCDate() !== dia
+  ) {
+    throw new Error(`Fecha inexistente en el calendario: "${iso}".`);
+  }
+  return d;
+}
+
+/** Convierte un `Date` a `YYYY-MM-DD` usando sus componentes UTC. */
+export function aISO(d: Date): ISODate {
+  const anio = String(d.getUTCFullYear()).padStart(4, '0');
+  const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dia = String(d.getUTCDate()).padStart(2, '0');
+  return `${anio}-${mes}-${dia}`;
+}
+
+export function sumarDias(iso: ISODate, dias: number): ISODate {
+  return aISO(new Date(aFecha(iso).getTime() + dias * MS_POR_DIA));
+}
+
+/** Cantidad de dias calendario de `desde` a `hasta` (negativa si `hasta` es anterior). */
+export function diferenciaEnDias(desde: ISODate, hasta: ISODate): number {
+  return Math.round((aFecha(hasta).getTime() - aFecha(desde).getTime()) / MS_POR_DIA);
+}
+
+/** 1 = lunes ... 7 = domingo (numeracion ISO). */
+export function diaDeSemanaISO(iso: ISODate): number {
+  const dow = aFecha(iso).getUTCDay(); // 0 = domingo
+  return dow === 0 ? 7 : dow;
+}
+
+/** Lunes de la semana a la que pertenece la fecha. */
+export function lunesDe(iso: ISODate): SemanaISO {
+  return sumarDias(iso, -(diaDeSemanaISO(iso) - 1));
+}
+
+/** Viernes (ultimo dia habil) de la semana a la que pertenece la fecha. */
+export function viernesDe(iso: ISODate): ISODate {
+  return sumarDias(lunesDe(iso), DIAS_HABILES_POR_SEMANA - 1);
+}
+
+/** Domingo (ultimo dia calendario) de la semana. */
+export function domingoDe(iso: ISODate): ISODate {
+  return sumarDias(lunesDe(iso), 6);
+}
+
+/** Lunes a viernes son habiles; sabado y domingo no (D6). */
+export function esDiaHabil(iso: ISODate): boolean {
+  return diaDeSemanaISO(iso) <= DIAS_HABILES_POR_SEMANA;
+}
+
+/** Lista de lunes, en orden, desde la semana de `desde` hasta la semana de `hasta`. */
+export function semanasEntre(desde: ISODate, hasta: ISODate): SemanaISO[] {
+  const primera = lunesDe(desde);
+  const ultima = lunesDe(hasta);
+  if (diferenciaEnDias(primera, ultima) < 0) return [];
+  const semanas: SemanaISO[] = [];
+  for (let s = primera; diferenciaEnDias(s, ultima) >= 0; s = sumarDias(s, 7)) {
+    semanas.push(s);
+  }
+  return semanas;
+}
+
+/** `n` semanas consecutivas empezando en la semana de `desde`. */
+export function semanasDesde(desde: ISODate, cantidad: number): SemanaISO[] {
+  const primera = lunesDe(desde);
+  return Array.from({ length: Math.max(0, cantidad) }, (_, i) => sumarDias(primera, i * 7));
+}
+
+// ---------------------------------------------------------------------------
+// Interseccion de rangos y prorrateo de semanas parciales (D5)
+// ---------------------------------------------------------------------------
+
+/** Rango de fechas inclusivo. `null` en un extremo significa "abierto". */
+export interface Rango {
+  desde: ISODate | null;
+  hasta: ISODate | null;
+}
+
+function maxFecha(a: ISODate, b: ISODate): ISODate {
+  return diferenciaEnDias(a, b) > 0 ? b : a;
+}
+
+function minFecha(a: ISODate, b: ISODate): ISODate {
+  return diferenciaEnDias(a, b) < 0 ? b : a;
+}
+
+/**
+ * Dias habiles (lunes a viernes) de una semana que caen dentro de `rango`.
+ * Devuelve la lista de fechas, en orden.
+ */
+export function diasHabilesDeSemanaEn(semana: SemanaISO, rango: Rango): ISODate[] {
+  const lunes = lunesDe(semana);
+  const viernes = sumarDias(lunes, DIAS_HABILES_POR_SEMANA - 1);
+
+  const inicio = rango.desde ? maxFecha(lunes, rango.desde) : lunes;
+  const fin = rango.hasta ? minFecha(viernes, rango.hasta) : viernes;
+  if (diferenciaEnDias(inicio, fin) < 0) return [];
+
+  const dias: ISODate[] = [];
+  for (let d = inicio; diferenciaEnDias(d, fin) >= 0; d = sumarDias(d, 1)) {
+    if (esDiaHabil(d)) dias.push(d);
+  }
+  return dias;
+}
+
+/**
+ * Fraccion de la semana cubierta por `rango`, medida en dias habiles: 0 .. 1.
+ *
+ * Es el mecanismo del prorrateo de la seccion 10: un proyecto que arranca miercoles
+ * cubre 3 de los 5 dias habiles de su primera semana, o sea 0.6 de esa semana.
+ */
+export function fraccionHabilDeSemana(semana: SemanaISO, rango: Rango): number {
+  return diasHabilesDeSemanaEn(semana, rango).length / DIAS_HABILES_POR_SEMANA;
+}
+
+/** `true` si el rango toca al menos un dia habil de la semana. */
+export function rangoTocaSemana(semana: SemanaISO, rango: Rango): boolean {
+  return diasHabilesDeSemanaEn(semana, rango).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Fecha exacta de finalizacion dentro de una semana (seccion 10, D5)
+// ---------------------------------------------------------------------------
+
+/**
+ * Traduce "se necesito la fraccion `proporcion` de los dias habiles disponibles de esta
+ * semana" a una fecha exacta al dia.
+ *
+ * `diasDisponibles` son los dias habiles de la semana en los que efectivamente se pudo
+ * trabajar (ya recortados por la vigencia del proyecto). Se toma el dia en el que se
+ * agota el trabajo: con `proporcion = 0.5` sobre 4 dias disponibles, la tarea termina
+ * dentro del 2do de esos dias, y la fecha devuelta es ese dia.
+ *
+ * Se devuelve `null` si la semana no tenia ningun dia habil disponible.
+ */
+export function diaDeCorteEnSemana(
+  diasDisponibles: readonly ISODate[],
+  proporcion: number,
+): ISODate | null {
+  if (diasDisponibles.length === 0) return null;
+  const prop = Math.min(Math.max(proporcion, 0), 1);
+  // `ceil` porque un trabajo que ocupa "1.2 dias" termina durante el 2do dia,
+  // no al cerrar el 1ro. Piso en 1 para que una proporcion > 0 nunca caiga antes
+  // del primer dia disponible.
+  const indice = Math.max(1, Math.ceil(prop * diasDisponibles.length)) - 1;
+  return diasDisponibles[Math.min(indice, diasDisponibles.length - 1)]!;
+}
+
+// ---------------------------------------------------------------------------
+// Trimestres (base del factor estacional, D8)
+// ---------------------------------------------------------------------------
+
+export interface Trimestre {
+  anio: number;
+  /** 1 a 4. */
+  numero: number;
+  /** Clave estable `2026-T3`, para agrupar un trimestre concreto. */
+  clave: string;
+}
+
+export function trimestreDe(iso: ISODate): Trimestre {
+  const d = aFecha(iso);
+  const anio = d.getUTCFullYear();
+  const numero = Math.floor(d.getUTCMonth() / 3) + 1;
+  return { anio, numero, clave: `${anio}-T${numero}` };
+}
+
+/**
+ * Numero de trimestre (1..4) sin el anio. El factor estacional se calcula por numero de
+ * trimestre para poder proyectar, por ejemplo, "los terceros trimestres suelen tener
+ * mas licencias" hacia un tercer trimestre futuro (seccion 9).
+ */
+export function numeroTrimestreDe(iso: ISODate): number {
+  return trimestreDe(iso).numero;
+}

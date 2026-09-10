@@ -1,0 +1,150 @@
+/**
+ * Apertura de la base de datos y carga inicial de catálogos.
+ *
+ * SQLite en un único archivo local (D2). El esquema vive en `esquema.sql` y se
+ * aplica de forma idempotente al abrir, así que arrancar de cero y arrancar sobre
+ * una base existente siguen el mismo camino.
+ */
+
+import Database from 'better-sqlite3';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type BaseDatos = Database.Database;
+
+const AQUI = dirname(fileURLToPath(import.meta.url));
+
+/** Usuario con el que se atribuyen los cambios mientras no haya login (sección 23). */
+export const USUARIO_SISTEMA = 'sistema';
+/** Usuario con el que se atribuyen los registros creados por el importador. */
+export const USUARIO_IMPORTACION = 'importacion';
+
+/** Ruta por omisión del archivo de base de datos, en la raíz del proyecto. */
+export function rutaBasePorOmision(): string {
+  return resolve(AQUI, '../../datos/capacidad.db');
+}
+
+export function ahora(): string {
+  return new Date().toISOString();
+}
+
+export function nuevoId(): string {
+  return crypto.randomUUID();
+}
+
+/**
+ * Estados mínimos de cotización (sección 15). Viven en una tabla, así que la lista
+ * se puede ampliar desde la aplicación sin tocar código.
+ */
+const ESTADOS_COTIZACION: ReadonlyArray<{ nombre: string; orden: number; esTerminal: boolean }> = [
+  { nombre: 'Borrador', orden: 10, esTerminal: false },
+  { nombre: 'En analisis', orden: 20, esTerminal: false },
+  { nombre: 'Cotizada', orden: 30, esTerminal: false },
+  { nombre: 'Probable', orden: 40, esTerminal: false },
+  { nombre: 'Aprobada', orden: 50, esTerminal: false },
+  { nombre: 'Rechazada', orden: 60, esTerminal: true },
+  { nombre: 'Convertida en proyecto', orden: 70, esTerminal: true },
+  { nombre: 'Cancelada', orden: 80, esTerminal: true },
+];
+
+/** Tipos de ausencia que trae el Excel de origen. La lista es ampliable (sección 22). */
+const TIPOS_AUSENCIA: ReadonlyArray<{ clave: string; etiqueta: string; orden: number }> = [
+  { clave: 'vacaciones', etiqueta: 'Vacaciones', orden: 10 },
+  { clave: 'enfermedad', etiqueta: 'Enfermedad', orden: 20 },
+  { clave: 'estudio', etiqueta: 'Estudio', orden: 30 },
+  { clave: 'otros', etiqueta: 'Otros', orden: 40 },
+];
+
+export interface OpcionesApertura {
+  ruta?: string;
+  /** `true` para una base en memoria (se usa en las pruebas automatizadas). */
+  enMemoria?: boolean;
+}
+
+export function abrirBase(opciones: OpcionesApertura = {}): BaseDatos {
+  const ruta = opciones.enMemoria === true ? ':memory:' : (opciones.ruta ?? rutaBasePorOmision());
+
+  // Crea la carpeta contenedora si todavía no existe.
+  if (ruta !== ':memory:') mkdirSync(dirname(ruta), { recursive: true });
+
+  const db = new Database(ruta);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+
+  const esquema = readFileSync(resolve(AQUI, 'esquema.sql'), 'utf8');
+  db.exec(esquema);
+
+  sembrarCatalogos(db);
+  return db;
+}
+
+function sembrarCatalogos(db: BaseDatos): void {
+  const momento = ahora();
+
+  const insertarUsuario = db.prepare(
+    `INSERT INTO usuario (id, nombre, email, activo, creado_en)
+     VALUES (?, ?, NULL, 1, ?)
+     ON CONFLICT(id) DO NOTHING`,
+  );
+  insertarUsuario.run(USUARIO_SISTEMA, 'Sistema', momento);
+  insertarUsuario.run(USUARIO_IMPORTACION, 'Importacion de Excel', momento);
+
+  const insertarEstado = db.prepare(
+    `INSERT INTO estado_cotizacion (nombre, orden, es_terminal)
+     VALUES (?, ?, ?)
+     ON CONFLICT(nombre) DO NOTHING`,
+  );
+  for (const e of ESTADOS_COTIZACION) insertarEstado.run(e.nombre, e.orden, e.esTerminal ? 1 : 0);
+
+  const insertarTipo = db.prepare(
+    `INSERT INTO tipo_ausencia (clave, etiqueta, orden)
+     VALUES (?, ?, ?)
+     ON CONFLICT(clave) DO NOTHING`,
+  );
+  for (const t of TIPOS_AUSENCIA) insertarTipo.run(t.clave, t.etiqueta, t.orden);
+}
+
+/** Deja constancia de un cambio en la tabla de auditoría (sección 23). */
+export function registrarAuditoria(
+  db: BaseDatos,
+  datos: {
+    entidad: string;
+    entidadId: string;
+    accion: 'alta' | 'edicion' | 'baja' | 'importacion' | 'conversion';
+    usuarioId: string;
+    detalle?: string;
+  },
+): void {
+  db.prepare(
+    `INSERT INTO auditoria (entidad, entidad_id, accion, usuario_id, fecha, detalle)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(
+    datos.entidad,
+    datos.entidadId,
+    datos.accion,
+    datos.usuarioId,
+    ahora(),
+    datos.detalle ?? null,
+  );
+}
+
+/** Borra todos los datos del modelo, dejando los catálogos. Se usa en la carga inicial. */
+export function vaciarModelo(db: BaseDatos): void {
+  const tablas = [
+    'asignacion',
+    'cotizacion',
+    'proyecto',
+    'ausencia_detalle',
+    'ausencia',
+    'excepcion_semanal',
+    'colaborador',
+    'subarea',
+    'area',
+    'parametro',
+    'auditoria',
+  ];
+  db.transaction(() => {
+    for (const t of tablas) db.prepare(`DELETE FROM ${t}`).run();
+  })();
+}

@@ -1,0 +1,15 @@
+# Dependencias: se reinstalan con "npm install", no se versionan.
+node_modules/
+
+# La base de datos NO se versiona: es informacion, no programa.
+# Para respaldarla, copiar la carpeta datos/ (ver LEEME.md).
+datos/
+
+# Salida de compilacion
+dist/
+
+# Archivos temporales y del sistema
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store

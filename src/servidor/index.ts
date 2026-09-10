@@ -1,0 +1,434 @@
+/**
+ * Servidor local de la aplicación.
+ *
+ * Expone el resultado del motor único por HTTP para que la interfaz lo consuma. No
+ * calcula nada por su cuenta: arma el escenario, llama al motor y agrega con la capa
+ * de vistas (secciones 4 y 24.5).
+ */
+
+import cors from 'cors';
+import express from 'express';
+import { z } from 'zod';
+
+import { calcularConCotizaciones, type ResultadoMotor } from '../motor/motor';
+import type { DatosModelo } from '../motor/tipos';
+import {
+  FILTRO_VACIO,
+  opcionesDeFiltro,
+  resumenSemanal,
+  type FiltroVista,
+} from '../motor/vistas';
+import * as crud from './crud';
+import { abrirBase, registrarAuditoria, USUARIO_SISTEMA, type BaseDatos } from './db';
+import { cargarDatosModelo, cargarParametros, guardarParametro } from './repositorio';
+
+const PUERTO = Number(process.env['PUERTO'] ?? 3001);
+
+const db: BaseDatos = abrirBase();
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+// ---------------------------------------------------------------------------
+// Cache del cálculo
+//
+// El motor es determinístico, así que su resultado se puede memorizar por
+// (fecha de hoy + cotizaciones incorporadas). Se invalida ante cualquier escritura.
+// ---------------------------------------------------------------------------
+
+interface Memoria {
+  datos: DatosModelo;
+  resultados: Map<string, ResultadoMotor>;
+}
+let memoria: Memoria | null = null;
+
+function invalidarCache(): void {
+  memoria = null;
+}
+
+function datosVigentes(): DatosModelo {
+  if (memoria === null) memoria = { datos: cargarDatosModelo(db), resultados: new Map() };
+  return memoria.datos;
+}
+
+function resultado(hoy: string, cotizaciones: readonly string[]): ResultadoMotor {
+  const datos = datosVigentes();
+  const clave = `${hoy}|${[...cotizaciones].sort().join(',')}`;
+  const cacheado = memoria!.resultados.get(clave);
+  if (cacheado !== undefined) return cacheado;
+  const calculado = calcularConCotizaciones(datos, cotizaciones, { hoy });
+  memoria!.resultados.set(clave, calculado);
+  return calculado;
+}
+
+function hoyPorOmision(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// ---------------------------------------------------------------------------
+// Validación de entrada
+// ---------------------------------------------------------------------------
+
+const esquemaFiltro = z.object({
+  areas: z.array(z.string()).default([]),
+  subareas: z.array(z.string()).default([]),
+  itemIds: z.array(z.string()).default([]),
+  estados: z.array(z.enum(['en curso', 'terminado', 'cotizacion'])).default([]),
+  desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
+  hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
+});
+
+const esquemaVistaSemanal = z.object({
+  filtro: esquemaFiltro.optional(),
+  cotizacionesIncluidas: z.array(z.string()).default([]),
+  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /**
+   * Punto de equilibrio a usar solo para esta consulta, sin guardarlo. Permite que la
+   * pantalla muestre el efecto de un porcentaje mientras se tipea, calculado siempre
+   * por el servidor: la interfaz nunca reimplementa la formula (sección 24.5).
+   */
+  puntoEquilibrioPorcentaje: z.number().min(0).max(100).optional(),
+});
+
+const esquemaParametro = z.object({
+  puntoEquilibrioPorcentaje: z.number().min(0).max(100),
+});
+
+// ---------------------------------------------------------------------------
+// Rutas
+// ---------------------------------------------------------------------------
+
+/** Contexto inicial: parámetros, opciones de filtro y cotizaciones disponibles. */
+app.get('/api/contexto', (req, res) => {
+  const hoy = typeof req.query['hoy'] === 'string' ? req.query['hoy'] : hoyPorOmision();
+  const datos = datosVigentes();
+  const r = resultado(hoy, []);
+
+  res.json({
+    hoy,
+    semanaActual: r.semanaActual,
+    semanas: r.semanas,
+    parametros: datos.parametros,
+    opciones: opcionesDeFiltro(r),
+    cotizaciones: datos.cotizaciones.map((c) => ({
+      id: c.id,
+      nombre: c.nombre,
+      estado: c.estado,
+      horasTotales: c.horasTotales,
+      fechaInicio: c.fechaInicio,
+      fechaDeadline: c.fechaDeadline,
+      probabilidadIngreso: c.probabilidadIngreso,
+      yaConvertida: c.proyectoConvertidoId !== null,
+    })),
+    resumen: {
+      colaboradores: datos.colaboradores.length,
+      proyectos: datos.proyectos.length,
+      cotizaciones: datos.cotizaciones.length,
+      asignaciones: datos.asignaciones.length,
+    },
+  });
+});
+
+/** Vista 20.1: resumen de capacidad semanal, con filtros. */
+app.post('/api/vista/semanal', (req, res) => {
+  const parseado = esquemaVistaSemanal.safeParse(req.body);
+  if (!parseado.success) {
+    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    return;
+  }
+  const { cotizacionesIncluidas } = parseado.data;
+  const hoy = parseado.data.hoy ?? hoyPorOmision();
+  const filtro: FiltroVista = { ...FILTRO_VACIO, ...(parseado.data.filtro ?? {}) };
+
+  const datos = datosVigentes();
+  const r = resultado(hoy, cotizacionesIncluidas);
+  const porcentaje =
+    parseado.data.puntoEquilibrioPorcentaje ?? datos.parametros.puntoEquilibrioPorcentaje;
+  const resumen = resumenSemanal(r, filtro, porcentaje);
+
+  res.json({
+    ...resumen,
+    avisos: r.avisos,
+    alertasSobreasignacion: r.alertasSobreasignacion.length,
+  });
+});
+
+/** Cambia el punto de equilibrio (sección 21: parámetros generales editables). */
+app.put('/api/parametros', (req, res) => {
+  const parseado = esquemaParametro.safeParse(req.body);
+  if (!parseado.success) {
+    res.status(400).json({ error: 'El porcentaje debe ser un numero entre 0 y 100.' });
+    return;
+  }
+  const porcentaje = parseado.data.puntoEquilibrioPorcentaje;
+  guardarParametro(db, 'punto_equilibrio_porcentaje', porcentaje, USUARIO_SISTEMA);
+  registrarAuditoria(db, {
+    entidad: 'parametro',
+    entidadId: 'punto_equilibrio_porcentaje',
+    accion: 'edicion',
+    usuarioId: USUARIO_SISTEMA,
+    detalle: `Punto de equilibrio fijado en ${porcentaje} % de la capacidad semanal.`,
+  });
+  invalidarCache();
+  res.json({ parametros: cargarParametros(db) });
+});
+
+app.get('/api/salud', (_req, res) => {
+  res.json({ ok: true, parametros: cargarParametros(db) });
+});
+
+// ---------------------------------------------------------------------------
+// Panel de carga y edicion de datos (seccion 21)
+// ---------------------------------------------------------------------------
+
+const ctx = (): { db: BaseDatos; usuarioId: string } => ({ db, usuarioId: USUARIO_SISTEMA });
+
+/** Envuelve una escritura: valida, invalida el cache y traduce los errores. */
+function escribir(res: express.Response, accion: () => unknown): void {
+  try {
+    const resultado = accion();
+    invalidarCache();
+    res.json(resultado ?? { ok: true });
+  } catch (error) {
+    if (error instanceof crud.ErrorDeValidacion) {
+      res.status(422).json({ error: error.errores.join(' '), errores: error.errores });
+      return;
+    }
+    res.status(500).json({ error: (error as Error).message });
+  }
+}
+
+function leer<T>(res: express.Response, accion: () => T): void {
+  try {
+    res.json(accion());
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+}
+
+const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const fechaOpcional = fecha.nullable().default(null);
+const textoOpcional = z.string().trim().min(1).nullable().default(null);
+
+/** Todo lo que el panel necesita para armar los desplegables y los listados. */
+app.get('/api/datos/todo', (_req, res) => {
+  leer(res, () => ({
+    areas: crud.listarAreas(db),
+    colaboradores: crud.listarColaboradores(db),
+    ausencias: crud.listarAusencias(db),
+    excepciones: crud.listarExcepciones(db),
+    proyectos: crud.listarProyectos(db),
+    asignaciones: crud.listarAsignaciones(db),
+    cotizaciones: crud.listarCotizaciones(db),
+    estadosCotizacion: crud.listarEstadosCotizacion(db),
+    parametros: crud.listarParametros(db),
+    tiposAusencia: db
+      .prepare<[], { clave: string; etiqueta: string }>(
+        'SELECT clave, etiqueta FROM tipo_ausencia ORDER BY orden',
+      )
+      .all(),
+  }));
+});
+
+// ------------------------------------------------------------------ areas
+app.post('/api/datos/areas', (req, res) => {
+  const cuerpo = z.object({ nombre: z.string() }).parse(req.body);
+  escribir(res, () => crud.crearArea(ctx(), cuerpo.nombre));
+});
+
+app.post('/api/datos/subareas', (req, res) => {
+  const cuerpo = z.object({ areaId: z.string(), nombre: z.string() }).parse(req.body);
+  escribir(res, () => crud.crearSubarea(ctx(), cuerpo.areaId, cuerpo.nombre));
+});
+
+// ---------------------------------------------------------- colaboradores
+const esquemaColaborador = z.object({
+  nombre: z.string(),
+  areaId: z.string(),
+  subareaId: z.string().nullable().default(null),
+  horasPorSemana: z.number(),
+  fechaAlta: fecha,
+  fechaBaja: fechaOpcional,
+});
+
+app.post('/api/datos/colaboradores', (req, res) => {
+  const entrada = esquemaColaborador.parse(req.body);
+  escribir(res, () => crud.crearColaborador(ctx(), entrada));
+});
+
+app.put('/api/datos/colaboradores/:id', (req, res) => {
+  const entrada = esquemaColaborador.parse(req.body);
+  escribir(res, () => crud.actualizarColaborador(ctx(), req.params.id, entrada));
+});
+
+app.post('/api/datos/colaboradores/:id/baja', (req, res) => {
+  const cuerpo = z.object({ fechaBaja: fecha }).parse(req.body);
+  escribir(res, () => crud.darDeBajaColaborador(ctx(), req.params.id, cuerpo.fechaBaja));
+});
+
+app.post('/api/datos/colaboradores/:id/reactivar', (req, res) => {
+  escribir(res, () => crud.reactivarColaborador(ctx(), req.params.id));
+});
+
+// -------------------------------------------------------------- ausencias
+const esquemaAusencia = z.object({
+  colaboradorId: z.string(),
+  fecha,
+  horasPorTipo: z.record(z.string(), z.number()).default({}),
+  horasExtra: z.number().default(0),
+});
+
+app.post('/api/datos/ausencias', (req, res) => {
+  const entrada = esquemaAusencia.parse(req.body);
+  escribir(res, () => crud.crearAusencia(ctx(), entrada));
+});
+
+app.put('/api/datos/ausencias/:id', (req, res) => {
+  const entrada = esquemaAusencia.parse(req.body);
+  escribir(res, () => crud.actualizarAusencia(ctx(), req.params.id, entrada));
+});
+
+app.post('/api/datos/ausencias/lote', (req, res) => {
+  const entrada = z
+    .object({
+      colaboradorIds: z.array(z.string()),
+      fecha,
+      horasPorTipo: z.record(z.string(), z.number()).default({}),
+      horasExtra: z.number().default(0),
+    })
+    .parse(req.body);
+  escribir(res, () => crud.crearAusenciasEnLote(ctx(), entrada));
+});
+
+app.delete('/api/datos/ausencias/:id', (req, res) => {
+  escribir(res, () => crud.borrarAusencia(ctx(), req.params.id));
+});
+
+// ------------------------------------------------------------ excepciones
+const esquemaExcepcion = z.object({
+  fecha,
+  motivo: z.string(),
+  horasADescontar: z.number(),
+});
+
+app.post('/api/datos/excepciones', (req, res) => {
+  escribir(res, () => crud.crearExcepcion(ctx(), esquemaExcepcion.parse(req.body)));
+});
+
+app.put('/api/datos/excepciones/:id', (req, res) => {
+  escribir(res, () => crud.actualizarExcepcion(ctx(), req.params.id, esquemaExcepcion.parse(req.body)));
+});
+
+app.delete('/api/datos/excepciones/:id', (req, res) => {
+  escribir(res, () => crud.borrarExcepcion(ctx(), req.params.id));
+});
+
+// -------------------------------------------------------------- proyectos
+const esquemaProyecto = z.object({
+  nombre: z.string(),
+  cliente: textoOpcional,
+  areaId: z.string(),
+  subareaId: z.string().nullable().default(null),
+  horasTotales: z.number(),
+  fechaInicio: fecha,
+  fechaDeadline: fechaOpcional,
+  fechaFinReal: fechaOpcional,
+  pesoPrioridad: z.number().nullable().default(null),
+  observaciones: textoOpcional,
+});
+
+app.post('/api/datos/proyectos', (req, res) => {
+  escribir(res, () => crud.crearProyecto(ctx(), esquemaProyecto.parse(req.body)));
+});
+
+app.put('/api/datos/proyectos/:id', (req, res) => {
+  escribir(res, () => crud.actualizarProyecto(ctx(), req.params.id, esquemaProyecto.parse(req.body)));
+});
+
+app.post('/api/datos/proyectos/:id/cerrar', (req, res) => {
+  const cuerpo = z.object({ fechaFinReal: fecha }).parse(req.body);
+  escribir(res, () => crud.cerrarProyecto(ctx(), req.params.id, cuerpo.fechaFinReal));
+});
+
+app.delete('/api/datos/proyectos/:id', (req, res) => {
+  escribir(res, () => crud.borrarProyecto(ctx(), req.params.id));
+});
+
+// ------------------------------------------------------------ asignaciones
+const esquemaAsignacion = z.object({
+  colaboradorId: z.string(),
+  proyectoId: z.string().nullable().default(null),
+  cotizacionId: z.string().nullable().default(null),
+  fechaDesde: fecha,
+  fechaHasta: fechaOpcional,
+  modo: z.enum(['porcentaje', 'horas']),
+  pesoDedicacion: z.number().nullable().default(null),
+  horasAsignadas: z.number().nullable().default(null),
+  hoy: fecha.optional(),
+});
+
+app.post('/api/datos/asignaciones', (req, res) => {
+  const { hoy, ...entrada } = esquemaAsignacion.parse(req.body);
+  escribir(res, () =>
+    crud.guardarAsignacion(ctx(), datosVigentes(), entrada, hoy ?? hoyPorOmision()),
+  );
+});
+
+app.put('/api/datos/asignaciones/:id', (req, res) => {
+  const { hoy, ...entrada } = esquemaAsignacion.parse(req.body);
+  escribir(res, () =>
+    crud.guardarAsignacion(ctx(), datosVigentes(), entrada, hoy ?? hoyPorOmision(), req.params.id),
+  );
+});
+
+app.delete('/api/datos/asignaciones/:id', (req, res) => {
+  escribir(res, () => crud.borrarAsignacion(ctx(), req.params.id));
+});
+
+// ------------------------------------------------------------ cotizaciones
+const esquemaCotizacion = z.object({
+  nombre: z.string(),
+  cliente: textoOpcional,
+  areaId: z.string(),
+  subareaId: z.string().nullable().default(null),
+  horasTotales: z.number(),
+  fechaInicio: fecha,
+  fechaDeadline: fechaOpcional,
+  pesoPrioridad: z.number().nullable().default(null),
+  probabilidadIngreso: z.number().nullable().default(null),
+  estado: z.string(),
+  observaciones: textoOpcional,
+});
+
+app.post('/api/datos/cotizaciones', (req, res) => {
+  escribir(res, () => crud.crearCotizacion(ctx(), esquemaCotizacion.parse(req.body)));
+});
+
+app.put('/api/datos/cotizaciones/:id', (req, res) => {
+  escribir(res, () =>
+    crud.actualizarCotizacion(ctx(), req.params.id, esquemaCotizacion.parse(req.body)),
+  );
+});
+
+app.delete('/api/datos/cotizaciones/:id', (req, res) => {
+  escribir(res, () => crud.borrarCotizacion(ctx(), req.params.id));
+});
+
+// Traduce los errores de validacion de entrada de zod en respuestas legibles.
+app.use((error: unknown, _req: express.Request, res: express.Response, siguiente: express.NextFunction) => {
+  if (error instanceof z.ZodError) {
+    res.status(400).json({
+      error: 'Datos invalidos: ' + error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; '),
+    });
+    return;
+  }
+  if (res.headersSent) {
+    siguiente(error);
+    return;
+  }
+  res.status(500).json({ error: (error as Error).message });
+});
+
+app.listen(PUERTO, () => {
+  console.log(`Servidor de capacidad escuchando en http://localhost:${PUERTO}`);
+});

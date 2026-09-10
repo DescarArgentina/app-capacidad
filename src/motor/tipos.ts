@@ -1,0 +1,185 @@
+/**
+ * Tipos del dominio para el motor unico de calculo (seccion 4 del documento).
+ *
+ * Terminologia: prohibido usar "simular" / "simulacion" (secciones 3 y 24.2).
+ * Se usa "escenario con cotizacion" / "proyeccion con cotizacion incorporada".
+ */
+
+/** Fecha en formato `YYYY-MM-DD`. Siempre se interpreta en UTC (ver calendario.ts). */
+export type ISODate = string;
+
+/** Lunes de una semana, en formato `YYYY-MM-DD`. Es la clave de todo periodo semanal. */
+export type SemanaISO = ISODate;
+
+// ---------------------------------------------------------------------------
+// Maestros
+// ---------------------------------------------------------------------------
+
+export interface Colaborador {
+  id: string;
+  nombre: string;
+  /** Area y subarea son campos separados y estructurados (seccion 5). */
+  area: string;
+  /** Opcional: un colaborador puede tener Area sin Subarea (seccion 5). */
+  subarea: string | null;
+  horasPorSemana: number;
+  fechaAlta: ISODate;
+  /** Baja logica: se completa la fecha, nunca se borra el registro (seccion 21). */
+  fechaBaja: ISODate | null;
+}
+
+/**
+ * Ausencia de un colaborador en una semana. La cantidad de tipos de ausencia puede
+ * variar (seccion 22), por eso se guarda como mapa tipo -> horas en lugar de columnas fijas.
+ */
+export interface Ausencia {
+  colaboradorId: string;
+  semana: SemanaISO;
+  /** Ej.: `{ vacaciones: 18, enfermedad: 9 }`. */
+  horasPorTipo: Record<string, number>;
+  /** Horas extra de la semana. Suman capacidad (ej.: un sabado trabajado, ver D6). */
+  horasExtra: number;
+}
+
+/** Feriado o excepcion que aplica a todos los colaboradores activos (seccion 21). */
+export interface ExcepcionSemanal {
+  semana: SemanaISO;
+  motivo: string;
+  /** Horas a descontar, expresadas en la jornada estandar. Se escalan por jornada (D14). */
+  horasADescontar: number;
+}
+
+// ---------------------------------------------------------------------------
+// Proyectos confirmados y cotizaciones
+// ---------------------------------------------------------------------------
+
+export interface Proyecto {
+  id: string;
+  nombre: string;
+  cliente: string | null;
+  area: string;
+  subarea: string | null;
+  horasTotales: number;
+  fechaInicio: ISODate;
+  fechaDeadline: ISODate | null;
+  /** Si esta cargada, el proyecto esta cerrado y no consume capacidad despues de esa fecha. */
+  fechaFinReal: ISODate | null;
+  /** Vacio o cero se trata como 1 (peso neutro), ver D11. */
+  pesoPrioridad: number | null;
+}
+
+export type EstadoCotizacion =
+  | 'Borrador'
+  | 'En analisis'
+  | 'Cotizada'
+  | 'Probable'
+  | 'Aprobada'
+  | 'Rechazada'
+  | 'Convertida en proyecto'
+  | 'Cancelada'
+  | (string & {});
+
+/** Proyecto potencial todavia no confirmado (seccion 1). */
+export interface Cotizacion {
+  id: string;
+  nombre: string;
+  cliente: string | null;
+  area: string;
+  subarea: string | null;
+  horasTotales: number;
+  fechaInicio: ISODate;
+  /** Fecha limite / fecha estimada de entrega solicitada por el cliente. */
+  fechaDeadline: ISODate | null;
+  pesoPrioridad: number | null;
+  /** Probabilidad de ingreso en %. NUNCA pondera las horas del calculo estandar (seccion 15). */
+  probabilidadIngreso: number | null;
+  estado: EstadoCotizacion;
+  observaciones: string | null;
+  /** Id del proyecto creado al convertirla (seccion 13). */
+  proyectoConvertidoId: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Asignaciones
+// ---------------------------------------------------------------------------
+
+/** Forma en que el usuario cargo la dedicacion (seccion 6). No cambia el resultado. */
+export type ModoDedicacion = 'porcentaje' | 'horas';
+
+/**
+ * Asignacion colaborador <-> proyecto o colaborador <-> cotizacion.
+ * Tiene vigencia temporal, para poder representar cambios de dedicacion a lo largo
+ * del tiempo (seccion 5). Puede haber varias del mismo colaborador al mismo proyecto
+ * en distintos periodos.
+ */
+export interface Asignacion {
+  id: string;
+  colaboradorId: string;
+  /** Exactamente uno de `proyectoId` / `cotizacionId` viene cargado. */
+  proyectoId: string | null;
+  cotizacionId: string | null;
+  fechaDesde: ISODate;
+  /** Abierta si es null: se extiende mientras el proyecto siga activo. */
+  fechaHasta: ISODate | null;
+  modo: ModoDedicacion;
+  /** Si `modo === 'porcentaje'`: peso de dedicacion (0..100+). */
+  pesoDedicacion: number | null;
+  /** Si `modo === 'horas'`: horas totales asignadas para todo el rango de vigencia. */
+  horasAsignadas: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// Parametros generales del modelo (seccion 21)
+// ---------------------------------------------------------------------------
+
+export interface Parametros {
+  /** Factor de eficiencia base aplicado a las horas netas (D7). */
+  eficienciaBase: number;
+  /** Jornada semanal estandar, usada para escalar feriados por jornada (D6/D14). */
+  jornadaEstandarSemanal: number;
+  /** Ponderacion `k` del factor estacional, en semanas de historia (D8). */
+  kEstacional: number;
+  /**
+   * Punto de equilibrio (seccion 20.1) expresado como PORCENTAJE (0 a 100) de la
+   * capacidad efectiva de cada semana, no como un numero fijo de horas (D22).
+   * El umbral en horas se calcula semana a semana, y sobre el conjunto filtrado.
+   */
+  puntoEquilibrioPorcentaje: number;
+  /** Cantidad de semanas hacia adelante que proyecta el motor. */
+  horizonteSemanas: number;
+}
+
+/**
+ * Valores iniciales. Los definitivos salen de la hoja `Parametros` del Excel de origen
+ * (pendiente P1: el archivo real todavia no fue provisto).
+ */
+export const PARAMETROS_INICIALES: Parametros = {
+  eficienciaBase: 1,
+  jornadaEstandarSemanal: 45,
+  kEstacional: 8,
+  puntoEquilibrioPorcentaje: 59,
+  horizonteSemanas: 52,
+};
+
+// ---------------------------------------------------------------------------
+// Conjunto de datos de entrada del motor
+// ---------------------------------------------------------------------------
+
+/**
+ * Foto completa e inmutable de los datos con los que calcula el motor.
+ * El motor es una funcion pura sobre esta estructura: mismos datos -> mismo resultado,
+ * sin estado global oculto (seccion 4, recomendacion de diseno).
+ */
+export interface DatosModelo {
+  colaboradores: readonly Colaborador[];
+  ausencias: readonly Ausencia[];
+  excepciones: readonly ExcepcionSemanal[];
+  /** Proyectos CONFIRMADOS. Modelo original: el motor solo los lee (seccion 3). */
+  proyectos: readonly Proyecto[];
+  /** Asignaciones CONFIRMADAS (`proyectoId` cargado). */
+  asignaciones: readonly Asignacion[];
+  cotizaciones: readonly Cotizacion[];
+  /** Asignaciones potenciales de cotizaciones (`cotizacionId` cargado). */
+  asignacionesCotizacion: readonly Asignacion[];
+  parametros: Parametros;
+}

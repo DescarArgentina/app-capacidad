@@ -1,0 +1,332 @@
+# Decisiones acordadas con el usuario
+
+> Registro obligatorio por la sección 0 y el punto 1 del checklist de la sección 24 del documento
+> `Prompt_Modulo_Cotizaciones_v2.md`: nada de lo que estaba sin especificar fue decidido por cuenta propia.
+> Cada línea de acá fue preguntada y respondida explícitamente. Si algo cambia, se corrige acá primero
+> y después en el código.
+
+Fecha de inicio: 2026-09-10
+
+---
+
+## D1 — Tecnología y ejecución
+Aplicación web que corre en la PC del usuario. Node.js LTS (instalado v24.19.0, npm 11.17.0).
+Frontend React + TypeScript; backend Node + TypeScript. Se abre en el navegador vía `localhost`.
+
+## D2 — Persistencia (sección 23)
+SQLite en un único archivo local dentro de la carpeta del proyecto (fácil de copiar y respaldar).
+El modelo de datos incluye **desde el día uno** columnas de usuario y auditoría
+(`creado_por`, `creado_en`, `modificado_por`, `modificado_en`) en todas las entidades, para que
+agregar login multiusuario y trazabilidad más adelante no requiera rediseñar nada.
+No se implementa login en esta versión.
+
+## D3 — Excel de origen (sección 22)
+El archivo `Disponibilidad_Descarr.xlsx` que menciona el documento no existe en esta PC.
+El usuario va a pasar el archivo real por el chat. **El importador no se escribe hasta ver el
+archivo real**: primero se inspecciona, se muestran hojas y columnas encontradas, y se confirma
+el mapeo contra la tabla de la sección 22.
+
+## D4 — Orden de construcción
+1. Motor único de cálculo (secciones 4 a 10) + su prueba de consistencia automatizada (sección 24.3).
+2. Importador de Excel (sección 22) + panel de carga y edición (sección 21).
+3. Tablero de capacidad real (secciones 20.1, 20.2, 20.5).
+4. Módulo de Cotizaciones completo (secciones 1 a 19, más vistas 20.3 y 20.4).
+
+Motivo: poder verificar contra el Power BI actual que los números **reales** dan bien antes de
+apoyar cotizaciones encima de ellos.
+
+## D5 — Unidad de tiempo interna del motor (secciones 6, 9, 10)
+El motor trabaja en **semanas** (así vienen los datos de origen: horas por semana, ausencias por
+semana, excepciones semanales), pero la **primera y la última semana de cada proyecto/cotización y
+de cada asignación se prorratean por días hábiles reales**.
+
+- Ejemplo: un proyecto que arranca miércoles aporta esa semana 3/5 de la capacidad.
+- La fecha estimada de finalización se devuelve como **día exacto**, interpolando dentro de la
+  última semana según qué proporción de ella se necesita ocupar (cumple sección 10).
+- El deadline se evalúa al **día exacto**, no al final de la semana en que cae (sección 10).
+
+## D6 — Calendario laboral (sección 10)
+Jornada habitual: **lunes a viernes, 9 h por día** (45 h/semana nominal).
+Los días hábiles de la semana son lunes a viernes; el prorrateo de semanas parciales usa
+`días hábiles del tramo / 5`, aplicado sobre las horas semanales de cada colaborador
+(quien tenga otra carga semanal se prorratea igual, sobre su propio valor).
+
+**Sábados:** no forman parte del calendario base. Cuando se trabaja un sábado, esas horas se
+cargan como **horas extra de la semana** (`Horas_Extra_Semana`), que suman capacidad a esa semana
+puntual. No se modela como un sexto día hábil.
+
+## D7 — Fórmula de capacidad efectiva por colaborador y semana (secciones 6, 9)
+En este orden exacto:
+
+```
+capacidad_efectiva(colaborador, semana) =
+    ( horas_base_semana
+      − horas_ausencia_de_esa_persona_esa_semana   (vacaciones + enfermedad + estudio + otros)
+      − horas_de_excepción_semanal / feriado
+      + horas_extra_semana )
+    × eficiencia_base
+    × factor_estacional          ← solo en semanas futuras (ver D8)
+```
+
+- Los descuentos se aplican **sobre horas**, nunca sobre porcentajes.
+- Semanas parciales: `horas_base_semana` se prorratea antes según D5/D6.
+- Las semanas ya transcurridas se calculan **siempre** con sus datos reales (ausencias, feriados y
+  horas extra efectivamente cargados de esa semana) y **sin** factor estacional (sección 9).
+
+## D8 — Factor estacional (sección 9)
+Calculado por el sistema, nunca cargado a mano. Agregación por **Área/Subárea y trimestre calendario**.
+
+- Se compara, en los mismos trimestres ya transcurridos, las horas efectivamente disponibles
+  contra las horas base teóricas (sin descuentos) de ese Área/Subárea.
+- El resultado se mezcla con el neutro 100 % según cuánta historia haya:
+
+```
+factor = (n × factor_histórico + k × 1.00) / (n + k)
+```
+
+  donde `n` = semanas de historia disponibles para ese Área/Subárea y trimestre, y `k` es un
+  parámetro configurable en Parámetros generales (**valor inicial k = 8 semanas**).
+  Con poca historia el factor queda cerca de 1.00; con mucha historia, cerca del patrón real.
+- Se aplica **solo a semanas futuras**. Los períodos ya transcurridos usan sus datos reales (D7).
+- Auditable: el sistema debe poder mostrar, por Área/Subárea y trimestre, qué factor calculó,
+  el `factor_histórico` crudo, el `n` usado y el `k` vigente (sección 9, último punto).
+
+## D9 — Regla del 100 % y la tensión entre secciones 6 y 7.1
+Aclaración explícita del usuario sobre la contradicción aparente del documento:
+
+- **Asignaciones confirmadas (sección 7.1):** el guardado se **rechaza** cuando la suma de los
+  porcentajes de dedicación de esa persona en todos sus proyectos activos **supera 100 en alguna
+  semana** del rango de vigencia. Si la asignación se cargó en horas, se convierte a porcentaje
+  usando la capacidad efectiva real de esa persona en esa semana puntual (D7) antes de evaluar.
+- **Cotizaciones (sección 7.2):** no hay tope. El ejemplo "Juan 70 % + 70 %" del documento es
+  válido únicamente acá: se muestra el 140 % como alerta de sobreasignación, sin recortar ni
+  ocultar el número.
+- El reparto proporcional por peso relativo de la sección 6 sigue siendo el mecanismo con el que el
+  motor **distribuye** las horas cuando hay superposición; la regla de arriba es una **validación de
+  guardado** que se aplica antes, y solo a las asignaciones confirmadas.
+- La regla se evalúa **siempre por persona**, nunca por proyecto (sección 8.1): varios
+  colaboradores en un mismo proyecto sumando más de 100 % combinado es válido y no genera alerta.
+
+## D10 — Avance de proyectos en curso y semanas de atraso (sección 20.2)
+El motor **reconstruye el consumo desde la `Fecha_Inicio`** del proyecto, semana por semana,
+incluyendo semanas ya transcurridas (con los datos reales de esas semanas, según D7), hasta agotar
+las `Horas_Totales`. De ahí sale la fecha estimada de fin; las semanas de atraso son la diferencia
+contra la `Fecha_Deadline`.
+
+No se agrega un campo de "horas ya consumidas". Supuesto asumido y aceptado: el plan se cumplió tal
+cual en el pasado.
+
+## D11 — Peso de prioridad ausente (sección 8)
+`Peso_Prioridad` vacío se trata como **1** (peso neutro). Si todos los proyectos de un pool están
+vacíos, la capacidad se reparte en partes iguales. Un **0 explícito** también se trata como 1,
+mostrando un aviso en pantalla, para que ningún proyecto quede sin recibir horas por un dato faltante.
+
+## D12 — Colaboradores asignados a proyectos de otra área (secciones 5, 8)
+Está permitido. La asignación directa cruzada tiene prioridad, como cualquier asignación directa
+(sección 8), y sus horas se descuentan del **pool del área a la que pertenece la persona**, no del
+área del proyecto.
+
+Consecuencia visible y aceptada: un proyecto de otra área puede reducir la capacidad disponible del
+pool de tu área, y el tablero lo muestra así.
+
+## D14 — Horas de feriado y jornadas distintas (secciones 21, 22)
+Las horas de una excepción semanal / feriado están expresadas en la **jornada estándar**
+(45 h/semana, D6) y se **escalan proporcionalmente** a la jornada de cada persona:
+
+```
+horas_feriado(persona) = horas_a_descontar × (horas_por_semana / 45) × fracción_vigente
+```
+
+Ejemplo: un feriado de 9 h le descuenta 9 h a quien trabaja 45 h/semana, y 4 h a un part-time
+de 20 h/semana. Evita que un feriado le borre casi media semana de capacidad a una jornada reducida.
+
+## D15 — Cuándo se aplica el factor estacional (sección 9)
+El factor estacional se aplica **solo** a semanas futuras que **todavía no tienen ausencias ni
+excepciones cargadas** para esa persona. Si la semana futura ya tiene datos concretos, se usan
+esos datos y no se aplica el factor: el dato cargado le gana a la estimación.
+
+Motivo: si se aplicara el factor encima de unas vacaciones ya cargadas, se descontaría dos veces
+lo mismo.
+
+## D17 — Eficiencia base: es global, a nivel empresa
+El parámetro `eficiencia_inicial = 0,8` del Excel es una **eficiencia global tipeada a nivel
+empresa**, no el neutro del factor estacional. Se aplica a **todas** las semanas, pasadas y futuras,
+tal como estaba definido en D7. El neutro del factor estacional sigue siendo **1,00** (D8).
+
+Efecto concreto: un colaborador de 45 h/semana sin ninguna ausencia aporta 36 h efectivas.
+
+## D18 — Dedicación de una asignación: escala y significado del vacío
+Escala de `Peso_Dedicacion`: **0 a 1** (0,99 = 99 %, 0,01 = 1 %). Las dos filas cargadas del Excel
+son Alejandro Carreras repartido entre dos proyectos: 0,01 + 0,99 = 1,00.
+
+Un peso **vacío** significa **dedicación exclusiva** al proyecto. Regla precisa que se desprende de
+esto, y que resuelve la tensión entre las secciones 6 y 8 (el pendiente P3):
+
+1. Las asignaciones con peso explícito reservan exactamente esa fracción de la capacidad de la
+   persona en la semana.
+2. Las asignaciones con peso **vacío** se reparten **en partes iguales** todo lo que quedó sin
+   reservar, o sea `(1 − Σ pesos explícitos)`. Una sola asignación vacía = exclusiva = 100 %.
+3. Si `Σ pesos explícitos > 1`, no queda nada para las vacías y el reparto entre las explícitas se
+   hace proporcional a sus pesos: `horas_i = capacidad × peso_i / max(1, Σ pesos)`. Esto solo puede
+   pasar en cotizaciones (7.2), donde se muestra el exceso como alerta.
+4. Lo que la persona no reservó por asignación directa alimenta el **pool** de su área (D12).
+
+**Confirmado por el usuario:**
+
+- Sin peso significa 1 (dedicación exclusiva). Si esa persona está asignada a más de un proyecto sin
+  peso, se distribuye **en partes iguales** entre esos proyectos.
+- Una asignación única con peso 0,5 reserva la mitad y **el resto va al pool del área**.
+- El peso es siempre **por persona sobre su propia capacidad**, nunca por proyecto: si hay 3 personas
+  en el mismo proyecto, cada una con 0,33, el proyecto recibe el 33 % de la capacidad de **cada una**
+  de las tres, y a cada una le quedan 0,67 para el pool. Esto no es sobreasignación (sección 8.1).
+
+## D19 — Asignaciones sin `Fecha_Desde` en el Excel
+Las 8 filas de `Asignaciones_Proyecto` sin `Fecha_Desde` (filas 6, 7, 11, 13, 20, 21, 23 y 27) se
+importan usando la **`Fecha_Inicio` del proyecto** como fecha de inicio de la asignación, con
+`Fecha_Hasta` abierta (vale mientras el proyecto siga activo).
+
+Quedan **marcadas** como fecha derivada en el informe de importación y en el panel de carga, para
+poder revisarlas y corregirlas.
+
+## D20 — Proyectos terminados (`Fecha_Fin_Real` cargada)
+Un proyecto terminado está activo únicamente dentro de la ventana
+`[Fecha_Inicio, Fecha_Fin_Real]`: consume capacidad semana a semana dentro de esa ventana, hasta un
+máximo de sus `Horas_Totales`, y **no consume nada después** de la fecha de fin real. Si al llegar a
+la fecha de fin real no había agotado sus horas, las horas no usadas simplemente no se consumen.
+
+Motivo: así las semanas pasadas del tablero muestran ocupación real y el factor estacional se
+calcula sobre una historia coherente.
+
+## D22 — Punto de equilibrio: porcentaje tipeable, no horas fijas (sección 20.1)
+El punto de equilibrio deja de ser un número fijo de horas y pasa a ser un **porcentaje
+editable desde la pantalla**, aplicado a la **capacidad total** de cada semana.
+
+- **Base del porcentaje:** la **capacidad efectiva real** de la semana, o sea la que ya tiene
+  descontadas ausencias, feriados y eficiencia. Es exactamente la barra de "horas disponibles" del
+  gráfico, así que la línea es directamente comparable con lo que se ve.
+- **Sobre la capacidad total, sin descontar lo ocupado** (confirmado explícitamente por el usuario):
+  `umbral_semana = capacidad_efectiva_semana × porcentaje / 100`.
+- **Consecuencia aceptada:** la línea **no es plana**. Se mueve semana a semana y baja en las
+  semanas con más ausencias.
+- **Se recalcula sobre el conjunto filtrado:** si se filtra un Área, el umbral es el porcentaje de
+  la capacidad de esa Área. Así las barras y la línea siempre hablan de la misma gente.
+- **Valor inicial: 59 %**, que equivale a las **680 h/semana** de la hoja `Parametros` del Excel
+  (confirmado: el valor correcto es 680, no 640). El usuario lo cambia tipeando y queda guardado.
+- El valor histórico del Excel se conserva en la base como `punto_equilibrio_horas_referencia`,
+  solo como referencia; el modelo usa `punto_equilibrio_porcentaje`.
+- La pantalla **nunca** calcula el umbral por su cuenta: manda el porcentaje al servidor y el
+  cálculo lo hace la misma capa de vistas que usa todo lo demás (sección 24.5).
+
+## D23 — Atribución de horas al filtrar por Área / Subárea (sección 20.1)
+Al filtrar, las horas ocupadas se cuentan según **quién las aportó**, no según a qué área
+pertenece el proyecto que las recibió. Es lo coherente con D12 (el pool sale del área de la
+persona) y con que la capacidad se mida por persona: así `horas libres = capacidad − ocupadas`
+cierra exacto para cualquier recorte, y la suma de todas las áreas por separado reconstruye el
+total (verificado con pruebas automatizadas).
+
+El filtro por **proyecto** actúa solo sobre las horas ocupadas, no sobre la capacidad: reduce lo
+que se cuenta como ocupado dejando la capacidad intacta.
+
+## D25 — Navegación de la aplicación (sección 20)
+**Cuatro pestañas** de primer nivel, y dentro de la primera un selector de vista:
+
+| Pestaña | Contiene | Secciones |
+|---|---|---|
+| **Tablero** | Selector de vista: Resumen semanal · Detalle por proyecto · Resumen trimestral | 20.1, 20.2, 20.5 |
+| **Cotizaciones** | Dashboard de cotizaciones, selección interactiva, impacto semanal, impacto por colaborador, impacto en fechas reales, conversión a proyecto | 11 a 17, 20.3 |
+| **Colaboradores** | Línea de tiempo (Gantt) por persona | 20.4 |
+| **Datos** | Panel de carga y edición de todas las entidades | 21 |
+
+**Selector de tipo de gráfico** en el resumen semanal, con tres formas: barras apiladas (la barra
+completa es la capacidad), barras agrupadas (ocupadas y disponibles una al lado de la otra) y
+líneas (tendencia en rangos largos). Las tres conservan la línea del punto de equilibrio y el
+marcador de la semana en curso, que son obligatorios por la sección 20.
+
+Las vistas todavía no construidas muestran explícitamente qué van a contener y de qué sección
+salen, en lugar de una pantalla vacía.
+
+## D26 — Terminología (secciones 3 y 24.2)
+Prohibidas las palabras "simular" / "simulación" en interfaz, mensajes, nombres de tablas,
+variables, funciones y archivos. Se usa: "proyección con cotización incorporada", "vista con
+cotización incorporada", "impacto de incorporar la cotización", "escenario con cotización".
+
+---
+
+## Pendientes de definir (NO decidir por cuenta propia)
+
+- ~~**P1** — Estructura real del Excel de origen.~~ **RESUELTO.** Archivo recibido y analizado:
+  `E:\Proyectos\DESCAR Argentina\Gestión de la calidad\7-Planificacion de Proyectos\Capacidad\Disponibilidad_Descarr.xlsx`
+  Ver la sección "Estructura real del Excel de origen" más abajo.
+- **P2** — Estética de las vistas de la sección 20 (colores, estilo exacto de gráficos y de la
+  alerta de sobreasignación). El **contenido y los filtros** de cada vista sí son obligatorios y
+  están definidos en el documento; la estética se confirma antes de darla por definitiva
+  (sección 24.4).
+- ~~**P3** — Qué reserva exactamente una asignación directa.~~ **RESUELTO por D18.**
+
+---
+
+## Estructura real del Excel de origen (resuelve P1)
+
+Archivo: `Disponibilidad_Descarr.xlsx` (71 KB). **8 hojas.** Particularidad importante: los
+encabezados **no** están en la fila 1. Cada hoja tiene fila 1 = título combinado, filas 2–3 = textos
+de ayuda, **fila 4 = encabezados reales**, y los datos arrancan en la fila 5. La hoja `Parametros`
+tiene los encabezados en la fila 3. El importador detecta la fila de encabezados, no la asume.
+
+| Hoja | Filas de datos | Columnas encontradas |
+|---|---|---|
+| Colaboradores | 37 | Nombre_Persona, Area, Horas_Por_Semana, Fecha_Alta, Fecha_Baja |
+| Ausencias | 602 | Fecha, Nombre_Persona, Horas_Vacaciones, Horas_Enfermedad, Horas_Estudio, Horas_Otros, Horas_Extra_Semana |
+| Excepciones_Semanales | 13 | Fecha, Motivo, Horas_A_Descontar |
+| Proyectos | 27 | Nombre_Proyecto, Area, Horas_Totales, Fecha_Inicio, Fecha_Deadline, Fecha_Fin_Real, Peso_Prioridad, **+ `Aclaracion hs` (col. 9, no está en la sección 22)** |
+| Proyectos_Cotizacion | 2 | Nombre_Proyecto, Area, Horas_Totales, Fecha_Inicio, Fecha_Deadline, Peso_Prioridad |
+| Asignaciones_Proyecto | 23 | Nombre_Persona, Nombre_Proyecto, Fecha_Desde, Fecha_Hasta, Peso_Dedicacion |
+| Parametros | 3 | parametro, valor, descripcion |
+| INSTRUCTIVO | — | documentación; **no se importa** |
+
+**Parámetros reales del modelo:**
+
+| Clave | Valor | Descripción en el Excel |
+|---|---|---|
+| `punto_de_equilibrio_horas` | 680 | Horas mínimas semanales ocupadas para no operar a pérdida |
+| `eficiencia_inicial` | 0,8 | Eficiencia global a nivel empresa (ver D17) |
+| `horizonte_semanas` | 50 | Semanas futuras que proyecta el modelo |
+
+**Áreas encontradas y separación Área / Subárea (sección 22):**
+
+| Texto en el Excel | Área | Subárea | Colaboradores |
+|---|---|---|---|
+| `Diseño` | Diseño | — | 18 |
+| `Deplm` | Deplm | — | 10 |
+| `Gestión` | Gestión | — | 1 |
+| `Simulacion - Análisis Estructural` | Simulacion | Análisis Estructural | 3 |
+| `Simulacion - Procesos` | Simulacion | Procesos | 4 |
+| `Simulacion - DEMOS` | Simulacion | DEMOS | 1 |
+
+**Estado de integridad del archivo (verificado):** ningún nombre de persona, proyecto ni área queda
+sin correspondencia entre hojas; ningún duplicado por clave natural; ninguna hora negativa; ninguna
+fecha inválida. El único hueco es el de las 8 asignaciones sin `Fecha_Desde` (D19).
+
+**Observación de datos, no es un error:** los 27 proyectos y las 2 cotizaciones pertenecen
+**todos** a `Simulacion - Procesos` o `Simulacion - Análisis Estructural`. Los 29 colaboradores de
+Diseño, Deplm y Gestión no tienen ningún proyecto cargado, así que el modelo los va a mostrar con
+capacidad íntegramente libre. Es lo que dicen los datos.
+
+---
+
+## Supuestos menores tomados al programar (avisados, se corrigen si no coinciden)
+
+Ninguno de estos cambia una regla de negocio del documento, pero se dejan asentados para que el
+usuario los confirme o los corrija:
+
+- **S1** — La **semana en curso** se trata como transcurrida: usa sus datos reales y **no** recibe
+  factor estacional. Solo las semanas estrictamente posteriores se consideran futuras
+  (sección 9: "los períodos ya transcurridos se calculan siempre con sus datos reales").
+- **S2** — El campo `Fecha` de las hojas `Ausencias` y `Excepciones_Semanales` se interpreta como
+  identificador de la **semana** (se ancla al lunes de esa semana), consistente con que todo el
+  Excel de origen es semanal. A confirmar al inspeccionar el archivo real (P1).
+- **S3** — Si un colaborador entra o sale a mitad de semana, tanto sus horas base como las horas de
+  feriado se prorratean por sus días hábiles vigentes en esa semana.
+- **S4** — La capacidad efectiva nunca es negativa: si los descuentos superan la base, queda en 0.
+- **S5** — Varias filas de ausencia para la misma persona y semana se **acumulan**, no se pisan.
+- **S6** — Un proyecto con `Fecha_Fin_Real` cargada está cerrado y no consume capacidad después de
+  esa fecha.
