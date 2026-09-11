@@ -1,0 +1,7 @@
+# Fuerza saltos de linea LF para todo archivo de texto, sin importar el sistema
+# operativo donde se edite. Evita los avisos de Git sobre conversion CRLF/LF que
+# ensucian la salida de los accesos directos (.bat).
+* text=auto eol=lf
+
+# Los .bat quedan con CRLF: es lo que Windows espera para ejecutarlos bien.
+*.bat text eol=crlf

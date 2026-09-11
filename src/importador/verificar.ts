@@ -185,9 +185,9 @@ try {
   compararNumero('Parametro eficiencia_base', esperadoPorClave.get('eficiencia_base') ?? -1, parametros.eficienciaBase);
   compararNumero('Parametro horizonte_semanas', esperadoPorClave.get('horizonte_semanas') ?? -1, parametros.horizonteSemanas);
   compararNumero(
-    'Parametro punto_equilibrio_porcentaje',
-    esperadoPorClave.get('punto_equilibrio_porcentaje') ?? -1,
-    parametros.puntoEquilibrioPorcentaje,
+    'Parametro objetivo_horas_semana',
+    esperadoPorClave.get('objetivo_horas_semana') ?? -1,
+    parametros.objetivoHorasSemana,
   );
   compararNumero('Parametro jornada_estandar_semanal', esperadoPorClave.get('jornada_estandar_semanal') ?? -1, parametros.jornadaEstandarSemanal);
   compararNumero('Parametro k_estacional', esperadoPorClave.get('k_estacional') ?? -1, parametros.kEstacional);
@@ -208,7 +208,7 @@ try {
   console.log(`  asignaciones           ${String(asignaciones.length).padStart(5)} (${derivadas.size} con fecha derivada)`);
   console.log('');
   console.log(`  eficiencia base           ${parametros.eficienciaBase}`);
-  console.log(`  punto de equilibrio       ${parametros.puntoEquilibrioPorcentaje} % de la capacidad de cada semana`);
+  console.log(`  objetivo                  ${parametros.objetivoHorasSemana} h/semana`);
   console.log(`  horizonte                 ${parametros.horizonteSemanas} semanas`);
   console.log(`  jornada estandar          ${parametros.jornadaEstandarSemanal} h/semana`);
   console.log(`  k estacional              ${parametros.kEstacional} semanas`);

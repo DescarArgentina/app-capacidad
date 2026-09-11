@@ -103,7 +103,39 @@ function sembrarCatalogos(db: BaseDatos): void {
      ON CONFLICT(clave) DO NOTHING`,
   );
   for (const t of TIPOS_AUSENCIA) insertarTipo.run(t.clave, t.etiqueta, t.orden);
+
+  // Parametros que el modelo necesita y que pueden faltar en una base ya existente.
+  // `DO NOTHING` deja intacto cualquier valor que el usuario ya haya cargado.
+  const insertarParametro = db.prepare(
+    `INSERT INTO parametro (clave, valor, descripcion, creado_por, creado_en)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(clave) DO NOTHING`,
+  );
+  for (const p of PARAMETROS_POR_OMISION) {
+    insertarParametro.run(p.clave, p.valor, p.descripcion, USUARIO_SISTEMA, momento);
+  }
 }
+
+/** Valores por omisión de los parámetros del modelo. */
+const PARAMETROS_POR_OMISION: ReadonlyArray<{ clave: string; valor: number; descripcion: string }> = [
+  {
+    clave: 'objetivo_horas_semana',
+    valor: 680,
+    descripcion:
+      'Objetivo de horas ocupadas por semana (D22). Valor absoluto en horas, editable desde la aplicacion. ' +
+      'Al filtrar un area se prorratea segun la capacidad de lo filtrado sobre la capacidad total.',
+  },
+  {
+    clave: 'jornada_estandar_semanal',
+    valor: 45,
+    descripcion: 'Jornada semanal estandar (lunes a viernes, 9 h por dia). Escala las horas de feriado (D6, D14).',
+  },
+  {
+    clave: 'k_estacional',
+    valor: 8,
+    descripcion: 'Semanas de ponderacion del factor estacional contra el neutro 1,00 (D8).',
+  },
+];
 
 /** Deja constancia de un cambio en la tabla de auditoría (sección 23). */
 export function registrarAuditoria(

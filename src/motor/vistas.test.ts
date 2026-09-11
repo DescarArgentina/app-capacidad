@@ -6,7 +6,7 @@ import { claveSubarea, FILTRO_VACIO, opcionesDeFiltro, resumenSemanal, type Filt
 
 const W1 = '2026-01-05';
 const OPCIONES = { hoy: W1, horizonteSemanas: 6 };
-const PCT = 59; // punto de equilibrio: 59 % de la capacidad de cada semana (D22)
+const OBJETIVO = 680; // objetivo de horas ocupadas por semana (D22 revisada)
 
 function colaborador(id: string, over: Partial<Colaborador> = {}): Colaborador {
   return {
@@ -60,7 +60,12 @@ function datos(over: Partial<DatosModelo> = {}): DatosModelo {
     asignaciones: [],
     cotizaciones: [],
     asignacionesCotizacion: [],
-    parametros: { ...PARAMETROS_INICIALES, eficienciaBase: 1, kEstacional: 0, puntoEquilibrioPorcentaje: PCT },
+    parametros: {
+      ...PARAMETROS_INICIALES,
+      eficienciaBase: 1,
+      kEstacional: 0,
+      objetivoHorasSemana: OBJETIVO,
+    },
     ...over,
   };
 }
@@ -128,7 +133,7 @@ describe('coherencia con el agregado del motor', () => {
   for (const [etiqueta, d] of casos) {
     it(`sin filtros da lo mismo que el agregado del motor: ${etiqueta}`, () => {
       const r = calcularModoReal(d, OPCIONES);
-      const resumen = resumenSemanal(r, FILTRO_VACIO, PCT);
+      const resumen = resumenSemanal(r, FILTRO_VACIO, OBJETIVO);
 
       expect(resumen.semanas).toHaveLength(r.agregadoPorSemana.length);
       for (const [i, s] of resumen.semanas.entries()) {
@@ -144,10 +149,10 @@ describe('coherencia con el agregado del motor', () => {
 
     it(`la suma de todas las areas por separado reconstruye el total: ${etiqueta}`, () => {
       const r = calcularModoReal(d, OPCIONES);
-      const total = resumenSemanal(r, FILTRO_VACIO, PCT);
+      const total = resumenSemanal(r, FILTRO_VACIO, OBJETIVO);
       const areas = opcionesDeFiltro(r).areas.map((a) => a.valor);
 
-      const porArea = areas.map((area) => resumenSemanal(r, filtro({ areas: [area] }), PCT));
+      const porArea = areas.map((area) => resumenSemanal(r, filtro({ areas: [area] }), OBJETIVO));
 
       for (const [i, s] of total.semanas.entries()) {
         const capacidad = porArea.reduce((t, p) => t + p.semanas[i]!.capacidadTotal, 0);
@@ -160,80 +165,84 @@ describe('coherencia con el agregado del motor', () => {
 });
 
 // ===========================================================================
-// Punto de equilibrio como porcentaje (D22)
+// Objetivo de horas por semana (D22 revisada)
 // ===========================================================================
 
-describe('punto de equilibrio como porcentaje de la capacidad (D22)', () => {
+describe('objetivo de horas por semana, valor absoluto (D22 revisada)', () => {
   const d = datos({
     colaboradores: [colaborador('juan'), colaborador('pedro')],
     proyectos: [proyecto('p1')],
     asignaciones: [asignacion('a1', 'juan', 'p1', 0.5)],
   });
 
-  it('se calcula sobre la capacidad TOTAL de la semana, sin descontar lo ocupado', () => {
-    const r = calcularModoReal(d, OPCIONES);
-    const resumen = resumenSemanal(r, FILTRO_VACIO, 80);
-    const s = resumen.semanas[0]!;
+  it('sin filtro es el valor tipeado tal cual, igual en todas las semanas', () => {
+    const resumen = resumenSemanal(calcularModoReal(d, OPCIONES), FILTRO_VACIO, 72);
 
-    expect(s.capacidadTotal).toBeCloseTo(90, 6); // dos personas de 45 h
-    expect(s.puntoEquilibrioHoras).toBeCloseTo(72, 6); // 80 % de 90, NO de las libres
-    // Comprobacion explicita: no se calcula sobre las horas libres.
-    expect(s.puntoEquilibrioHoras).not.toBeCloseTo(s.horasLibres * 0.8, 2);
+    expect(resumen.objetivoHorasSemana).toBe(72);
+    expect(resumen.objetivoProrrateado).toBe(false);
+    for (const s of resumen.semanas) {
+      expect(s.objetivoHoras).toBeCloseTo(72, 6);
+      expect(s.proporcionFiltrada).toBe(1);
+    }
   });
 
-  it('la linea se mueve semana a semana cuando cambia la capacidad', () => {
+  it('NO se mueve cuando cambia la capacidad de la semana', () => {
     const conVacaciones = datos({
       ...d,
       ausencias: [{ colaboradorId: 'juan', semana: '2026-01-12', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 }],
     });
-    const r = calcularModoReal(conVacaciones, OPCIONES);
-    const resumen = resumenSemanal(r, FILTRO_VACIO, 80);
+    const resumen = resumenSemanal(calcularModoReal(conVacaciones, OPCIONES), FILTRO_VACIO, 72);
 
     const normal = resumen.semanas.find((s) => s.semana === W1)!;
     const conAusencia = resumen.semanas.find((s) => s.semana === '2026-01-12')!;
-    expect(normal.puntoEquilibrioHoras).toBeCloseTo(72, 6); // 80 % de 90 h
-    expect(conAusencia.puntoEquilibrioHoras).toBeCloseTo(36, 6); // 80 % de 45 h
+    expect(normal.capacidadTotal).toBeCloseTo(90, 6);
+    expect(conAusencia.capacidadTotal).toBeCloseTo(45, 6);
+    // La capacidad baja, pero el objetivo sigue siendo el mismo valor absoluto.
+    expect(normal.objetivoHoras).toBeCloseTo(72, 6);
+    expect(conAusencia.objetivoHoras).toBeCloseTo(72, 6);
   });
 
-  it('detecta las semanas por debajo del umbral y cuanto falta para alcanzarlo', () => {
-    const r = calcularModoReal(d, OPCIONES);
-    const resumen = resumenSemanal(r, FILTRO_VACIO, 80);
-    const s = resumen.semanas[0]!;
+  it('detecta las semanas por debajo del objetivo y cuanto falta', () => {
+    const s = resumenSemanal(calcularModoReal(d, OPCIONES), FILTRO_VACIO, 72).semanas[0]!;
 
-    // Juan al 50 % aporta 22,5 h. Las otras 67,5 h (la mitad de Juan mas todo Pedro)
-    // van al pool, pero p1 tiene asignacion directa y por eso NO participa del reparto
-    // del pool (seccion 8): quedan libres. Ocupadas = 22,5 h contra un umbral de 72 h.
+    // Juan al 50 % aporta 22,5 h. Las otras 67,5 h van al pool, pero p1 tiene
+    // asignacion directa y por eso NO participa del reparto del pool (seccion 8).
     expect(s.horasOcupadas).toBeCloseTo(22.5, 6);
     expect(s.horasLibres).toBeCloseTo(67.5, 6);
-    expect(s.puntoEquilibrioHoras).toBeCloseTo(72, 6);
-    expect(s.bajoEquilibrio).toBe(true);
-    expect(s.horasFaltantesParaEquilibrio).toBeCloseTo(49.5, 6);
+    expect(s.objetivoHoras).toBeCloseTo(72, 6);
+    expect(s.bajoObjetivo).toBe(true);
+    expect(s.horasFaltantesParaObjetivo).toBeCloseTo(49.5, 6);
   });
 
-  it('con poca ocupacion marca el faltante exacto', () => {
-    const soloUno = datos({
-      colaboradores: [colaborador('juan'), colaborador('pedro')],
-      proyectos: [proyecto('p1', { horasTotales: 10 })],
-      asignaciones: [asignacion('a1', 'juan', 'p1', 0.5)],
-    });
-    const r = calcularModoReal(soloUno, OPCIONES);
-    const s = resumenSemanal(r, FILTRO_VACIO, 80).semanas[0]!;
-
-    expect(s.horasOcupadas).toBeCloseTo(10, 6);
-    expect(s.puntoEquilibrioHoras).toBeCloseTo(72, 6);
-    expect(s.bajoEquilibrio).toBe(true);
-    expect(s.horasFaltantesParaEquilibrio).toBeCloseTo(62, 6);
+  it('marca que se alcanza el objetivo cuando la ocupacion lo supera', () => {
+    const s = resumenSemanal(calcularModoReal(d, OPCIONES), FILTRO_VACIO, 20).semanas[0]!;
+    expect(s.horasOcupadas).toBeCloseTo(22.5, 6);
+    expect(s.bajoObjetivo).toBe(false);
+    expect(s.horasFaltantesParaObjetivo).toBeCloseTo(0, 6);
   });
 
-  it('un porcentaje de 0 desactiva el umbral sin romper nada', () => {
-    const r = calcularModoReal(d, OPCIONES);
-    const s = resumenSemanal(r, FILTRO_VACIO, 0).semanas[0]!;
-    expect(s.puntoEquilibrioHoras).toBe(0);
-    expect(s.bajoEquilibrio).toBe(false);
+  it('acumula en los KPIs las horas que faltan en todo el periodo', () => {
+    const resumen = resumenSemanal(calcularModoReal(d, OPCIONES), FILTRO_VACIO, 72);
+    const suma = resumen.semanas.reduce((t, s) => t + s.horasFaltantesParaObjetivo, 0);
+    expect(resumen.kpis.horasFaltantesParaObjetivo).toBeCloseTo(suma, 6);
+    expect(resumen.kpis.semanasBajoObjetivo).toBe(
+      resumen.semanas.filter((s) => s.bajoObjetivo).length,
+    );
+  });
+
+  it('un objetivo de 0 lo desactiva sin romper nada', () => {
+    const s = resumenSemanal(calcularModoReal(d, OPCIONES), FILTRO_VACIO, 0).semanas[0]!;
+    expect(s.objetivoHoras).toBe(0);
+    expect(s.bajoObjetivo).toBe(false);
+  });
+
+  it('un objetivo negativo se trata como 0 en lugar de dar un umbral absurdo', () => {
+    const s = resumenSemanal(calcularModoReal(d, OPCIONES), FILTRO_VACIO, -100).semanas[0]!;
+    expect(s.objetivoHoras).toBe(0);
   });
 });
 
-describe('el umbral se recalcula sobre lo filtrado', () => {
+describe('el objetivo se prorratea al filtrar personas (D22 revisada)', () => {
   const d = datos({
     colaboradores: [
       colaborador('juan', { subarea: 'Procesos' }),
@@ -243,26 +252,55 @@ describe('el umbral se recalcula sobre lo filtrado', () => {
     proyectos: [proyecto('p1')],
   });
 
-  it('filtrando un area, el umbral es el porcentaje de la capacidad de esa area', () => {
+  it('filtrando un area, el objetivo baja en proporcion a la capacidad de esa area', () => {
     const r = calcularModoReal(d, OPCIONES);
 
-    const total = resumenSemanal(r, FILTRO_VACIO, 80).semanas[0]!;
-    expect(total.capacidadTotal).toBeCloseTo(135, 6); // tres personas
-    expect(total.puntoEquilibrioHoras).toBeCloseTo(108, 6);
+    const total = resumenSemanal(r, FILTRO_VACIO, 300).semanas[0]!;
+    expect(total.capacidadTotal).toBeCloseTo(135, 6); // tres personas de 45 h
+    expect(total.objetivoHoras).toBeCloseTo(300, 6);
+    expect(total.proporcionFiltrada).toBe(1);
 
-    const soloDiseño = resumenSemanal(r, filtro({ areas: ['Diseño'] }), 80).semanas[0]!;
+    const soloDiseño = resumenSemanal(r, filtro({ areas: ['Diseño'] }), 300).semanas[0]!;
     expect(soloDiseño.capacidadTotal).toBeCloseTo(45, 6); // solo Luz
-    expect(soloDiseño.puntoEquilibrioHoras).toBeCloseTo(36, 6);
+    expect(soloDiseño.capacidadSinFiltro).toBeCloseTo(135, 6);
+    expect(soloDiseño.proporcionFiltrada).toBeCloseTo(1 / 3, 6);
+    expect(soloDiseño.objetivoHoras).toBeCloseTo(100, 6); // 300 x 45/135
   });
 
-  it('filtrando una subarea aisla su capacidad', () => {
-    const r = calcularModoReal(d, OPCIONES);
-    const soloProcesos = resumenSemanal(
-      r,
+  it('filtrando una subarea prorratea sobre esa subarea', () => {
+    const s = resumenSemanal(
+      calcularModoReal(d, OPCIONES),
       filtro({ subareas: [claveSubarea('Simulacion', 'Procesos')] }),
-      80,
+      300,
     ).semanas[0]!;
-    expect(soloProcesos.capacidadTotal).toBeCloseTo(45, 6);
+    expect(s.capacidadTotal).toBeCloseTo(45, 6);
+    expect(s.objetivoHoras).toBeCloseTo(100, 6);
+  });
+
+  it('la suma de los objetivos prorrateados de todas las areas reconstruye el total', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const areas = opcionesDeFiltro(r).areas.map((a) => a.valor);
+    const suma = areas.reduce(
+      (t, area) => t + resumenSemanal(r, filtro({ areas: [area] }), 300).semanas[0]!.objetivoHoras,
+      0,
+    );
+    expect(suma).toBeCloseTo(300, 6);
+  });
+
+  it('el filtro por proyecto NO prorratea el objetivo: no recorta personas', () => {
+    const resumen = resumenSemanal(calcularModoReal(d, OPCIONES), filtro({ itemIds: ['p1'] }), 300);
+    expect(resumen.objetivoProrrateado).toBe(false);
+    expect(resumen.semanas[0]!.objetivoHoras).toBeCloseTo(300, 6);
+  });
+
+  it('un filtro de area sin nadie adentro deja el objetivo en cero, no entero', () => {
+    const s = resumenSemanal(
+      calcularModoReal(d, OPCIONES),
+      filtro({ areas: ['Area inexistente'] }),
+      300,
+    ).semanas[0]!;
+    expect(s.capacidadTotal).toBe(0);
+    expect(s.objetivoHoras).toBe(0);
   });
 });
 
@@ -285,8 +323,8 @@ describe('filtros de la vista', () => {
 
   it('filtrar por proyecto reduce las horas ocupadas pero no la capacidad', () => {
     const r = calcularModoReal(d, OPCIONES);
-    const total = resumenSemanal(r, FILTRO_VACIO, PCT).semanas[0]!;
-    const soloUno = resumenSemanal(r, filtro({ itemIds: ['enCurso'] }), PCT).semanas[0]!;
+    const total = resumenSemanal(r, FILTRO_VACIO, OBJETIVO).semanas[0]!;
+    const soloUno = resumenSemanal(r, filtro({ itemIds: ['enCurso'] }), OBJETIVO).semanas[0]!;
 
     expect(soloUno.capacidadTotal).toBeCloseTo(total.capacidadTotal, 6);
     expect(soloUno.horasOcupadas).toBeLessThan(total.horasOcupadas);
@@ -295,8 +333,8 @@ describe('filtros de la vista', () => {
 
   it('filtrar por estado separa en curso de terminado', () => {
     const r = calcularModoReal(d, OPCIONES);
-    const enCurso = resumenSemanal(r, filtro({ estados: ['en curso'] }), PCT).semanas[0]!;
-    const terminados = resumenSemanal(r, filtro({ estados: ['terminado'] }), PCT).semanas[0]!;
+    const enCurso = resumenSemanal(r, filtro({ estados: ['en curso'] }), OBJETIVO).semanas[0]!;
+    const terminados = resumenSemanal(r, filtro({ estados: ['terminado'] }), OBJETIVO).semanas[0]!;
 
     expect(enCurso.horasOcupadas).toBeCloseTo(45, 6);
     expect(terminados.horasOcupadas).toBeCloseTo(45, 6);
@@ -307,14 +345,14 @@ describe('filtros de la vista', () => {
     const recortado = resumenSemanal(
       r,
       filtro({ desde: '2026-01-12', hasta: '2026-01-19' }),
-      PCT,
+      OBJETIVO,
     );
     expect(recortado.semanas.map((s) => s.semana)).toEqual(['2026-01-12', '2026-01-19']);
   });
 
   it('marca la semana en curso, para el marcador visual de la seccion 20', () => {
     const r = calcularModoReal(d, OPCIONES);
-    const resumen = resumenSemanal(r, FILTRO_VACIO, PCT);
+    const resumen = resumenSemanal(r, FILTRO_VACIO, OBJETIVO);
     const actuales = resumen.semanas.filter((s) => s.esSemanaActual);
     expect(actuales).toHaveLength(1);
     expect(actuales[0]!.semana).toBe(W1);
@@ -330,23 +368,24 @@ describe('KPIs de la vista 20.1', () => {
       asignaciones: [asignacion('a1', 'juan', 'p1', null)],
     });
     const r = calcularModoReal(d, OPCIONES);
-    const { kpis } = resumenSemanal(r, FILTRO_VACIO, PCT);
+    const { kpis } = resumenSemanal(r, FILTRO_VACIO, OBJETIVO);
 
     expect(kpis.horasPorVender).toBeCloseTo(kpis.capacidadTotal - kpis.horasOcupadas, 6);
     expect(kpis.porcentajeOcupacion).toBeCloseTo((kpis.horasOcupadas / kpis.capacidadTotal) * 100, 6);
     expect(kpis.semanasConsideradas).toBe(r.semanas.length);
   });
 
-  it('cuenta las semanas por debajo del punto de equilibrio', () => {
+  it('cuenta las semanas por debajo del objetivo', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [proyecto('p1', { horasTotales: 45 })],
       asignaciones: [asignacion('a1', 'juan', 'p1', null)],
     });
     const r = calcularModoReal(d, OPCIONES);
-    const { kpis, semanas } = resumenSemanal(r, FILTRO_VACIO, 80);
-    // Solo la primera semana tiene ocupacion; el resto queda en cero.
-    expect(kpis.semanasBajoEquilibrio).toBe(semanas.length - 1);
+    // El proyecto ocupa 45 h en la primera semana y nada despues. Con un objetivo de
+    // 40 h/semana, solo la primera semana lo alcanza.
+    const { kpis, semanas } = resumenSemanal(r, FILTRO_VACIO, 40);
+    expect(kpis.semanasBajoObjetivo).toBe(semanas.length - 1);
   });
 
   it('no divide por cero cuando no hay capacidad', () => {
@@ -371,7 +410,7 @@ describe('separacion de horas de cotizacion (vista 20.3)', () => {
       ],
     });
     const r = calcularConCotizaciones(d, ['c1'], OPCIONES);
-    const s = resumenSemanal(r, FILTRO_VACIO, PCT).semanas[0]!;
+    const s = resumenSemanal(r, FILTRO_VACIO, OBJETIVO).semanas[0]!;
 
     expect(s.horasProyectos).toBeGreaterThan(0);
     expect(s.horasCotizaciones).toBeGreaterThan(0);

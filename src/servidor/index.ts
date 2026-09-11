@@ -83,15 +83,15 @@ const esquemaVistaSemanal = z.object({
   cotizacionesIncluidas: z.array(z.string()).default([]),
   hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /**
-   * Punto de equilibrio a usar solo para esta consulta, sin guardarlo. Permite que la
-   * pantalla muestre el efecto de un porcentaje mientras se tipea, calculado siempre
-   * por el servidor: la interfaz nunca reimplementa la formula (sección 24.5).
+   * Objetivo a usar solo para esta consulta, sin guardarlo. Permite que la pantalla
+   * muestre el efecto de un valor mientras se tipea, calculado siempre por el
+   * servidor: la interfaz nunca reimplementa la formula (sección 24.5).
    */
-  puntoEquilibrioPorcentaje: z.number().min(0).max(100).optional(),
+  objetivoHorasSemana: z.number().min(0).max(1_000_000).optional(),
 });
 
 const esquemaParametro = z.object({
-  puntoEquilibrioPorcentaje: z.number().min(0).max(100),
+  objetivoHorasSemana: z.number().min(0).max(1_000_000),
 });
 
 // ---------------------------------------------------------------------------
@@ -142,9 +142,8 @@ app.post('/api/vista/semanal', (req, res) => {
 
   const datos = datosVigentes();
   const r = resultado(hoy, cotizacionesIncluidas);
-  const porcentaje =
-    parseado.data.puntoEquilibrioPorcentaje ?? datos.parametros.puntoEquilibrioPorcentaje;
-  const resumen = resumenSemanal(r, filtro, porcentaje);
+  const objetivo = parseado.data.objetivoHorasSemana ?? datos.parametros.objetivoHorasSemana;
+  const resumen = resumenSemanal(r, filtro, objetivo);
 
   res.json({
     ...resumen,
@@ -153,21 +152,21 @@ app.post('/api/vista/semanal', (req, res) => {
   });
 });
 
-/** Cambia el punto de equilibrio (sección 21: parámetros generales editables). */
+/** Cambia el objetivo de horas por semana (sección 21: parámetros generales editables). */
 app.put('/api/parametros', (req, res) => {
   const parseado = esquemaParametro.safeParse(req.body);
   if (!parseado.success) {
-    res.status(400).json({ error: 'El porcentaje debe ser un numero entre 0 y 100.' });
+    res.status(400).json({ error: 'El objetivo debe ser un numero de horas mayor o igual a cero.' });
     return;
   }
-  const porcentaje = parseado.data.puntoEquilibrioPorcentaje;
-  guardarParametro(db, 'punto_equilibrio_porcentaje', porcentaje, USUARIO_SISTEMA);
+  const objetivo = parseado.data.objetivoHorasSemana;
+  guardarParametro(db, 'objetivo_horas_semana', objetivo, USUARIO_SISTEMA);
   registrarAuditoria(db, {
     entidad: 'parametro',
-    entidadId: 'punto_equilibrio_porcentaje',
+    entidadId: 'objetivo_horas_semana',
     accion: 'edicion',
     usuarioId: USUARIO_SISTEMA,
-    detalle: `Punto de equilibrio fijado en ${porcentaje} % de la capacidad semanal.`,
+    detalle: `Objetivo fijado en ${objetivo} h/semana.`,
   });
   invalidarCache();
   res.json({ parametros: cargarParametros(db) });

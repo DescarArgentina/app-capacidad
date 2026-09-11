@@ -43,14 +43,11 @@ export function App() {
     void cargar();
   }, [cargar]);
 
-  const alCambiarParametros = useCallback((porcentaje: number) => {
+  const alCambiarParametros = useCallback((objetivoHorasSemana: number) => {
     setContexto((previo) =>
       previo === null
         ? previo
-        : {
-            ...previo,
-            parametros: { ...previo.parametros, puntoEquilibrioPorcentaje: porcentaje },
-          },
+        : { ...previo, parametros: { ...previo.parametros, objetivoHorasSemana } },
     );
   }, []);
 

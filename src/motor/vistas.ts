@@ -49,16 +49,23 @@ export interface SemanaResumen {
   esSemanaActual: boolean;
   /** Capacidad efectiva de las personas que pasan el filtro. */
   capacidadTotal: number;
+  /** Capacidad efectiva de TODA la empresa esa semana, sin aplicar el filtro. */
+  capacidadSinFiltro: number;
   horasProyectos: number;
   horasCotizaciones: number;
   horasOcupadas: number;
   horasLibres: number;
-  /** Umbral de la semana: porcentaje aplicado a la capacidad TOTAL, sin restar lo ocupado. */
-  puntoEquilibrioHoras: number;
-  /** `true` si las horas ocupadas quedan por debajo del umbral de esa semana. */
-  bajoEquilibrio: boolean;
-  /** Cuánto falta de horas ocupadas para llegar al umbral. 0 si ya se supera. */
-  horasFaltantesParaEquilibrio: number;
+  /**
+   * Objetivo de horas ocupadas de la semana. Sin filtro es el valor tipeado tal cual;
+   * con un filtro activo se prorratea segun `proporcionFiltrada` (D22 revisada).
+   */
+  objetivoHoras: number;
+  /** Capacidad filtrada sobre capacidad total. 1 cuando no hay filtro de personas. */
+  proporcionFiltrada: number;
+  /** `true` si las horas ocupadas quedan por debajo del objetivo de esa semana. */
+  bajoObjetivo: boolean;
+  /** Cuánto falta de horas ocupadas para llegar al objetivo. 0 si ya se supera. */
+  horasFaltantesParaObjetivo: number;
 }
 
 export interface KpisResumen {
@@ -68,16 +75,21 @@ export interface KpisResumen {
   /** Capacidad no ocupada: son las horas por vender para llenar la capacidad. */
   horasPorVender: number;
   porcentajeOcupacion: number;
-  /** Suma de los umbrales semanales del período. */
-  puntoEquilibrioHoras: number;
-  /** Semanas del período que quedan por debajo del umbral. */
-  semanasBajoEquilibrio: number;
+  /** Suma de los objetivos semanales del período. */
+  objetivoHoras: number;
+  /** Semanas del período que quedan por debajo del objetivo. */
+  semanasBajoObjetivo: number;
   semanasConsideradas: number;
+  /** Horas que faltan, en todo el período, para alcanzar el objetivo semana a semana. */
+  horasFaltantesParaObjetivo: number;
 }
 
 export interface ResumenSemanal {
   semanaActual: SemanaISO;
-  puntoEquilibrioPorcentaje: number;
+  /** Valor tipeado por el usuario, en horas por semana. */
+  objetivoHorasSemana: number;
+  /** `true` si el filtro recorta personas y por lo tanto el objetivo se prorratea. */
+  objetivoProrrateado: boolean;
   semanas: SemanaResumen[];
   kpis: KpisResumen;
 }
@@ -139,22 +151,24 @@ function pasaSemana(semana: SemanaISO, filtro: FiltroVista): boolean {
 export function resumenSemanal(
   resultado: ResultadoMotor,
   filtro: FiltroVista,
-  puntoEquilibrioPorcentaje: number,
+  objetivoHorasSemana: number,
 ): ResumenSemanal {
   const semanas = resultado.semanas.filter((s) => pasaSemana(s, filtro));
   const indice = new Map(semanas.map((s, i) => [s, i]));
 
   const capacidad = new Array<number>(semanas.length).fill(0);
+  const capacidadSinFiltro = new Array<number>(semanas.length).fill(0);
   const horasProyectos = new Array<number>(semanas.length).fill(0);
   const horasCotizaciones = new Array<number>(semanas.length).fill(0);
 
-  // ---- Capacidad: personas que pasan el filtro de Área / Subárea
+  // ---- Capacidad: la filtrada y la total, porque el objetivo se prorratea entre las dos
   for (const colaborador of resultado.colaboradores) {
-    if (!pasaAreaSubarea(colaborador.area, colaborador.subarea, filtro)) continue;
+    const pasa = pasaAreaSubarea(colaborador.area, colaborador.subarea, filtro);
     for (const s of colaborador.porSemana) {
       const i = indice.get(s.semana);
       if (i === undefined) continue;
-      capacidad[i]! += s.capacidad.horasEfectivas;
+      capacidadSinFiltro[i]! += s.capacidad.horasEfectivas;
+      if (pasa) capacidad[i]! += s.capacidad.horasEfectivas;
     }
   }
 
@@ -189,27 +203,37 @@ export function resumenSemanal(
     }
   }
 
-  const factor = Math.max(0, puntoEquilibrioPorcentaje) / 100;
+  const objetivo = Math.max(0, objetivoHorasSemana);
+  /** El objetivo solo se prorratea si el filtro recorta personas. */
+  const recortaPersonas = filtro.areas.length > 0 || filtro.subareas.length > 0;
+
   const filas: SemanaResumen[] = semanas.map((semana, i) => {
     const capacidadTotal = capacidad[i]!;
+    const sinFiltro = capacidadSinFiltro[i]!;
     const proyectos = horasProyectos[i]!;
     const cotizaciones = horasCotizaciones[i]!;
     const ocupadas = proyectos + cotizaciones;
-    // El umbral se calcula sobre la capacidad TOTAL de la semana, sin descontar lo
-    // ocupado (D22, confirmado por el usuario).
-    const umbral = capacidadTotal * factor;
+
+    // Objetivo global prorrateado a la capacidad de lo filtrado sobre el total
+    // (D22 revisada). Sin filtro de personas la proporcion es 1 y el objetivo queda
+    // exactamente en el valor tipeado.
+    const proporcion = !recortaPersonas ? 1 : sinFiltro <= 0 ? 0 : capacidadTotal / sinFiltro;
+    const objetivoSemana = objetivo * proporcion;
+
     return {
       semana,
       esFutura: diferenciaEnDias(resultado.semanaActual, semana) > 0,
       esSemanaActual: semana === resultado.semanaActual,
       capacidadTotal,
+      capacidadSinFiltro: sinFiltro,
       horasProyectos: proyectos,
       horasCotizaciones: cotizaciones,
       horasOcupadas: ocupadas,
       horasLibres: Math.max(0, capacidadTotal - ocupadas),
-      puntoEquilibrioHoras: umbral,
-      bajoEquilibrio: ocupadas < umbral,
-      horasFaltantesParaEquilibrio: Math.max(0, umbral - ocupadas),
+      objetivoHoras: objetivoSemana,
+      proporcionFiltrada: proporcion,
+      bajoObjetivo: ocupadas < objetivoSemana,
+      horasFaltantesParaObjetivo: Math.max(0, objetivoSemana - ocupadas),
     };
   });
 
@@ -219,16 +243,18 @@ export function resumenSemanal(
 
   return {
     semanaActual: resultado.semanaActual,
-    puntoEquilibrioPorcentaje,
+    objetivoHorasSemana: objetivo,
+    objetivoProrrateado: recortaPersonas,
     semanas: filas,
     kpis: {
       capacidadTotal,
       horasOcupadas: ocupadas,
       horasPorVender: Math.max(0, capacidadTotal - ocupadas),
       porcentajeOcupacion: capacidadTotal <= 0 ? 0 : (ocupadas / capacidadTotal) * 100,
-      puntoEquilibrioHoras: suma((s) => s.puntoEquilibrioHoras),
-      semanasBajoEquilibrio: filas.filter((s) => s.bajoEquilibrio).length,
+      objetivoHoras: suma((s) => s.objetivoHoras),
+      semanasBajoObjetivo: filas.filter((s) => s.bajoObjetivo).length,
       semanasConsideradas: filas.length,
+      horasFaltantesParaObjetivo: suma((s) => s.horasFaltantesParaObjetivo),
     },
   };
 }

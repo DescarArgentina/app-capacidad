@@ -572,9 +572,9 @@ function mapearAsignaciones(
 
 /** Traduce las claves del Excel a las claves internas de Parámetros. */
 const CLAVES_PARAMETRO: Record<string, string> = {
-  // Se conserva el valor historico del Excel como referencia, pero el modelo usa el
-  // porcentaje `punto_equilibrio_porcentaje` (D22).
-  punto_de_equilibrio_horas: 'punto_equilibrio_horas_referencia',
+  // Las horas del punto de equilibrio del Excel son directamente el objetivo de horas
+  // ocupadas por semana del modelo (D22).
+  punto_de_equilibrio_horas: 'objetivo_horas_semana',
   eficiencia_inicial: 'eficiencia_base',
   horizonte_semanas: 'horizonte_semanas',
 };
@@ -592,11 +592,12 @@ const PARAMETROS_AGREGADOS: ReadonlyArray<ParametroImportado> = [
     descripcion: 'Semanas de ponderacion del factor estacional contra el neutro 1,00 (D8).',
   },
   {
-    clave: 'punto_equilibrio_porcentaje',
-    valor: 59,
+    // Solo se usa si el Excel no trae `punto_de_equilibrio_horas`.
+    clave: 'objetivo_horas_semana',
+    valor: 680,
     descripcion:
-      'Punto de equilibrio como % de la capacidad efectiva de cada semana (D22). ' +
-      'El 59 % inicial equivale a las 680 h/semana que usaba el Excel. Editable desde la aplicacion.',
+      'Objetivo de horas ocupadas por semana (D22). Valor absoluto en horas, editable desde la ' +
+      'aplicacion. Al filtrar un area se prorratea segun la capacidad de lo filtrado.',
   },
 ];
 

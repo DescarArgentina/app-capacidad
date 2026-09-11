@@ -45,8 +45,8 @@ try {
       `${datos.ausencias.length} ausencias`,
   );
   console.log(
-    `Parametros: eficiencia ${datos.parametros.eficienciaBase}, punto de equilibrio ` +
-      `${datos.parametros.puntoEquilibrioPorcentaje} % de la capacidad de cada semana, ` +
+    `Parametros: eficiencia ${datos.parametros.eficienciaBase}, objetivo ` +
+      `${datos.parametros.objetivoHorasSemana} h/semana, ` +
       `horizonte ${datos.parametros.horizonteSemanas} sem, k estacional ${datos.parametros.kEstacional}`,
   );
 
@@ -71,9 +71,9 @@ try {
   console.log('CAPACIDAD SEMANAL ALREDEDOR DE LA SEMANA EN CURSO');
   console.log(raya);
   // Se usa la misma capa de agregacion que las pantallas (seccion 24.5).
-  const resumen = resumenSemanal(real, FILTRO_VACIO, datos.parametros.puntoEquilibrioPorcentaje);
+  const resumen = resumenSemanal(real, FILTRO_VACIO, datos.parametros.objetivoHorasSemana);
   console.log(
-    '  semana       cap.total   ocupadas    libres   % ocup.   equilibrio   falta p/eq.',
+    '  semana       cap.total   ocupadas    libres   % ocup.    objetivo   falta p/obj.',
   );
   const indiceActual = resumen.semanas.findIndex((s) => s.esSemanaActual);
   const desdeIdx = Math.max(0, indiceActual - 2);
@@ -83,12 +83,13 @@ try {
     console.log(
       `  ${s.semana}  ${s.capacidadTotal.toFixed(1).padStart(9)}  ${s.horasOcupadas.toFixed(1).padStart(9)}` +
         `  ${s.horasLibres.toFixed(1).padStart(8)}  ${pct.toFixed(1).padStart(7)} %  ` +
-        `${s.puntoEquilibrioHoras.toFixed(1).padStart(10)}  ${s.horasFaltantesParaEquilibrio.toFixed(1).padStart(11)}${marca}`,
+        `${s.objetivoHoras.toFixed(1).padStart(10)}  ${s.horasFaltantesParaObjetivo.toFixed(1).padStart(12)}${marca}`,
     );
   }
   console.log(
-    `\n  Del periodo completo: ${resumen.kpis.semanasBajoEquilibrio} de ${resumen.kpis.semanasConsideradas} ` +
-      `semanas quedan por debajo del punto de equilibrio (${resumen.puntoEquilibrioPorcentaje} % de la capacidad).`,
+    `\n  Del periodo completo: ${resumen.kpis.semanasBajoObjetivo} de ${resumen.kpis.semanasConsideradas} ` +
+      `semanas quedan por debajo del objetivo de ${resumen.objetivoHorasSemana} h/semana ` +
+      `(faltan ${resumen.kpis.horasFaltantesParaObjetivo.toFixed(0)} h en total).`,
   );
   console.log(
     `  Horas por vender para llenar la capacidad del periodo: ${resumen.kpis.horasPorVender.toFixed(0)} h ` +

@@ -3,8 +3,8 @@
  *
  * Contenido obligatorio que implementa (sección 20.1):
  *  - gráfico de horas ocupadas vs. horas disponibles por semana, en un rango navegable;
- *  - línea de referencia del punto de equilibrio (acá, un % tipeable de la capacidad
- *    de cada semana, D22) y marcador de la semana en curso;
+ *  - línea de referencia del objetivo de horas ocupadas (acá, un valor tipeable en
+ *    horas por semana, D22 revisada) y marcador de la semana en curso;
  *  - filtros por Área/Subárea, período, estado del proyecto y proyecto (selección múltiple);
  *  - tarjetas: horas por vender, horas ocupadas, horas disponibles y capacidad total,
  *    recalculadas según los filtros activos.
@@ -29,7 +29,7 @@ import {
 
 import type { EstadoItemVista, FiltroVista } from '../motor/vistas';
 import {
-  guardarPuntoEquilibrio,
+  guardarObjetivo,
   traerVistaSemanal,
   type Contexto,
   type RespuestaSemanal,
@@ -95,8 +95,8 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
     hasta: sumarSemanas(contexto.semanaActual, 25),
   }));
 
-  const guardado = contexto.parametros.puntoEquilibrioPorcentaje;
-  const [porcentaje, setPorcentaje] = useState<number>(guardado);
+  const guardado = contexto.parametros.objetivoHorasSemana;
+  const [objetivo, setObjetivo] = useState<number>(guardado);
   const [texto, setTexto] = useState<string>(String(guardado));
   const [tipoGrafico, setTipoGrafico] = useState<TipoGrafico>('apiladas');
   const [datos, setDatos] = useState<RespuestaSemanal | null>(null);
@@ -106,7 +106,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
   const peticion = useRef(0);
 
   useEffect(() => {
-    setPorcentaje(guardado);
+    setObjetivo(guardado);
     setTexto(String(guardado));
   }, [guardado]);
 
@@ -118,7 +118,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
         filtro,
         cotizacionesIncluidas: [],
         hoy: contexto.hoy,
-        puntoEquilibrioPorcentaje: porcentaje,
+        objetivoHorasSemana: objetivo,
       });
       // Descarta respuestas viejas que llegan fuera de orden.
       if (propia !== peticion.current) return;
@@ -130,7 +130,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
     } finally {
       if (propia === peticion.current) setCargando(false);
     }
-  }, [filtro, porcentaje, contexto.hoy]);
+  }, [filtro, objetivo, contexto.hoy]);
 
   useEffect(() => {
     void recargar();
@@ -138,18 +138,18 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
 
   const aplicarTexto = (): void => {
     const valor = Number(texto.replace(',', '.'));
-    if (!Number.isFinite(valor) || valor < 0 || valor > 100) {
-      setTexto(String(porcentaje));
+    if (!Number.isFinite(valor) || valor < 0) {
+      setTexto(String(objetivo));
       return;
     }
-    setPorcentaje(valor);
+    setObjetivo(valor);
   };
 
   const persistir = async (): Promise<void> => {
     setGuardando(true);
     try {
-      const { parametros } = await guardarPuntoEquilibrio(porcentaje);
-      onParametrosCambiados(parametros.puntoEquilibrioPorcentaje);
+      const { parametros } = await guardarObjetivo(objetivo);
+      onParametrosCambiados(parametros.objetivoHorasSemana);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -168,10 +168,13 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
   );
 
   const semanaActualEnRango = filas.some((f) => f.esSemanaActual);
-  const promedioUmbral =
-    filas.length === 0 ? 0 : filas.reduce((t, f) => t + f.puntoEquilibrioHoras, 0) / filas.length;
+  const promedioObjetivo =
+    filas.length === 0 ? 0 : filas.reduce((t, f) => t + f.objetivoHoras, 0) / filas.length;
+  const proporcionMedia =
+    filas.length === 0 ? 1 : filas.reduce((t, f) => t + f.proporcionFiltrada, 0) / filas.length;
   const hayCotizaciones = filas.some((f) => f.horasCotizaciones > 0.01);
-  const sinCambiosPorGuardar = porcentaje === guardado;
+  const sinCambiosPorGuardar = objetivo === guardado;
+  const prorrateado = datos?.objetivoProrrateado === true;
 
   return (
     <>
@@ -227,15 +230,14 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
             />
           </div>
 
-          <div className="campo equilibrio" style={{ minWidth: 250 }}>
-            <label htmlFor="equilibrio">Punto de equilibrio</label>
+          <div className="campo equilibrio" style={{ minWidth: 290 }}>
+            <label htmlFor="objetivo">Objetivo de horas ocupadas</label>
             <div className="entrada">
               <input
-                id="equilibrio"
+                id="objetivo"
                 type="number"
                 min={0}
-                max={100}
-                step={1}
+                step={10}
                 value={texto}
                 onChange={(e) => setTexto(e.target.value)}
                 onBlur={aplicarTexto}
@@ -243,7 +245,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
                   if (e.key === 'Enter') aplicarTexto();
                 }}
               />
-              <span className="signo">%</span>
+              <span className="signo">h/semana</span>
               <button
                 type="button"
                 className="boton-primario"
@@ -252,16 +254,23 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
                 title={
                   sinCambiosPorGuardar
                     ? 'El valor actual ya esta guardado'
-                    : 'Guardar este porcentaje como el valor del modelo'
+                    : 'Guardar este objetivo como el valor del modelo'
                 }
               >
                 {guardando ? 'Guardando...' : 'Guardar'}
               </button>
             </div>
             <span className="equivalencia">
-              {porcentaje} % de la capacidad de cada semana
-              {promedioUmbral > 0 && ` · promedio ${horas.format(promedioUmbral)} h/semana en este rango`}
-              {!sinCambiosPorGuardar && ` · guardado: ${guardado} %`}
+              {prorrateado ? (
+                <>
+                  Filtro activo: el objetivo se prorratea al{' '}
+                  {(proporcionMedia * 100).toFixed(0)} % de la capacidad de la empresa, o sea{' '}
+                  {horas.format(promedioObjetivo)} h/semana en promedio
+                </>
+              ) : (
+                <>Objetivo para toda la empresa, igual en todas las semanas</>
+              )}
+              {!sinCambiosPorGuardar && ` · guardado: ${horas.format(guardado)} h`}
             </span>
           </div>
 
@@ -305,11 +314,15 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
               nota={`${datos.kpis.semanasConsideradas} semanas`}
             />
             <Tarjeta
-              etiqueta="Semanas bajo el equilibrio"
-              valor={datos.kpis.semanasBajoEquilibrio}
+              etiqueta="Semanas bajo el objetivo"
+              valor={datos.kpis.semanasBajoObjetivo}
               unidad={`de ${datos.kpis.semanasConsideradas}`}
-              nota={`Umbral: ${porcentaje} % de la capacidad semanal`}
-              aviso={datos.kpis.semanasBajoEquilibrio > 0}
+              nota={
+                datos.kpis.semanasBajoObjetivo > 0
+                  ? `Faltan ${horas.format(datos.kpis.horasFaltantesParaObjetivo)} h en total`
+                  : 'Todas las semanas alcanzan el objetivo'
+              }
+              aviso={datos.kpis.semanasBajoObjetivo > 0}
               enteroSinUnidad
             />
           </div>
@@ -436,8 +449,8 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
 
                     <Line
                       type="stepAfter"
-                      dataKey="puntoEquilibrioHoras"
-                      name="Punto de equilibrio"
+                      dataKey="objetivoHoras"
+                      name="Objetivo"
                       stroke="var(--equilibrio)"
                       strokeWidth={2}
                       dot={false}
@@ -489,7 +502,8 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
               )}
               <span className="clave">
                 <span className="muestra linea" />
-                Punto de equilibrio ({porcentaje} % de la capacidad)
+                Objetivo ({horas.format(objetivo)} h/semana
+                {prorrateado && `, prorrateado al ${(proporcionMedia * 100).toFixed(0)} %`})
               </span>
               <span className="clave">
                 <span className="muestra vertical" />
@@ -509,8 +523,8 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
                     <th>Ocupadas</th>
                     <th>Libres</th>
                     <th>% ocupacion</th>
-                    <th>Equilibrio</th>
-                    <th>Falta p/ equilibrio</th>
+                    <th>Objetivo</th>
+                    <th>Falta p/ objetivo</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -531,9 +545,9 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
                           ? '—'
                           : `${horasFinas.format((f.horasOcupadas / f.capacidadTotal) * 100)} %`}
                       </td>
-                      <td>{horas.format(f.puntoEquilibrioHoras)}</td>
-                      <td className={f.bajoEquilibrio ? 'bajo' : undefined}>
-                        {f.bajoEquilibrio ? horas.format(f.horasFaltantesParaEquilibrio) : '—'}
+                      <td>{horas.format(f.objetivoHoras)}</td>
+                      <td className={f.bajoObjetivo ? 'bajo' : undefined}>
+                        {f.bajoObjetivo ? horas.format(f.horasFaltantesParaObjetivo) : '—'}
                       </td>
                     </tr>
                   ))}
@@ -590,9 +604,9 @@ function Globo({ active, payload }: Partial<TooltipContentProps<number, string>>
         horasCotizaciones: number;
         horasOcupadas: number;
         horasLibres: number;
-        puntoEquilibrioHoras: number;
-        bajoEquilibrio: boolean;
-        horasFaltantesParaEquilibrio: number;
+        objetivoHoras: number;
+        bajoObjetivo: boolean;
+        horasFaltantesParaObjetivo: number;
         esSemanaActual: boolean;
       }
     | undefined;
@@ -623,13 +637,13 @@ function Globo({ active, payload }: Partial<TooltipContentProps<number, string>>
         <span className="n">{horasFinas.format(fila.horasLibres)} h</span>
       </div>
       <div className="fila">
-        <span>Punto de equilibrio</span>
-        <span className="n">{horasFinas.format(fila.puntoEquilibrioHoras)} h</span>
+        <span>Objetivo</span>
+        <span className="n">{horasFinas.format(fila.objetivoHoras)} h</span>
       </div>
-      {fila.bajoEquilibrio && (
+      {fila.bajoObjetivo && (
         <div className="fila destacado">
-          <span>Faltan para el equilibrio</span>
-          <span className="n">{horasFinas.format(fila.horasFaltantesParaEquilibrio)} h</span>
+          <span>Faltan para el objetivo</span>
+          <span className="n">{horasFinas.format(fila.horasFaltantesParaObjetivo)} h</span>
         </div>
       )}
     </div>

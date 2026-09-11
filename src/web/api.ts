@@ -64,8 +64,8 @@ export function traerVistaSemanal(args: {
   filtro: FiltroVista;
   cotizacionesIncluidas: string[];
   hoy?: string;
-  /** Porcentaje a usar solo para esta consulta, sin guardarlo (vista previa en vivo). */
-  puntoEquilibrioPorcentaje?: number;
+  /** Objetivo a usar solo para esta consulta, sin guardarlo (vista previa en vivo). */
+  objetivoHorasSemana?: number;
 }): Promise<RespuestaSemanal> {
   return pedir<RespuestaSemanal>('/api/vista/semanal', {
     method: 'POST',
@@ -73,9 +73,9 @@ export function traerVistaSemanal(args: {
   });
 }
 
-export function guardarPuntoEquilibrio(porcentaje: number): Promise<{ parametros: Parametros }> {
+export function guardarObjetivo(horasSemana: number): Promise<{ parametros: Parametros }> {
   return pedir<{ parametros: Parametros }>('/api/parametros', {
     method: 'PUT',
-    body: JSON.stringify({ puntoEquilibrioPorcentaje: porcentaje }),
+    body: JSON.stringify({ objetivoHorasSemana: horasSemana }),
   });
 }

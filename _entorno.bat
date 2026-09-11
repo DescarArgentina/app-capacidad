@@ -21,4 +21,17 @@ if errorlevel 1 (
   echo.
   exit /b 1
 )
+
+rem Agrega Git al PATH, por si la consola quedo abierta desde antes de instalarlo.
+if exist "C:\Program Files\Git\cmd\git.exe" set "PATH=C:\Program Files\Git\cmd;%PATH%"
+
+where git >nul 2>&1
+if errorlevel 1 (
+  echo.
+  echo =====================================================================
+  echo  No se encuentra Git. Los accesos directos de versiones ^(5 y 6^)
+  echo  necesitan Git instalado. El resto de la aplicacion funciona igual.
+  echo =====================================================================
+  echo.
+)
 exit /b 0

@@ -20,7 +20,9 @@ Doble clic en cualquiera de estos archivos, que están en esta misma carpeta
 | **1-Ver informe.bat** | Calcula todo y muestra los números: capacidad semanal, fecha estimada de fin de cada proyecto, quién no llega a su fecha límite, sobreasignaciones, factor estacional e impacto de las cotizaciones. |
 | **2-Verificar datos contra Excel.bat** | Compara campo por campo la base contra el Excel y avisa si hay alguna diferencia. Solo lee: no modifica nada. |
 | **3-Reimportar Excel.bat** | Vuelve a leer el Excel y reemplaza los datos. Primero muestra qué va a hacer y pregunta antes de escribir. |
-| **4-Correr pruebas.bat** | Corre las 100 pruebas automatizadas del motor, incluida la de consistencia obligatoria (sección 24.3). |
+| **4-Correr pruebas.bat** | Corre las 151 pruebas automatizadas del motor, incluida la de consistencia obligatoria (sección 24.3). |
+| **5-Ver historial de versiones.bat** | Muestra cada versión del programa, con fecha y qué cambió. Solo lee: no modifica nada. |
+| **6-Volver a una version anterior.bat** | Vuelve el código a una versión anterior si algo salió mal. La versión actual queda respaldada, nunca se pierde. No toca la base de datos. |
 
 La ventana queda abierta al terminar, así podés leer el resultado.
 
@@ -55,14 +57,15 @@ npm run informe > informe.txt
 - Importador del Excel con validación previa y separación Área/Subárea confirmada
   antes de aplicarse (sección 22).
 - Base de datos SQLite con auditoría y usuarios previstos desde el diseño (sección 23).
-- 146 pruebas automatizadas, incluida la prueba de consistencia de la sección 24.3.
+- 151 pruebas automatizadas, incluida la prueba de consistencia de la sección 24.3.
 - **Navegación:** cuatro pestañas (Tablero · Cotizaciones · Colaboradores · Datos), con
   selector de vista dentro del Tablero.
 - **Vista 20.1 — Resumen de capacidad semanal:** gráfico de horas ocupadas vs.
   disponibles por semana en tres formas a elección (barras apiladas, barras agrupadas o
-  líneas), línea de punto de equilibrio (porcentaje tipeable de la capacidad de cada
-  semana), marcador de la semana en curso, filtros por Área/Subárea/estado/proyecto y
-  período, las cuatro tarjetas de KPI y la tabla de detalle semanal.
+  líneas), línea de **objetivo de horas ocupadas** (tipeable directamente en horas por
+  semana, se prorratea al filtrar un Área/Subárea), marcador de la semana en curso,
+  filtros por Área/Subárea/estado/proyecto y período, las cuatro tarjetas de KPI y la
+  tabla de detalle semanal.
 - **Reglas de validación al guardar** (secciones 7.1, 7.2 y 21), compartidas por el
   panel de carga y el importador, con la regla de sobreasignación que bloquea en
   asignaciones reales y solo avisa en cotizaciones.
@@ -93,8 +96,21 @@ npm run informe > informe.txt
 
 Si movés el Excel, cambiá esa ruta.
 
-Los parámetros del modelo (eficiencia, punto de equilibrio, horizonte) salen de la
-hoja `Parametros` del Excel y se guardan en la base.
+Los parámetros del modelo (eficiencia, objetivo de horas, horizonte) salen de la
+hoja `Parametros` del Excel y se guardan en la base. El objetivo también se puede
+editar directamente desde el Tablero.
+
+---
+
+## Versionado
+
+Cada cambio en el código queda guardado como una **versión**, con la anterior siempre
+recuperable — usá **5-Ver historial de versiones.bat** para verlas y
+**6-Volver a una version anterior.bat** si algo sale mal. El versionado es solo del
+código: la base de datos (`datos/capacidad.db`) no se toca al cambiar de versión y no
+se versiona con el código — para respaldarla, copiá esa carpeta aparte.
+
+Los detalles de cómo funciona están en la sección D27 de [DECISIONES.md](DECISIONES.md).
 
 ---
 
@@ -117,5 +133,6 @@ scripts/                    herramientas de diagnostico del Excel
 
 ## Requisitos
 
-Node.js (instalado en `C:\Program Files\nodejs`). Los accesos directos `.bat` lo
-agregan al PATH solos, así que no hay que configurar nada.
+Node.js (instalado en `C:\Program Files\nodejs`) y Git (instalado en
+`C:\Program Files\Git`, necesario solo para los accesos 5 y 6 de versionado). Los
+accesos directos `.bat` los agregan al PATH solos, así que no hay que configurar nada.

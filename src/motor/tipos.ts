@@ -140,11 +140,11 @@ export interface Parametros {
   /** Ponderacion `k` del factor estacional, en semanas de historia (D8). */
   kEstacional: number;
   /**
-   * Punto de equilibrio (seccion 20.1) expresado como PORCENTAJE (0 a 100) de la
-   * capacidad efectiva de cada semana, no como un numero fijo de horas (D22).
-   * El umbral en horas se calcula semana a semana, y sobre el conjunto filtrado.
+   * Objetivo de horas ocupadas por semana (seccion 20.1, D22 revisada). Es un valor
+   * absoluto en horas, tipeable por el usuario. Al filtrar un Area o Subarea se
+   * prorratea en proporcion a la capacidad de lo filtrado sobre la capacidad total.
    */
-  puntoEquilibrioPorcentaje: number;
+  objetivoHorasSemana: number;
   /** Cantidad de semanas hacia adelante que proyecta el motor. */
   horizonteSemanas: number;
 }
@@ -157,7 +157,7 @@ export const PARAMETROS_INICIALES: Parametros = {
   eficienciaBase: 1,
   jornadaEstandarSemanal: 45,
   kEstacional: 8,
-  puntoEquilibrioPorcentaje: 59,
+  objetivoHorasSemana: 680,
   horizonteSemanas: 52,
 };
 

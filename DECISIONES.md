@@ -197,25 +197,31 @@ la fecha de fin real no había agotado sus horas, las horas no usadas simplement
 Motivo: así las semanas pasadas del tablero muestran ocupación real y el factor estacional se
 calcula sobre una historia coherente.
 
-## D22 — Punto de equilibrio: porcentaje tipeable, no horas fijas (sección 20.1)
-El punto de equilibrio deja de ser un número fijo de horas y pasa a ser un **porcentaje
-editable desde la pantalla**, aplicado a la **capacidad total** de cada semana.
+## D22 — Objetivo de horas ocupadas: valor tipeable en horas, no porcentaje (sección 20.1)
 
-- **Base del porcentaje:** la **capacidad efectiva real** de la semana, o sea la que ya tiene
-  descontadas ausencias, feriados y eficiencia. Es exactamente la barra de "horas disponibles" del
-  gráfico, así que la línea es directamente comparable con lo que se ve.
-- **Sobre la capacidad total, sin descontar lo ocupado** (confirmado explícitamente por el usuario):
-  `umbral_semana = capacidad_efectiva_semana × porcentaje / 100`.
-- **Consecuencia aceptada:** la línea **no es plana**. Se mueve semana a semana y baja en las
-  semanas con más ausencias.
-- **Se recalcula sobre el conjunto filtrado:** si se filtra un Área, el umbral es el porcentaje de
-  la capacidad de esa Área. Así las barras y la línea siempre hablan de la misma gente.
-- **Valor inicial: 59 %**, que equivale a las **680 h/semana** de la hoja `Parametros` del Excel
-  (confirmado: el valor correcto es 680, no 640). El usuario lo cambia tipeando y queda guardado.
-- El valor histórico del Excel se conserva en la base como `punto_equilibrio_horas_referencia`,
-  solo como referencia; el modelo usa `punto_equilibrio_porcentaje`.
-- La pantalla **nunca** calcula el umbral por su cuenta: manda el porcentaje al servidor y el
-  cálculo lo hace la misma capa de vistas que usa todo lo demás (sección 24.5).
+**Revisión del 2026-09-11**, a pedido explícito del usuario: el punto de equilibrio deja de ser
+un porcentaje y pasa a ser un **valor "objetivo" tipeable directamente en horas por semana**.
+
+- **Escala:** horas por semana, no porcentaje. Arranca en **680 h/semana**, tomado tal cual de
+  `punto_de_equilibrio_horas` en la hoja `Parametros` del Excel. Clave interna:
+  `objetivo_horas_semana` (reemplaza a `punto_equilibrio_porcentaje` y a
+  `punto_equilibrio_horas_referencia` de la versión anterior, ambas eliminadas de la base).
+- **Es un objetivo global de toda la empresa**, no repartido por Área — así lo confirmó el
+  usuario al elegir explícitamente esta opción sobre la de cargar un objetivo por Área/Subárea.
+- **Sin filtro de personas activo:** el objetivo es el valor tipeado tal cual, igual en todas las
+  semanas del período. A diferencia del porcentaje de D22 original, **ya no seguía la capacidad
+  de la semana**: 680 h/semana es 680 h/semana la haya o no ausencias esa semana.
+- **Con un filtro de Área/Subárea activo, se prorratea** (opción elegida explícitamente por el
+  usuario, ni el valor íntegro ni un valor cargado a mano por área):
+  `objetivo_area = objetivo_global × (capacidad_efectiva_area_semana / capacidad_efectiva_total_semana)`.
+  El prorrateo se recalcula semana a semana porque la capacidad de cada área varía. Un filtro por
+  **estado** o por **proyecto** no prorratea: no recorta personas, solo qué horas ocupadas se cuentan.
+- La pantalla muestra explícitamente cuándo el objetivo está prorrateado y a qué porcentaje de la
+  empresa equivale, para que no se lea como si fuera un objetivo cargado para esa área.
+- La pantalla **nunca** calcula el objetivo por su cuenta: manda el valor al servidor y el cálculo
+  lo hace la misma capa de vistas que usa todo lo demás (sección 24.5).
+- Verificado con pruebas automatizadas: la suma de los objetivos prorrateados de todas las áreas
+  reconstruye exactamente el objetivo global.
 
 ## D23 — Atribución de horas al filtrar por Área / Subárea (sección 20.1)
 Al filtrar, las horas ocupadas se cuentan según **quién las aportó**, no según a qué área
@@ -249,6 +255,26 @@ salen, en lugar de una pantalla vacía.
 Prohibidas las palabras "simular" / "simulación" en interfaz, mensajes, nombres de tablas,
 variables, funciones y archivos. Se usa: "proyección con cotización incorporada", "vista con
 cotización incorporada", "impacto de incorporar la cotización", "escenario con cotización".
+
+## D27 — Versionado del programa con Git (a pedido del usuario, 2026-09-11)
+
+De ahora en adelante, cada cambio en el código se confirma como una **versión** en un repositorio
+Git dentro de la carpeta del proyecto, con la versión anterior siempre recuperable.
+
+- **Qué se versiona:** el código del programa (todo lo que está bajo control de versiones salvo
+  lo listado en `.gitignore`). **No** se versiona la base de datos (`datos/`): es información del
+  negocio, no programa, y cambia con cada uso normal de la aplicación. Para respaldar los datos,
+  copiar la carpeta `datos/` aparte.
+- **Mecanismo:** un commit de Git por cada cambio, con un mensaje que dice qué cambió y por qué.
+  Nada se sobrescribe: `git log` muestra el historial completo y cualquier versión anterior se
+  puede recuperar sin perder las posteriores.
+- **Versión 1** (2026-09-11): estado del programa antes de este cambio — motor de cálculo,
+  importación del Excel, resumen semanal con el punto de equilibrio como porcentaje, panel de
+  datos con la entidad Colaboradores.
+- **Versión 2** (2026-09-11): este cambio — objetivo de horas tipeable (D22 revisado) y limpieza
+  de los parámetros obsoletos que había dejado el diseño anterior.
+- Accesos directos para el usuario, sin necesidad de saber Git: `5-Ver historial de versiones.bat`
+  y `6-Volver a una version anterior.bat` (ver sección siguiente).
 
 ---
 

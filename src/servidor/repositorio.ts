@@ -240,10 +240,7 @@ export function cargarParametros(db: BaseDatos): Parametros {
     eficienciaBase: leer('eficiencia_base', PARAMETROS_INICIALES.eficienciaBase),
     jornadaEstandarSemanal: leer('jornada_estandar_semanal', PARAMETROS_INICIALES.jornadaEstandarSemanal),
     kEstacional: leer('k_estacional', PARAMETROS_INICIALES.kEstacional),
-    puntoEquilibrioPorcentaje: leer(
-      'punto_equilibrio_porcentaje',
-      PARAMETROS_INICIALES.puntoEquilibrioPorcentaje,
-    ),
+    objetivoHorasSemana: leer('objetivo_horas_semana', PARAMETROS_INICIALES.objetivoHorasSemana),
     horizonteSemanas: leer('horizonte_semanas', PARAMETROS_INICIALES.horizonteSemanas),
   };
 }
