@@ -41,24 +41,32 @@ body {
 .cabecera {
   background: var(--panel);
   border-bottom: 1px solid var(--borde);
-  padding: 14px 24px;
+  padding: 10px 24px;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 16px;
   flex-wrap: wrap;
 }
 
-.cabecera h1 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+/* Marca: logo + nombre del programa, siempre arriba a la derecha. */
+.marca {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }
 
-.cabecera .contexto {
-  color: var(--texto-tenue);
-  font-size: 12.5px;
-  margin-left: auto;
+.marca-logo {
+  height: 40px;
+  width: auto;
+  display: block;
+}
+
+.marca-nombre {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
 /* -------------------------------------------------------------- navegacion */

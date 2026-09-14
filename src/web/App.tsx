@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { traerContexto, type Contexto } from './api';
+import logoDescar from './assets/logo-descar.png';
 import { VistaDatos } from './datos/VistaDatos';
 import { Pendiente } from './Pendiente';
 import { VistaSemanal } from './VistaSemanal';
@@ -54,13 +55,10 @@ export function App() {
   return (
     <>
       <header className="cabecera">
-        <h1>Capacidad y Cotizaciones</h1>
-        {contexto !== null && (
-          <span className="contexto">
-            {contexto.resumen.colaboradores} colaboradores · {contexto.resumen.proyectos} proyectos ·{' '}
-            {contexto.resumen.cotizaciones} cotizaciones · semana en curso {contexto.semanaActual}
-          </span>
-        )}
+        <div className="marca">
+          <img src={logoDescar} alt="DESCAR Argentina" className="marca-logo" />
+          <span className="marca-nombre">Análisis de Capacidad</span>
+        </div>
       </header>
 
       <nav className="navegacion" aria-label="Secciones">
