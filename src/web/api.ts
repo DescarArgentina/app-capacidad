@@ -6,7 +6,9 @@
 import type { Parametros } from '../motor/tipos';
 import type {
   FilaDetalleProyecto,
+  FilaGantt,
   FilaPivotFactor,
+  FiltroGantt,
   FiltroVista,
   OpcionesDeFiltro,
   ResumenSemanal,
@@ -24,12 +26,20 @@ export interface CotizacionListada {
   yaConvertida: boolean;
 }
 
+export interface ColaboradorContexto {
+  id: string;
+  nombre: string;
+  area: string;
+  subarea: string | null;
+}
+
 export interface Contexto {
   hoy: string;
   semanaActual: string;
   semanas: string[];
   parametros: Parametros;
   opciones: OpcionesDeFiltro;
+  colaboradores: ColaboradorContexto[];
   cotizaciones: CotizacionListada[];
   resumen: {
     colaboradores: number;
@@ -113,6 +123,18 @@ export function traerVistaTrimestral(args: {
   hoy?: string;
 }): Promise<RespuestaTrimestral> {
   return pedir<RespuestaTrimestral>('/api/vista/trimestral', {
+    method: 'POST',
+    body: JSON.stringify(args),
+  });
+}
+
+export interface RespuestaGantt {
+  semanaActual: string;
+  filas: FilaGantt[];
+}
+
+export function traerVistaGantt(args: { filtro: FiltroGantt; hoy?: string }): Promise<RespuestaGantt> {
+  return pedir<RespuestaGantt>('/api/vista/gantt', {
     method: 'POST',
     body: JSON.stringify(args),
   });

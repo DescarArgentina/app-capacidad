@@ -20,6 +20,12 @@
   --alerta: #b3402e;
   --alerta-fondo: #fdeeeb;
 
+  /* Estados del Gantt de colaboradores (seccion 20.4), igual al tablero de referencia. */
+  --gantt-en-curso: #6fae8f;
+  --gantt-atrasado: #c47a7a;
+  --gantt-en-plazo: #2f6b4f;
+  --gantt-terminado: #8fa6bd;
+
   --radio: 8px;
   --sombra: 0 1px 2px rgba(28, 37, 48, 0.06), 0 2px 8px rgba(28, 37, 48, 0.04);
 }
@@ -802,4 +808,90 @@ table.datos td.bajo {
   padding-top: 6px;
   border-top: 1px solid var(--borde);
   color: var(--alerta);
+}
+
+/* ---------------------------------------------------------- gantt (seccion 20.4) */
+
+.gantt-envoltorio {
+  display: flex;
+  border-top: 1px solid var(--borde);
+  max-height: 560px;
+  overflow-y: auto;
+}
+
+.gantt-nombres {
+  flex-shrink: 0;
+  width: 168px;
+  border-right: 1px solid var(--borde);
+  background: var(--panel);
+}
+
+.gantt-nombres .gantt-espaciador {
+  border-bottom: 1px solid var(--borde);
+}
+
+.gantt-nombre-fila {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--borde);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gantt-pistas {
+  overflow-x: auto;
+  flex: 1;
+}
+
+.gantt-ticks {
+  position: relative;
+  border-bottom: 1px solid var(--borde);
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.gantt-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--borde);
+  font-size: 10.5px;
+  color: var(--texto-tenue);
+  padding: 4px 0 0 4px;
+  white-space: nowrap;
+}
+
+.gantt-filas {
+  position: relative;
+}
+
+.gantt-fila-fondo {
+  border-bottom: 1px solid var(--borde);
+}
+
+.gantt-barra {
+  position: absolute;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 6px;
+  font-size: 11px;
+  color: #fff;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.gantt-hoy {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px dashed var(--semana-actual);
+  z-index: 2;
+  pointer-events: none;
 }

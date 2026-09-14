@@ -1,0 +1,289 @@
+/**
+ * Vista 20.4 — Detalle por colaborador (línea de tiempo / Gantt).
+ *
+ * Contenido obligatorio que implementa (sección 20.4):
+ *  - una barra por proyecto asignado a cada colaborador, con su rango de fechas,
+ *    coloreada según el estado del proyecto (en curso, en curso - atrasado,
+ *    en curso - en plazo, terminado);
+ *  - marcador de la semana/fecha actual (regla general de la sección 20);
+ *  - filtros por Área/Subárea y por colaborador (selección múltiple).
+ *
+ * Todas las fechas y estados vienen del motor único a través de la capa de vistas.
+ * Este archivo solo convierte fechas a posiciones en píxeles: no calcula fechas,
+ * atrasos ni el estado de ningún proyecto (sección 24.5).
+ */
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+
+import type { EstadoGantt, FiltroGantt } from '../motor/vistas';
+import { traerVistaGantt, type Contexto, type RespuestaGantt } from './api';
+import { formatearFecha } from './formato';
+import { SelectorMultiple } from './SelectorMultiple';
+
+const PX_POR_DIA = 7;
+const ALTO_FILA = 30;
+const ALTO_ENCABEZADO = 34;
+
+const COLOR_ESTADO: Record<EstadoGantt, string> = {
+  'en curso': 'var(--gantt-en-curso)',
+  'en curso - atrasado': 'var(--gantt-atrasado)',
+  'en curso - en plazo': 'var(--gantt-en-plazo)',
+  terminado: 'var(--gantt-terminado)',
+};
+
+function aFechaUTC(iso: string): Date {
+  return new Date(`${iso}T00:00:00Z`);
+}
+
+function diasEntre(desde: string, hasta: string): number {
+  return Math.round((aFechaUTC(hasta).getTime() - aFechaUTC(desde).getTime()) / 86_400_000);
+}
+
+function sumarDias(iso: string, dias: number): string {
+  const d = aFechaUTC(iso);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Lunes de la semana de una fecha, para alinear los ticks del encabezado. */
+function lunesDe(iso: string): string {
+  const d = aFechaUTC(iso);
+  const dow = d.getUTCDay();
+  const offset = dow === 0 ? 6 : dow - 1;
+  return sumarDias(iso, -offset);
+}
+
+interface Props {
+  contexto: Contexto;
+}
+
+export function VistaGantt({ contexto }: Props) {
+  const [filtro, setFiltro] = useState<FiltroGantt>({ areas: [], subareas: [], colaboradorIds: [] });
+  const [datos, setDatos] = useState<RespuestaGantt | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const peticion = useRef(0);
+  const pistasRef = useRef<HTMLDivElement>(null);
+
+  const opcionesColaborador = useMemo(
+    () =>
+      contexto.colaboradores.map((c) => ({
+        valor: c.id,
+        etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})`,
+      })),
+    [contexto.colaboradores],
+  );
+
+  const recargar = useCallback(async () => {
+    const propia = ++peticion.current;
+    setCargando(true);
+    try {
+      const respuesta = await traerVistaGantt({ filtro, hoy: contexto.hoy });
+      if (propia !== peticion.current) return;
+      setDatos(respuesta);
+      setError(null);
+    } catch (e) {
+      if (propia !== peticion.current) return;
+      setError((e as Error).message);
+    } finally {
+      if (propia === peticion.current) setCargando(false);
+    }
+  }, [filtro, contexto.hoy]);
+
+  useEffect(() => {
+    void recargar();
+  }, [recargar]);
+
+  const filas = datos?.filas ?? [];
+
+  const { inicioEscala, finEscala, anchoTotal, ticks } = useMemo(() => {
+    if (filas.length === 0) {
+      const hoy = contexto.semanaActual;
+      const desde = lunesDe(sumarDias(hoy, -28));
+      const hasta = sumarDias(hoy, 56);
+      return armarEscala(desde, hasta);
+    }
+    const desdes = filas.map((f) => f.fechaInicio).concat(contexto.semanaActual);
+    const hastas = filas.map((f) => f.fechaFin).concat(contexto.semanaActual);
+    const desde = lunesDe(desdes.reduce((min, d) => (d < min ? d : min)));
+    const hasta = sumarDias(hastas.reduce((max, d) => (d > max ? d : max)), 7);
+    return armarEscala(desde, hasta);
+  }, [filas, contexto.semanaActual]);
+
+  const xDe = useCallback(
+    (iso: string): number => Math.max(0, diasEntre(inicioEscala, iso)) * PX_POR_DIA,
+    [inicioEscala],
+  );
+
+  // Puede haber proyectos muy antiguos que estiran la escala hacia atras (D28): el scroll
+  // arranca centrado en la semana actual en vez de en el proyecto mas viejo, para que lo
+  // vigente se vea sin tener que buscarlo.
+  useLayoutEffect(() => {
+    if (datos === null) return;
+    const el = pistasRef.current;
+    if (el === null) return;
+    const xHoy = xDe(contexto.semanaActual);
+    el.scrollLeft = Math.max(0, xHoy - el.clientWidth / 3);
+  }, [datos, xDe, contexto.semanaActual]);
+
+  return (
+    <>
+      <section className="panel">
+        <h2>Filtros</h2>
+        <div className="cuerpo filtros">
+          <SelectorMultiple
+            etiqueta="Area"
+            opciones={contexto.opciones.areas}
+            seleccion={filtro.areas}
+            onCambio={(areas) => setFiltro((f) => ({ ...f, areas }))}
+          />
+          <SelectorMultiple
+            etiqueta="Subarea"
+            opciones={contexto.opciones.subareas}
+            seleccion={filtro.subareas}
+            onCambio={(subareas) => setFiltro((f) => ({ ...f, subareas }))}
+            anchoMinimo={230}
+          />
+          <SelectorMultiple
+            etiqueta="Colaborador"
+            opciones={opcionesColaborador}
+            seleccion={filtro.colaboradorIds}
+            onCambio={(colaboradorIds) => setFiltro((f) => ({ ...f, colaboradorIds }))}
+            textoVacio="Todos"
+            anchoMinimo={260}
+          />
+          <button
+            type="button"
+            className="enlace-tenue"
+            onClick={() => setFiltro({ areas: [], subareas: [], colaboradorIds: [] })}
+          >
+            Restablecer filtros
+          </button>
+        </div>
+      </section>
+
+      {error !== null && <div className="mensaje error">No se pudo calcular la vista: {error}</div>}
+
+      {datos !== null && (
+        <section className="panel">
+          <h2>Proyectos por colaborador ({filas.length})</h2>
+          <div className="gantt-envoltorio">
+            <div className="gantt-nombres">
+              <div className="gantt-espaciador" style={{ height: ALTO_ENCABEZADO }} />
+              {filas.map((f, i) => (
+                <div
+                  key={`${f.colaboradorId}|${f.itemId}|${i}`}
+                  className="gantt-nombre-fila"
+                  style={{ height: ALTO_FILA }}
+                  title={f.colaborador}
+                >
+                  {f.colaborador}
+                </div>
+              ))}
+              {filas.length === 0 && (
+                <div className="gantt-nombre-fila" style={{ height: ALTO_FILA, color: 'var(--texto-tenue)' }}>
+                  {cargando ? 'Calculando...' : 'Sin resultados'}
+                </div>
+              )}
+            </div>
+
+            <div className="gantt-pistas" ref={pistasRef}>
+              <div style={{ width: anchoTotal, position: 'relative' }}>
+                <div className="gantt-ticks" style={{ height: ALTO_ENCABEZADO }}>
+                  {ticks.map((t) => (
+                    <div key={t.iso} className="gantt-tick" style={{ left: xDe(t.iso) }}>
+                      {t.etiqueta}
+                    </div>
+                  ))}
+                </div>
+                <div className="gantt-filas" style={{ height: Math.max(1, filas.length) * ALTO_FILA }}>
+                  {filas.map((f, i) => {
+                    const izq = xDe(f.fechaInicio);
+                    const ancho = Math.max(4, xDe(f.fechaFin) - izq);
+                    return (
+                      <div
+                        key={`${f.colaboradorId}|${f.itemId}|${i}`}
+                        className="gantt-fila-fondo"
+                        style={{ position: 'absolute', top: i * ALTO_FILA, left: 0, right: 0, height: ALTO_FILA }}
+                      >
+                        <div
+                          className="gantt-barra"
+                          style={{
+                            left: izq,
+                            width: ancho,
+                            top: 4,
+                            height: ALTO_FILA - 8,
+                            background: COLOR_ESTADO[f.estado],
+                          }}
+                          title={`${f.nombre} · ${f.estado} · ${formatearFecha(f.fechaInicio)} a ${formatearFecha(f.fechaFin)}`}
+                        >
+                          {f.nombre}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div
+                    className="gantt-hoy"
+                    style={{ left: xDe(contexto.semanaActual), height: Math.max(1, filas.length) * ALTO_FILA }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="leyenda" style={{ padding: '12px 16px' }}>
+            <span className="clave">
+              <span className="muestra" style={{ background: 'var(--gantt-en-curso)' }} />
+              En curso
+            </span>
+            <span className="clave">
+              <span className="muestra" style={{ background: 'var(--gantt-atrasado)' }} />
+              En curso - atrasado
+            </span>
+            <span className="clave">
+              <span className="muestra" style={{ background: 'var(--gantt-en-plazo)' }} />
+              En curso - en plazo
+            </span>
+            <span className="clave">
+              <span className="muestra" style={{ background: 'var(--gantt-terminado)' }} />
+              Terminado
+            </span>
+            <span className="clave">
+              <span className="muestra vertical" />
+              Semana en curso
+            </span>
+          </div>
+        </section>
+      )}
+
+      {datos === null && cargando && <div className="cargando">Calculando...</div>}
+    </>
+  );
+}
+
+interface Tick {
+  iso: string;
+  etiqueta: string;
+}
+
+function armarEscala(
+  desde: string,
+  hasta: string,
+): { inicioEscala: string; finEscala: string; anchoTotal: number; ticks: Tick[] } {
+  const dias = Math.max(7, diasEntre(desde, hasta));
+  const anchoTotal = dias * PX_POR_DIA;
+  const cantidadSemanas = Math.ceil(dias / 7);
+  // Si hay muchas semanas en el rango, se muestra un tick cada dos para no amontonar.
+  const paso = cantidadSemanas > 26 ? 2 : 1;
+  const ticks: Tick[] = [];
+  for (let i = 0; i <= cantidadSemanas; i += paso) {
+    const iso = sumarDias(desde, i * 7);
+    if (iso > hasta) break;
+    const d = aFechaUTC(iso);
+    ticks.push({
+      iso,
+      etiqueta: d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short', timeZone: 'UTC' }),
+    });
+  }
+  return { inicioEscala: desde, finEscala: hasta, anchoTotal, ticks };
+}

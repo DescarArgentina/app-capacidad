@@ -13,10 +13,10 @@
  * cualquier recorte.
  */
 
-import { diferenciaEnDias, trimestreDe } from './calendario';
+import { diferenciaEnDias, sumarDias, trimestreDe } from './calendario';
 import { partesDeClavePool, type ResultadoItem, type ResultadoMotor, type SemanaDeItem } from './motor';
 import type { FactorEstacional } from './estacional';
-import type { SemanaISO } from './tipos';
+import type { Asignacion, DatosModelo, ISODate, SemanaISO } from './tipos';
 
 /** Estado de un item a los efectos de los filtros de la sección 20.1. */
 export type EstadoItemVista = 'en curso' | 'terminado' | 'cotizacion';
@@ -114,7 +114,11 @@ export function claveSubarea(area: string, subarea: string | null): string {
   return `${area}||${subarea ?? ''}`;
 }
 
-function pasaAreaSubarea(area: string, subarea: string | null, filtro: FiltroVista): boolean {
+function pasaAreaSubarea(
+  area: string,
+  subarea: string | null,
+  filtro: Pick<FiltroVista, 'areas' | 'subareas'>,
+): boolean {
   if (filtro.areas.length > 0 && !filtro.areas.includes(area)) return false;
   if (filtro.subareas.length > 0 && !filtro.subareas.includes(claveSubarea(area, subarea))) {
     return false;
@@ -526,4 +530,101 @@ export function pivotFactorEstacionalPorArea(resultado: ResultadoMotor): FilaPiv
     return a.area.localeCompare(b.area, 'es');
   });
   return filas;
+}
+
+// ---------------------------------------------------------------------------
+// Gantt por colaborador (vista 20.4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Estado de una barra del Gantt (sección 20.4). Cuatro categorías, igual al tablero
+ * de referencia: en curso, en curso - atrasado, en curso - en plazo, terminado.
+ * Se deriva de lo que el motor único ya calculó para el proyecto (`fechaFinReal` y
+ * `cumpleDeadline`); no es un cálculo nuevo.
+ */
+export type EstadoGantt = 'en curso' | 'en curso - atrasado' | 'en curso - en plazo' | 'terminado';
+
+export function estadoGantt(item: Pick<ResultadoItem, 'fechaFinReal' | 'cumpleDeadline'>): EstadoGantt {
+  if (item.fechaFinReal !== null) return 'terminado';
+  if (item.cumpleDeadline === true) return 'en curso - en plazo';
+  if (item.cumpleDeadline === false) return 'en curso - atrasado';
+  return 'en curso'; // sin fecha limite cargada: no hay con que juzgar el plazo
+}
+
+export interface FilaGantt {
+  colaboradorId: string;
+  colaborador: string;
+  area: string;
+  subarea: string | null;
+  itemId: string;
+  nombre: string;
+  /** Inicio de la barra: lo más tarde entre el inicio de la asignación y el del proyecto. */
+  fechaInicio: ISODate;
+  /** Fin de la barra: fecha real si ya cerró, si no la estimada por el motor. */
+  fechaFin: ISODate;
+  estado: EstadoGantt;
+}
+
+export interface FiltroGantt {
+  areas: string[];
+  subareas: string[];
+  /** Ids de colaborador a incluir. Vacío = todos (sección 20.4: selección múltiple). */
+  colaboradorIds: string[];
+}
+
+export const FILTRO_GANTT_VACIO: FiltroGantt = { areas: [], subareas: [], colaboradorIds: [] };
+
+/**
+ * Una fila por cada asignación directa confirmada, para dibujar el Gantt de la
+ * sección 20.4. Toma las fechas de la asignación y del proyecto tal cual las calculó
+ * el motor único (fechaFinReal / fechaFinEstimada); no recalcula nada (sección 24.5).
+ */
+export function filasGantt(
+  datos: DatosModelo,
+  resultado: ResultadoMotor,
+  filtro: FiltroGantt,
+): FilaGantt[] {
+  const itemsPorId = new Map(resultado.items.map((i) => [i.id, i]));
+  const colaboradoresPorId = new Map(datos.colaboradores.map((c) => [c.id, c]));
+
+  const pasaColaborador = (id: string, area: string, subarea: string | null): boolean => {
+    if (filtro.colaboradorIds.length > 0 && !filtro.colaboradorIds.includes(id)) return false;
+    return pasaAreaSubarea(area, subarea, filtro);
+  };
+
+  const filas: FilaGantt[] = [];
+  for (const asignacion of datos.asignaciones as readonly Asignacion[]) {
+    if (asignacion.proyectoId === null) continue; // el Gantt muestra proyectos reales
+    const colaborador = colaboradoresPorId.get(asignacion.colaboradorId);
+    const item = itemsPorId.get(asignacion.proyectoId);
+    if (colaborador === undefined || item === undefined) continue;
+    if (!pasaColaborador(colaborador.id, colaborador.area, colaborador.subarea)) continue;
+
+    const fechaInicio =
+      diferenciaEnDias(asignacion.fechaDesde, item.fechaInicio) > 0 ? asignacion.fechaDesde : item.fechaInicio;
+    const fechaFin =
+      item.fechaFinReal ??
+      item.fechaFinEstimada ??
+      asignacion.fechaHasta ??
+      item.fechaDeadline ??
+      // Ultimo respaldo: una semana de barra visible, para no dejar una fecha de fin
+      // sin ningun dato con que calcularla (evita una barra de ancho cero o invalida).
+      sumarDias(fechaInicio, 7);
+
+    filas.push({
+      colaboradorId: colaborador.id,
+      colaborador: colaborador.nombre,
+      area: colaborador.area,
+      subarea: colaborador.subarea,
+      itemId: item.id,
+      nombre: item.nombre,
+      fechaInicio,
+      fechaFin,
+      estado: estadoGantt(item),
+    });
+  }
+
+  return filas.sort(
+    (a, b) => a.colaborador.localeCompare(b.colaborador, 'es') || a.fechaInicio.localeCompare(b.fechaInicio),
+  );
 }

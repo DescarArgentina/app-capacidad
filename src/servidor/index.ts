@@ -14,11 +14,14 @@ import { calcularConCotizaciones, type ResultadoMotor } from '../motor/motor';
 import type { DatosModelo } from '../motor/tipos';
 import {
   detalleProyectos,
+  FILTRO_GANTT_VACIO,
   FILTRO_VACIO,
+  filasGantt,
   opcionesDeFiltro,
   pivotFactorEstacionalPorArea,
   resumenSemanal,
   resumenTrimestral,
+  type FiltroGantt,
   type FiltroVista,
 } from '../motor/vistas';
 import * as crud from './crud';
@@ -113,6 +116,10 @@ app.get('/api/contexto', (req, res) => {
     semanas: r.semanas,
     parametros: datos.parametros,
     opciones: opcionesDeFiltro(r),
+    colaboradores: datos.colaboradores
+      .filter((c) => c.fechaBaja === null)
+      .map((c) => ({ id: c.id, nombre: c.nombre, area: c.area, subarea: c.subarea }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
     cotizaciones: datos.cotizaciones.map((c) => ({
       id: c.id,
       nombre: c.nombre,
@@ -200,6 +207,35 @@ app.post('/api/vista/trimestral', (req, res) => {
   res.json({
     ...resumenTrimestral(r, filtro),
     factorEstacionalPorArea: pivotFactorEstacionalPorArea(r),
+  });
+});
+
+const esquemaFiltroGantt = z.object({
+  areas: z.array(z.string()).default([]),
+  subareas: z.array(z.string()).default([]),
+  colaboradorIds: z.array(z.string()).default([]),
+});
+
+const esquemaVistaGantt = z.object({
+  filtro: esquemaFiltroGantt.optional(),
+  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+/** Vista 20.4: linea de tiempo (Gantt) por colaborador. */
+app.post('/api/vista/gantt', (req, res) => {
+  const parseado = esquemaVistaGantt.safeParse(req.body);
+  if (!parseado.success) {
+    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    return;
+  }
+  const hoy = parseado.data.hoy ?? hoyPorOmision();
+  const filtro: FiltroGantt = { ...FILTRO_GANTT_VACIO, ...(parseado.data.filtro ?? {}) };
+
+  const datos = datosVigentes();
+  const r = resultado(hoy, []);
+  res.json({
+    semanaActual: r.semanaActual,
+    filas: filasGantt(datos, r, filtro),
   });
 });
 

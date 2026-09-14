@@ -276,6 +276,14 @@ Git dentro de la carpeta del proyecto, con la versión anterior siempre recupera
 - Accesos directos para el usuario, sin necesidad de saber Git: `5-Ver historial de versiones.bat`
   y `6-Volver a una version anterior.bat` (ver sección siguiente).
 
+## D28 — Alcance temporal del Gantt de Colaboradores (sección 20.4)
+
+El Gantt muestra **todo** el historial de asignaciones a proyectos reales, sin recortar por
+antigüedad: un proyecto cerrado hace mucho tiempo puede seguir estirando la escala horizontal
+hacia atrás. Para que eso no oculte lo vigente, el scroll horizontal **arranca centrado en la
+semana actual** (no en el proyecto más viejo) cada vez que se carga o refiltra la vista; el
+usuario puede scrollear hacia atrás para ver el historial completo si lo necesita.
+
 ---
 
 ## Pendientes de definir (NO decidir por cuenta propia)

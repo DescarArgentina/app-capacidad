@@ -4,6 +4,7 @@ import { traerContexto, type Contexto } from './api';
 import logoDescar from './assets/logo-descar.png';
 import { VistaDatos } from './datos/VistaDatos';
 import { VistaDetalleProyectos } from './VistaDetalleProyectos';
+import { VistaGantt } from './VistaGantt';
 import { Pendiente } from './Pendiente';
 import { VistaSemanal } from './VistaSemanal';
 import { VistaTrimestral } from './VistaTrimestral';
@@ -135,19 +136,7 @@ export function App() {
           />
         )}
 
-        {contexto !== null && pestana === 'colaboradores' && (
-          <Pendiente
-            titulo="Detalle por colaborador"
-            seccion="Seccion 20.4"
-            descripcion="Linea de tiempo por persona"
-            contenido={[
-              'Gantt por colaborador: proyectos asignados y su rango de fechas, coloreados segun el estado del proyecto.',
-              'Marcador de la semana en curso, para distinguir de un vistazo que parte de cada barra ya paso y que parte es planificacion futura.',
-              'Filtros por area / subarea y por colaborador (seleccion multiple).',
-              'Ocupacion proyectada junto a la real cuando hay una cotizacion seleccionada (seccion 12).',
-            ]}
-          />
-        )}
+        {contexto !== null && pestana === 'colaboradores' && <VistaGantt contexto={contexto} />}
 
         {contexto !== null && pestana === 'datos' && (
           <VistaDatos hoy={contexto.hoy} onDatosCambiados={() => void cargar()} />

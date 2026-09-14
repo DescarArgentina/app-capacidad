@@ -5,12 +5,16 @@ import { PARAMETROS_INICIALES, type Asignacion, type Colaborador, type DatosMode
 import {
   claveSubarea,
   detalleProyectos,
+  estadoGantt,
+  FILTRO_GANTT_VACIO,
   FILTRO_VACIO,
+  filasGantt,
   opcionesDeFiltro,
   pivotFactorEstacionalPorArea,
   resumenSemanal,
   resumenTrimestral,
   tablaFactoresEstacionales,
+  type FiltroGantt,
   type FiltroVista,
 } from './vistas';
 
@@ -701,5 +705,130 @@ describe('pivotFactorEstacionalPorArea: matriz Area x Trimestre (a pedido del us
     // (formatoFactor) trata este caso igual que null, mostrando "—".
     expect(fila.porTrimestre[3]).toBeUndefined();
     expect(fila.porTrimestre[1]).not.toBeUndefined();
+  });
+});
+
+// ===========================================================================
+// Gantt por colaborador (vista 20.4)
+// ===========================================================================
+
+function filtroGantt(over: Partial<FiltroGantt> = {}): FiltroGantt {
+  return { ...FILTRO_GANTT_VACIO, ...over };
+}
+
+describe('estadoGantt: las cuatro categorias del tablero de referencia', () => {
+  it('terminado cuando el proyecto ya tiene fecha de fin real, sin importar el deadline', () => {
+    expect(estadoGantt({ fechaFinReal: '2026-01-09', cumpleDeadline: false })).toBe('terminado');
+    expect(estadoGantt({ fechaFinReal: '2026-01-09', cumpleDeadline: null })).toBe('terminado');
+  });
+
+  it('en curso - en plazo cuando esta en curso y cumple el deadline', () => {
+    expect(estadoGantt({ fechaFinReal: null, cumpleDeadline: true })).toBe('en curso - en plazo');
+  });
+
+  it('en curso - atrasado cuando esta en curso y no cumple el deadline', () => {
+    expect(estadoGantt({ fechaFinReal: null, cumpleDeadline: false })).toBe('en curso - atrasado');
+  });
+
+  it('en curso, sin mas, cuando no hay deadline cargado con que juzgarlo', () => {
+    expect(estadoGantt({ fechaFinReal: null, cumpleDeadline: null })).toBe('en curso');
+  });
+});
+
+describe('filasGantt: una fila por asignacion directa, con las fechas que ya calculo el motor', () => {
+  const d = datos({
+    colaboradores: [
+      colaborador('juan'),
+      colaborador('ana', { area: 'Diseño', subarea: null }),
+    ],
+    proyectos: [
+      proyecto('p1', { fechaDeadline: '2026-03-31' }),
+      proyecto('term', { fechaFinReal: '2026-01-09' }),
+    ],
+    asignaciones: [
+      asignacion('a1', 'juan', 'p1', null),
+      asignacion('a2', 'ana', 'term', null),
+    ],
+  });
+
+  it('genera una fila por cada asignacion directa a un proyecto real', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const filas = filasGantt(d, r, FILTRO_GANTT_VACIO);
+    expect(filas).toHaveLength(2);
+    expect(filas.map((f) => f.nombre).sort()).toEqual(['p1', 'term']);
+  });
+
+  it('la barra del proyecto terminado usa la fecha real; el estado es "terminado"', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const filas = filasGantt(d, r, FILTRO_GANTT_VACIO);
+    const fila = filas.find((f) => f.nombre === 'term')!;
+    expect(fila.fechaFin).toBe('2026-01-09');
+    expect(fila.estado).toBe('terminado');
+  });
+
+  it('la fecha de inicio de la barra es la mas temprana entre la asignacion y el proyecto', () => {
+    const proyectoArrancaDespues = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1', { fechaInicio: '2026-01-19' })],
+      asignaciones: [asignacion('a1', 'juan', 'p1', null)], // fechaDesde: W1 = '2026-01-05'
+    });
+    const r1 = filasGantt(proyectoArrancaDespues, calcularModoReal(proyectoArrancaDespues, OPCIONES), FILTRO_GANTT_VACIO);
+    expect(r1[0]!.fechaInicio).toBe(W1);
+
+    const asignacionArrancaDespues = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1', { fechaInicio: W1 })],
+      asignaciones: [{ ...asignacion('a1', 'juan', 'p1', null), fechaDesde: '2026-01-19' }],
+    });
+    const r2 = filasGantt(asignacionArrancaDespues, calcularModoReal(asignacionArrancaDespues, OPCIONES), FILTRO_GANTT_VACIO);
+    expect(r2[0]!.fechaInicio).toBe(W1);
+  });
+
+  it('no incluye asignaciones de cotizacion: el Gantt muestra proyectos reales', () => {
+    const conCotizacion = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1')],
+      cotizaciones: [
+        {
+          id: 'c1', nombre: 'Cot', cliente: null, area: 'Simulacion', subarea: 'Procesos',
+          horasTotales: 100, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
+          probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+        },
+      ],
+      asignacionesCotizacion: [
+        {
+          id: 'ac1', colaboradorId: 'juan', proyectoId: null, cotizacionId: 'c1',
+          fechaDesde: W1, fechaHasta: null, modo: 'porcentaje', pesoDedicacion: 0.5, horasAsignadas: null,
+        },
+      ],
+    });
+    const r = calcularConCotizaciones(conCotizacion, ['c1'], OPCIONES);
+    const filas = filasGantt(conCotizacion, r, FILTRO_GANTT_VACIO);
+    expect(filas).toHaveLength(0);
+  });
+
+  it('filtra por area/subarea', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const soloDiseño = filasGantt(d, r, filtroGantt({ areas: ['Diseño'] }));
+    expect(soloDiseño.map((f) => f.colaborador)).toEqual(['ana']);
+  });
+
+  it('filtra por colaborador (seleccion multiple)', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const soloJuan = filasGantt(d, r, filtroGantt({ colaboradorIds: ['juan'] }));
+    expect(soloJuan.map((f) => f.colaborador)).toEqual(['juan']);
+  });
+
+  it('ordena por colaborador y luego por fecha de inicio', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const filas = filasGantt(d, r, FILTRO_GANTT_VACIO);
+    const nombres = filas.map((f) => f.colaborador);
+    expect(nombres).toEqual([...nombres].sort((a, b) => a.localeCompare(b, 'es')));
+  });
+
+  it('nunca deja una fecha de fin sin calcular: siempre hay una fecha valida', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const filas = filasGantt(d, r, FILTRO_GANTT_VACIO);
+    expect(filas.every((f) => /^\d{4}-\d{2}-\d{2}$/.test(f.fechaFin))).toBe(true);
   });
 });
