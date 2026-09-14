@@ -1,0 +1,185 @@
+/** Alta y edición de feriados / excepciones semanales (sección 21). Aplican a todos los colaboradores activos. */
+
+import { useState } from 'react';
+
+import {
+  actualizarExcepcion,
+  borrarExcepcion,
+  crearExcepcion,
+  ErrorServidor,
+  type ExcepcionListada,
+  type TodoLosDatos,
+} from './api';
+import { CampoFecha, CampoNumero, CampoTexto, Mensajes, useOrden, type PedidoConfirmacion } from './primitivos';
+
+interface Props {
+  datos: TodoLosDatos;
+  onRecargar: () => Promise<void>;
+  onConfirmar: (pedido: PedidoConfirmacion) => void;
+}
+
+interface Borrador {
+  id: string | null;
+  fecha: string | null;
+  motivo: string;
+  horasADescontar: number | null;
+}
+
+const VACIO: Borrador = { id: null, fecha: null, motivo: '', horasADescontar: 9 };
+
+export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
+  const [borrador, setBorrador] = useState<Borrador>(VACIO);
+  const [errores, setErrores] = useState<string[]>([]);
+  const [avisos, setAvisos] = useState<string[]>([]);
+  const [guardando, setGuardando] = useState(false);
+
+  const { ordenadas, encabezado } = useOrden<ExcepcionListada>(datos.excepciones, 'semana');
+
+  const editar = (e: ExcepcionListada): void => {
+    setBorrador({ id: e.id, fecha: e.semana, motivo: e.motivo, horasADescontar: e.horasADescontar });
+    setErrores([]);
+    setAvisos([]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const guardar = async (): Promise<void> => {
+    const locales: string[] = [];
+    if (borrador.fecha === null) locales.push('La fecha es obligatoria.');
+    if (borrador.motivo.trim() === '') locales.push('El motivo es obligatorio.');
+    if (borrador.horasADescontar === null || borrador.horasADescontar <= 0) {
+      locales.push('Las horas a descontar tienen que ser mayores que cero.');
+    }
+    if (locales.length > 0) {
+      setErrores(locales);
+      return;
+    }
+
+    setGuardando(true);
+    setErrores([]);
+    setAvisos([]);
+    try {
+      const entrada = {
+        fecha: borrador.fecha!,
+        motivo: borrador.motivo,
+        horasADescontar: borrador.horasADescontar!,
+      };
+      if (borrador.id === null) {
+        await crearExcepcion(entrada);
+        setAvisos(['Feriado cargado. Se aplica a todos los colaboradores activos esa semana.']);
+      } else {
+        await actualizarExcepcion(borrador.id, entrada);
+        setAvisos(['Feriado actualizado.']);
+      }
+      setBorrador(VACIO);
+      await onRecargar();
+    } catch (e) {
+      const error = e as ErrorServidor;
+      setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const pedirBorrado = (e: ExcepcionListada): void => {
+    onConfirmar({
+      titulo: `Borrar "${e.motivo}"`,
+      mensaje: `Se va a borrar el feriado de la semana ${e.semana} (${e.horasADescontar} h a descontar). Esta accion no se puede deshacer.`,
+      textoConfirmar: 'Borrar',
+      alConfirmar: async () => {
+        try {
+          await borrarExcepcion(e.id);
+          await onRecargar();
+          setAvisos(['Feriado borrado.']);
+        } catch (err) {
+          const error = err as ErrorServidor;
+          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+        }
+      },
+    });
+  };
+
+  return (
+    <>
+      <section className="panel">
+        <h2>{borrador.id === null ? 'Nuevo feriado / excepcion semanal' : 'Editando feriado'}</h2>
+        <div className="cuerpo">
+          <Mensajes errores={errores} avisos={avisos} />
+          <div className="formulario">
+            <CampoFecha
+              etiqueta="Semana"
+              requerido
+              valor={borrador.fecha}
+              onCambio={(fecha) => setBorrador((b) => ({ ...b, fecha }))}
+              ayuda="Cualquier dia de esa semana afectada."
+            />
+            <CampoTexto
+              etiqueta="Motivo"
+              requerido
+              valor={borrador.motivo}
+              onCambio={(motivo) => setBorrador((b) => ({ ...b, motivo }))}
+              ayuda='Ej.: "Feriado 25 de Mayo"'
+            />
+            <CampoNumero
+              etiqueta="Horas a descontar"
+              requerido
+              minimo={0}
+              valor={borrador.horasADescontar}
+              onCambio={(horasADescontar) => setBorrador((b) => ({ ...b, horasADescontar }))}
+              ayuda="En la jornada estandar. Se escala por la jornada de cada persona."
+            />
+          </div>
+          <div className="acciones">
+            <button type="button" className="boton-primario" onClick={() => void guardar()} disabled={guardando}>
+              {guardando ? 'Guardando...' : borrador.id === null ? 'Cargar feriado' : 'Guardar cambios'}
+            </button>
+            {borrador.id !== null && (
+              <button type="button" className="boton-secundario" onClick={() => setBorrador(VACIO)}>
+                Cancelar edicion
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>Feriados y excepciones ({datos.excepciones.length})</h2>
+        <div className="tabla-envoltorio" style={{ maxHeight: 480 }}>
+          <table className="datos">
+            <thead>
+              <tr>
+                {encabezado('semana', 'Semana')}
+                {encabezado('motivo', 'Motivo')}
+                {encabezado('horasADescontar', 'Horas a descontar')}
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ordenadas.map((e) => (
+                <tr key={e.id}>
+                  <td>{e.semana}</td>
+                  <td style={{ textAlign: 'left' }}>{e.motivo}</td>
+                  <td>{e.horasADescontar}</td>
+                  <td>
+                    <button type="button" className="boton-fila" onClick={() => editar(e)}>
+                      Editar
+                    </button>
+                    <button type="button" className="boton-fila peligro" onClick={() => pedirBorrado(e)}>
+                      Borrar
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {ordenadas.length === 0 && (
+                <tr>
+                  <td colSpan={4} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                    Ningun feriado cargado.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}

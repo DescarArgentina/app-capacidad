@@ -1242,3 +1242,27 @@ export function listarParametros(db: BaseDatos): ParametroListado[] {
     )
     .all();
 }
+
+/**
+ * Actualiza el valor de un parámetro general existente (sección 21).
+ * No crea claves nuevas: solo permite editar las que ya están en el modelo,
+ * para no dejar que un tipeo cree un parámetro que el motor nunca va a leer.
+ */
+export function actualizarParametro(ctx: Contexto, clave: string, valor: number): void {
+  if (!Number.isFinite(valor)) {
+    throw new ErrorDeValidacion(['El valor tiene que ser un numero.']);
+  }
+  const resultado = ctx.db
+    .prepare('UPDATE parametro SET valor = ?, modificado_por = ?, modificado_en = ? WHERE clave = ?')
+    .run(valor, ctx.usuarioId, ahora(), clave);
+  if (resultado.changes === 0) {
+    throw new ErrorDeValidacion([`El parametro "${clave}" no existe.`]);
+  }
+  registrarAuditoria(ctx.db, {
+    entidad: 'parametro',
+    entidadId: clave,
+    accion: 'edicion',
+    usuarioId: ctx.usuarioId,
+    detalle: `Nuevo valor: ${valor}.`,
+  });
+}

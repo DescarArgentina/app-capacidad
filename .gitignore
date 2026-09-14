@@ -3,7 +3,10 @@ node_modules/
 
 # La base de datos NO se versiona: es informacion, no programa.
 # Para respaldarla, copiar la carpeta datos/ (ver LEEME.md).
-datos/
+# OJO: la barra inicial es obligatoria. Sin ella, la regla ignora CUALQUIER
+# carpeta llamada "datos" en cualquier nivel (por ejemplo src/web/datos/,
+# donde vive parte del codigo de la aplicacion) y no solo la de la raiz.
+/datos/
 
 # Salida de compilacion
 dist/

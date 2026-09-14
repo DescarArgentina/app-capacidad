@@ -193,6 +193,32 @@ describe('sobreasignacion: cuando existe y cuando no (D18)', () => {
     expect(validarSobreasignacion(d, propuesta({ pesoDedicacion: 1 }), HOY).length).toBeGreaterThan(0);
   });
 
+  it('detecta la sobreasignacion aunque el deadline del proyecto ya haya pasado (bug real encontrado en pruebas)', () => {
+    // Si la fecha limite del proyecto de la asignacion NUEVA ya quedo en el pasado
+    // respecto de su fecha desde, la ventana de revision no debe colapsar a vacia:
+    // la semana de fechaDesde tiene que seguir revisandose (D9 / seccion 7.1).
+    const d = datos({
+      proyectos: [
+        proyecto('p1'), // sin abrir asignacion existente
+        proyecto('p2', { fechaDeadline: '2020-01-01' }), // deadline muy en el pasado
+      ],
+      asignaciones: [asignacion('a1', 'p1', 0.7, { fechaHasta: null })],
+    });
+    const violaciones = validarSobreasignacion(
+      d,
+      propuesta({
+        proyectoId: 'p2',
+        pesoDedicacion: 0.7,
+        fechaDesde: '2026-06-01',
+        fechaHasta: null,
+      }),
+      HOY,
+    );
+    expect(violaciones.length).toBeGreaterThan(0);
+    expect(violaciones[0]!.semana).toBe('2026-06-01');
+    expect(violaciones[0]!.porcentajeTotal).toBeCloseTo(140, 6);
+  });
+
   it('solo choca en las semanas que se superponen', () => {
     const d = datos({
       asignaciones: [asignacion('a1', 'p1', 0.8, { fechaDesde: W1, fechaHasta: '2026-01-16' })],

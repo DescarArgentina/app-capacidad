@@ -413,6 +413,12 @@ app.delete('/api/datos/cotizaciones/:id', (req, res) => {
   escribir(res, () => crud.borrarCotizacion(ctx(), req.params.id));
 });
 
+// -------------------------------------------------------------- parametros
+app.put('/api/datos/parametros/:clave', (req, res) => {
+  const cuerpo = z.object({ valor: z.number() }).parse(req.body);
+  escribir(res, () => crud.actualizarParametro(ctx(), req.params.clave, cuerpo.valor));
+});
+
 // Traduce los errores de validacion de entrada de zod en respuestas legibles.
 app.use((error: unknown, _req: express.Request, res: express.Response, siguiente: express.NextFunction) => {
   if (error instanceof z.ZodError) {

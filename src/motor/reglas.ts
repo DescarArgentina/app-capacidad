@@ -123,19 +123,31 @@ export function validarContraFechaDeBaja(
 // Regla de sobreasignación (secciones 7.1 y 7.2, con el criterio de D18)
 // ---------------------------------------------------------------------------
 
-/** Cierre efectivo de una asignación de vigencia abierta, para poder revisarla. */
+/**
+ * Cierre efectivo de una asignación de vigencia abierta, para poder revisarla.
+ *
+ * El resultado nunca puede ser anterior a `fechaDesde`: si el proyecto tiene una
+ * fecha límite o de fin real que ya quedó en el pasado respecto del inicio de esta
+ * asignación (por ejemplo, se está cargando una asignación nueva sobre un proyecto
+ * cuyo deadline ya venció), devolver esa fecha pasada dejaría la ventana de revisión
+ * vacía y la sobreasignación se saltearía en silencio. En ese caso se usa al menos
+ * la propia semana de `fechaDesde`, para que esa semana sí se valide.
+ */
 function cierreEfectivo(propuesta: AsignacionPropuesta, datos: DatosModelo): ISODate {
-  if (propuesta.fechaHasta !== null) return propuesta.fechaHasta;
-  if (propuesta.proyectoId !== null) {
-    const proyecto = datos.proyectos.find((p) => p.id === propuesta.proyectoId);
-    if (proyecto?.fechaFinReal != null) return proyecto.fechaFinReal;
-    if (proyecto?.fechaDeadline != null) return proyecto.fechaDeadline;
-  }
-  if (propuesta.cotizacionId !== null) {
-    const cotizacion = datos.cotizaciones.find((c) => c.id === propuesta.cotizacionId);
-    if (cotizacion?.fechaDeadline != null) return cotizacion.fechaDeadline;
-  }
-  return sumarDias(propuesta.fechaDesde, SEMANAS_MAXIMAS_A_REVISAR * 7);
+  const candidato = ((): ISODate => {
+    if (propuesta.fechaHasta !== null) return propuesta.fechaHasta;
+    if (propuesta.proyectoId !== null) {
+      const proyecto = datos.proyectos.find((p) => p.id === propuesta.proyectoId);
+      if (proyecto?.fechaFinReal != null) return proyecto.fechaFinReal;
+      if (proyecto?.fechaDeadline != null) return proyecto.fechaDeadline;
+    }
+    if (propuesta.cotizacionId !== null) {
+      const cotizacion = datos.cotizaciones.find((c) => c.id === propuesta.cotizacionId);
+      if (cotizacion?.fechaDeadline != null) return cotizacion.fechaDeadline;
+    }
+    return sumarDias(propuesta.fechaDesde, SEMANAS_MAXIMAS_A_REVISAR * 7);
+  })();
+  return diferenciaEnDias(propuesta.fechaDesde, candidato) < 0 ? propuesta.fechaDesde : candidato;
 }
 
 function rangoDeAsignacion(a: Asignacion | AsignacionPropuesta): Rango {

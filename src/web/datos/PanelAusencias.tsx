@@ -1,0 +1,355 @@
+/**
+ * Alta y edición de ausencias por colaborador y semana (sección 21).
+ *
+ * Cubre las dos formas de carga que pide el documento:
+ *  - alta rápida para una sola persona (sin salir de esta vista);
+ *  - carga en lote para varias personas afectadas por un mismo evento
+ *    (ej.: un corte de semana puntual de un grupo).
+ */
+
+import { useMemo, useState } from 'react';
+
+import {
+  actualizarAusencia,
+  borrarAusencia,
+  crearAusencia,
+  crearAusenciasEnLote,
+  ErrorServidor,
+  type AusenciaListada,
+  type TodoLosDatos,
+} from './api';
+import {
+  Buscador,
+  CampoFecha,
+  CampoNumero,
+  CampoSelect,
+  Mensajes,
+  useOrden,
+  type Opcion,
+  type PedidoConfirmacion,
+} from './primitivos';
+import { SelectorMultiple } from '../SelectorMultiple';
+
+interface Props {
+  datos: TodoLosDatos;
+  onRecargar: () => Promise<void>;
+  onConfirmar: (pedido: PedidoConfirmacion) => void;
+}
+
+type ModoCarga = 'individual' | 'lote';
+
+function horasVacias(datos: TodoLosDatos): Record<string, number | null> {
+  return Object.fromEntries(datos.tiposAusencia.map((t) => [t.clave, null]));
+}
+
+export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
+  const [modo, setModo] = useState<ModoCarga>('individual');
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [colaboradorId, setColaboradorId] = useState<string | null>(null);
+  const [colaboradorIds, setColaboradorIds] = useState<string[]>([]);
+  const [fecha, setFecha] = useState<string | null>(null);
+  const [horas, setHoras] = useState<Record<string, number | null>>(() => horasVacias(datos));
+  const [horasExtra, setHorasExtra] = useState<number | null>(null);
+  const [errores, setErrores] = useState<string[]>([]);
+  const [avisos, setAvisos] = useState<string[]>([]);
+  const [guardando, setGuardando] = useState(false);
+
+  const [busqueda, setBusqueda] = useState('');
+  const [filtroArea, setFiltroArea] = useState<string | null>(null);
+
+  const opcionesColaborador: Opcion[] = datos.colaboradores
+    .filter((c) => c.activo)
+    .map((c) => ({ valor: c.id, etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})` }));
+  const opcionesArea: Opcion[] = datos.areas.map((a) => ({ valor: a.id, etiqueta: a.nombre }));
+
+  const limpiarFormulario = (): void => {
+    setEditandoId(null);
+    setColaboradorId(null);
+    setColaboradorIds([]);
+    setFecha(null);
+    setHoras(horasVacias(datos));
+    setHorasExtra(null);
+  };
+
+  const editar = (a: AusenciaListada): void => {
+    setModo('individual');
+    setEditandoId(a.id);
+    setColaboradorId(a.colaboradorId);
+    setFecha(a.semana);
+    setHoras({ ...horasVacias(datos), ...a.horasPorTipo });
+    setHorasExtra(a.horasExtra || null);
+    setErrores([]);
+    setAvisos([]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const horasLimpias = (): Record<string, number> => {
+    const salida: Record<string, number> = {};
+    for (const [tipo, valor] of Object.entries(horas)) {
+      if (valor !== null && valor > 0) salida[tipo] = valor;
+    }
+    return salida;
+  };
+
+  const guardarIndividual = async (): Promise<void> => {
+    const locales: string[] = [];
+    if (colaboradorId === null) locales.push('Hay que elegir un colaborador.');
+    if (fecha === null) locales.push('La fecha es obligatoria.');
+    if (locales.length > 0) {
+      setErrores(locales);
+      return;
+    }
+
+    setGuardando(true);
+    setErrores([]);
+    setAvisos([]);
+    try {
+      const entrada = {
+        colaboradorId: colaboradorId!,
+        fecha: fecha!,
+        horasPorTipo: horasLimpias(),
+        horasExtra: horasExtra ?? 0,
+      };
+      if (editandoId === null) {
+        await crearAusencia(entrada);
+        setAvisos(['Ausencia cargada.']);
+      } else {
+        await actualizarAusencia(editandoId, entrada);
+        setAvisos(['Ausencia actualizada.']);
+      }
+      limpiarFormulario();
+      await onRecargar();
+    } catch (e) {
+      const error = e as ErrorServidor;
+      setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const guardarLote = async (): Promise<void> => {
+    const locales: string[] = [];
+    if (colaboradorIds.length === 0) locales.push('Hay que elegir al menos un colaborador.');
+    if (fecha === null) locales.push('La fecha es obligatoria.');
+    if (locales.length > 0) {
+      setErrores(locales);
+      return;
+    }
+
+    setGuardando(true);
+    setErrores([]);
+    setAvisos([]);
+    try {
+      const resultado = await crearAusenciasEnLote({
+        colaboradorIds,
+        fecha: fecha!,
+        horasPorTipo: horasLimpias(),
+        horasExtra: horasExtra ?? 0,
+      });
+      const mensajes = [`${resultado.creadas} ausencia(s) cargada(s).`];
+      if (resultado.omitidas.length > 0) {
+        mensajes.push(`${resultado.omitidas.length} omitida(s): ${resultado.omitidas.join(' | ')}`);
+      }
+      setAvisos(mensajes);
+      limpiarFormulario();
+      await onRecargar();
+    } catch (e) {
+      const error = e as ErrorServidor;
+      setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const pedirBorrado = (a: AusenciaListada): void => {
+    onConfirmar({
+      titulo: `Borrar la ausencia de ${a.colaborador}`,
+      mensaje: `Se va a borrar la ausencia de la semana ${a.semana} (${a.horasTotales} h). Esta accion no se puede deshacer.`,
+      textoConfirmar: 'Borrar',
+      alConfirmar: async () => {
+        try {
+          await borrarAusencia(a.id);
+          await onRecargar();
+          setAvisos(['Ausencia borrada.']);
+        } catch (e) {
+          const error = e as ErrorServidor;
+          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+        }
+      },
+    });
+  };
+
+  const visibles = useMemo(() => {
+    const texto = busqueda.trim().toLowerCase();
+    return datos.ausencias.filter((a) => {
+      if (filtroArea !== null && datos.colaboradores.find((c) => c.id === a.colaboradorId)?.areaId !== filtroArea) {
+        return false;
+      }
+      if (texto !== '' && !`${a.colaborador} ${a.area} ${a.subarea ?? ''}`.toLowerCase().includes(texto)) {
+        return false;
+      }
+      return true;
+    });
+  }, [datos.ausencias, datos.colaboradores, busqueda, filtroArea]);
+
+  const { ordenadas, encabezado } = useOrden<AusenciaListada>(visibles, 'semana');
+
+  return (
+    <>
+      <section className="panel">
+        <h2>{editandoId === null ? 'Nueva ausencia' : 'Editando ausencia'}</h2>
+        <div className="cuerpo">
+          <Mensajes errores={errores} avisos={avisos} />
+
+          {editandoId === null && (
+            <div className="segmentado" style={{ marginBottom: 16 }}>
+              <button type="button" aria-pressed={modo === 'individual'} onClick={() => setModo('individual')}>
+                Una persona
+              </button>
+              <button type="button" aria-pressed={modo === 'lote'} onClick={() => setModo('lote')}>
+                Varias personas (lote)
+              </button>
+            </div>
+          )}
+
+          <div className="formulario">
+            {modo === 'individual' || editandoId !== null ? (
+              <CampoSelect
+                etiqueta="Colaborador"
+                requerido
+                valor={colaboradorId}
+                opciones={opcionesColaborador}
+                textoVacio="Elegir colaborador..."
+                onCambio={setColaboradorId}
+                anchoTotal
+              />
+            ) : (
+              <div className="campo ancho-total">
+                <SelectorMultiple
+                  etiqueta="Colaboradores afectados"
+                  opciones={opcionesColaborador}
+                  seleccion={colaboradorIds}
+                  onCambio={setColaboradorIds}
+                  textoVacio="Elegir uno o varios..."
+                  anchoMinimo={320}
+                />
+              </div>
+            )}
+
+            <CampoFecha
+              etiqueta="Semana"
+              requerido
+              valor={fecha}
+              onCambio={setFecha}
+              ayuda="Cualquier dia de esa semana: el sistema busca el lunes."
+            />
+            <CampoNumero
+              etiqueta="Horas extra"
+              valor={horasExtra}
+              onCambio={setHorasExtra}
+              minimo={0}
+              ayuda="Ej.: un sabado trabajado. Se suman a la capacidad."
+            />
+
+            {datos.tiposAusencia.map((t) => (
+              <CampoNumero
+                key={t.clave}
+                etiqueta={t.etiqueta}
+                valor={horas[t.clave] ?? null}
+                onCambio={(v) => setHoras((h) => ({ ...h, [t.clave]: v }))}
+                minimo={0}
+              />
+            ))}
+          </div>
+
+          <div className="acciones">
+            <button
+              type="button"
+              className="boton-primario"
+              onClick={() => void (modo === 'individual' || editandoId !== null ? guardarIndividual() : guardarLote())}
+              disabled={guardando}
+            >
+              {guardando
+                ? 'Guardando...'
+                : editandoId !== null
+                  ? 'Guardar cambios'
+                  : modo === 'individual'
+                    ? 'Cargar ausencia'
+                    : `Cargar para ${colaboradorIds.length} persona(s)`}
+            </button>
+            {editandoId !== null && (
+              <button type="button" className="boton-secundario" onClick={limpiarFormulario}>
+                Cancelar edicion
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>Ausencias ({visibles.length} de {datos.ausencias.length})</h2>
+        <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
+          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Colaborador, area o subarea" />
+          <CampoSelect
+            etiqueta="Area"
+            valor={filtroArea}
+            opciones={opcionesArea}
+            textoVacio="Todas"
+            onCambio={setFiltroArea}
+          />
+        </div>
+        <div className="tabla-envoltorio" style={{ maxHeight: 480 }}>
+          <table className="datos">
+            <thead>
+              <tr>
+                {encabezado('semana', 'Semana')}
+                {encabezado('colaborador', 'Colaborador')}
+                {encabezado('area', 'Area')}
+                <th>Detalle</th>
+                {encabezado('horasTotales', 'Total')}
+                {encabezado('horasExtra', 'Extra')}
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ordenadas.slice(0, 300).map((a) => (
+                <tr key={a.id}>
+                  <td>{a.semana}</td>
+                  <td>{a.colaborador}</td>
+                  <td>{a.area}{a.subarea ? ` / ${a.subarea}` : ''}</td>
+                  <td>
+                    {Object.entries(a.horasPorTipo)
+                      .map(([tipo, h]) => `${tipo} ${h}h`)
+                      .join(', ') || '—'}
+                  </td>
+                  <td>{a.horasTotales}</td>
+                  <td>{a.horasExtra || '—'}</td>
+                  <td>
+                    <button type="button" className="boton-fila" onClick={() => editar(a)}>
+                      Editar
+                    </button>
+                    <button type="button" className="boton-fila peligro" onClick={() => pedirBorrado(a)}>
+                      Borrar
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {ordenadas.length === 0 && (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                    Ninguna ausencia coincide con el filtro.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {ordenadas.length > 300 && (
+          <div className="cuerpo" style={{ paddingTop: 0, color: 'var(--texto-tenue)', fontSize: 12.5 }}>
+            Mostrando las primeras 300 de {ordenadas.length}. Usa el buscador para acotar.
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
