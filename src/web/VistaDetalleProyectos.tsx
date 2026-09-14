@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { EstadoItemVista, FiltroVista } from '../motor/vistas';
+import { estadoGantt, type EstadoGantt, type EstadoItemVista, type FiltroVista } from '../motor/vistas';
 import { traerVistaProyectos, type Contexto, type RespuestaProyectos } from './api';
 import { formatearFecha, formatearFechaOSino } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
@@ -26,6 +26,13 @@ const ESTADOS: Array<{ valor: EstadoItemVista; etiqueta: string }> = [
   { valor: 'terminado', etiqueta: 'Terminado' },
   { valor: 'cotizacion', etiqueta: 'Cotizacion' },
 ];
+
+const ETIQUETA_ESTADO_GANTT: Record<EstadoGantt, string> = {
+  'en curso': 'En curso',
+  'en curso - atrasado': 'En curso - atrasado',
+  'en curso - en plazo': 'En curso - en plazo',
+  terminado: 'Terminado',
+};
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 
@@ -151,84 +158,99 @@ export function VistaDetalleProyectos({ contexto }: Props) {
         <>
           <section className="panel">
             <h2>Detalle por proyecto ({datos.proyectos.length})</h2>
-            <div className="tabla-envoltorio" style={{ maxHeight: 520 }}>
-              <table className="datos">
+            <div className="tabla-envoltorio" style={{ maxHeight: 560 }}>
+              <table className="datos tabla-proyectos">
                 <thead>
                   <tr>
                     <th style={{ textAlign: 'left' }}>Proyecto</th>
-                    <th>Area / Subarea</th>
-                    <th>Estado</th>
-                    <th>Horas</th>
-                    <th>Ocupadas</th>
-                    <th>Inicio</th>
-                    <th>Limite</th>
-                    <th>Fin estimado</th>
-                    <th>Cumple</th>
-                    <th>Atraso</th>
-                    <th>Horas extra p/ cumplir</th>
+                    <th style={{ textAlign: 'left' }}>Area</th>
+                    <th>Hs Ocupadas</th>
+                    <th>Semanas Atraso</th>
+                    <th>Fecha Limite</th>
+                    <th>Fecha Estimada Fin</th>
+                    <th>Cumple Fecha Limite</th>
+                    <th>Hs Extra</th>
+                    <th style={{ textAlign: 'left' }}>Estado Proyecto</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {datos.proyectos.map((p) => (
-                    <tr key={p.id}>
-                      <td style={{ textAlign: 'left' }}>{p.nombre}</td>
-                      <td>{p.area}{p.subarea ? ` / ${p.subarea}` : ''}</td>
-                      <td>
-                        <span
-                          className={
-                            p.estado === 'en curso'
-                              ? 'marca-estado activo'
-                              : p.estado === 'cotizacion'
-                                ? 'marca-estado revisar'
-                                : 'marca-estado inactivo'
-                          }
-                        >
-                          {p.estado}
-                        </span>
-                      </td>
-                      <td>{horas.format(p.horasTotales)}</td>
-                      <td>{horas.format(p.horasAsignadas)}</td>
-                      <td>{formatearFecha(p.fechaInicio)}</td>
-                      <td>{formatearFechaOSino(p.fechaDeadline)}</td>
-                      <td>
-                        {p.fechaFinReal !== null ? (
-                          // Proyecto terminado: la fecha real ya se conoce, no hace
-                          // falta estimarla. Si cerro sin agotar sus horas (D20), no
-                          // hay "fecha en que se agotarian": la real es la respuesta.
-                          <>{formatearFecha(p.fechaFinReal)} (real)</>
-                        ) : p.fechaFinEstimada !== null ? (
-                          formatearFecha(p.fechaFinEstimada)
-                        ) : (
-                          <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignacion.">
-                            no llega en el horizonte
+                  {datos.proyectos.map((p) => {
+                    const estado = estadoGantt(p);
+                    const atrasado = p.semanasAtraso !== null && p.semanasAtraso > 0;
+                    const conExtra = p.horasFaltantesParaDeadline > 0;
+                    return (
+                      <tr key={p.id}>
+                        <td style={{ textAlign: 'left' }}>{p.nombre}</td>
+                        <td style={{ textAlign: 'left' }}>
+                          {p.area}
+                          {p.subarea ? ` - ${p.subarea}` : ''}
+                        </td>
+                        <td>{horas.format(p.horasAsignadas)}</td>
+                        <td className={p.semanasAtraso === null ? undefined : atrasado ? 'fondo-alerta' : 'fondo-ok'}>
+                          {p.semanasAtraso ?? '—'}
+                        </td>
+                        <td>{formatearFechaOSino(p.fechaDeadline)}</td>
+                        <td>
+                          {p.fechaFinReal !== null ? (
+                            // Proyecto terminado: la fecha real ya se conoce, no hace
+                            // falta estimarla. Si cerro sin agotar sus horas (D20), no
+                            // hay "fecha en que se agotarian": la real es la respuesta.
+                            <>{formatearFecha(p.fechaFinReal)} (real)</>
+                          ) : p.fechaFinEstimada !== null ? (
+                            formatearFecha(p.fechaFinEstimada)
+                          ) : (
+                            <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignacion.">
+                              no llega en el horizonte
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {p.cumpleDeadline === null ? (
+                            '—'
+                          ) : p.cumpleDeadline ? (
+                            <span className="icono-cumple si" title="Cumple la fecha limite">
+                              ✓
+                            </span>
+                          ) : (
+                            <span className="icono-cumple no" title="No cumple la fecha limite">
+                              ✗
+                            </span>
+                          )}
+                        </td>
+                        <td className={conExtra ? 'fondo-alerta' : 'fondo-ok'}>
+                          {conExtra ? horas.format(p.horasFaltantesParaDeadline) : 0}
+                        </td>
+                        <td style={{ textAlign: 'left' }}>
+                          <span className={`marca-estado-gantt ${estado.replace(/ /g, '-')}`}>
+                            {ETIQUETA_ESTADO_GANTT[estado]}
                           </span>
-                        )}
-                      </td>
-                      <td>
-                        {p.cumpleDeadline === null ? (
-                          '—'
-                        ) : p.cumpleDeadline ? (
-                          <span className="marca-estado activo">Si</span>
-                        ) : (
-                          <span className="marca-estado revisar">No</span>
-                        )}
-                      </td>
-                      <td className={p.semanasAtraso !== null && p.semanasAtraso > 0 ? 'bajo' : undefined}>
-                        {p.semanasAtraso === null ? '—' : `${p.semanasAtraso} sem.`}
-                      </td>
-                      <td className={p.horasFaltantesParaDeadline > 0 ? 'bajo' : undefined}>
-                        {p.horasFaltantesParaDeadline > 0 ? horas.format(p.horasFaltantesParaDeadline) : '—'}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {datos.proyectos.length === 0 && (
                     <tr>
-                      <td colSpan={11} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                      <td colSpan={9} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
                         {cargando ? 'Calculando...' : 'El filtro no deja ningun proyecto.'}
                       </td>
                     </tr>
                   )}
                 </tbody>
+                {datos.proyectos.length > 0 && (
+                  <tfoot>
+                    <tr className="fila-total">
+                      <td style={{ textAlign: 'left' }}>Total</td>
+                      <td />
+                      <td>{horas.format(datos.proyectos.reduce((acc, p) => acc + p.horasAsignadas, 0))}</td>
+                      <td />
+                      <td />
+                      <td />
+                      <td />
+                      <td />
+                      <td />
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </section>

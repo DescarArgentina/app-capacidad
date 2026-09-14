@@ -751,6 +751,67 @@ table.datos td.bajo {
   color: var(--alerta);
 }
 
+/* ------------------------------------------------- tabla de proyectos (20.2) */
+
+table.datos.tabla-proyectos td.fondo-alerta {
+  background: var(--alerta-fondo);
+  color: var(--alerta);
+  font-weight: 600;
+}
+
+table.datos.tabla-proyectos td.fondo-ok {
+  background: #e8f3ec;
+  color: #2c6e49;
+  font-weight: 600;
+}
+
+.icono-cumple {
+  font-weight: 700;
+}
+
+.icono-cumple.si {
+  color: #2c6e49;
+}
+
+.icono-cumple.no {
+  color: var(--alerta);
+}
+
+.marca-estado-gantt {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 4px;
+  padding: 2px 7px;
+  white-space: nowrap;
+  color: #fff;
+}
+
+.marca-estado-gantt.en-curso {
+  background: var(--gantt-en-curso);
+}
+
+.marca-estado-gantt.en-curso---atrasado {
+  background: var(--gantt-atrasado);
+}
+
+.marca-estado-gantt.en-curso---en-plazo {
+  background: var(--gantt-en-plazo);
+}
+
+.marca-estado-gantt.terminado {
+  background: var(--gantt-terminado);
+}
+
+table.datos.tabla-proyectos tfoot td {
+  border-bottom: none;
+  border-top: 2px solid var(--borde-fuerte);
+}
+
+table.datos.tabla-proyectos .fila-total td {
+  font-weight: 700;
+}
+
 /* --------------------------------------------------------------- mensajes */
 
 .mensaje {
