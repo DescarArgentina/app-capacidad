@@ -79,7 +79,7 @@ function datos(over: Partial<DatosModelo> = {}): DatosModelo {
     cotizaciones: [],
     asignacionesCotizacion: [],
     // Eficiencia 1 para que los numeros del test sean legibles a mano.
-    parametros: { ...PARAMETROS_INICIALES, eficienciaBase: 1, kEstacional: 0 },
+    parametros: { ...PARAMETROS_INICIALES, eficienciaBase: 1 },
     ...over,
   };
 }

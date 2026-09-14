@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { EstadoItemVista, FiltroVista } from '../motor/vistas';
 import { traerVistaProyectos, type Contexto, type RespuestaProyectos } from './api';
+import { formatearFecha, formatearFechaOSino } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
 
 const ESTADOS: Array<{ valor: EstadoItemVista; etiqueta: string }> = [
@@ -187,9 +188,22 @@ export function VistaDetalleProyectos({ contexto }: Props) {
                       </td>
                       <td>{horas.format(p.horasTotales)}</td>
                       <td>{horas.format(p.horasAsignadas)}</td>
-                      <td>{p.fechaInicio}</td>
-                      <td>{p.fechaDeadline ?? '—'}</td>
-                      <td>{p.fechaFinEstimada ?? 'no llega'}</td>
+                      <td>{formatearFecha(p.fechaInicio)}</td>
+                      <td>{formatearFechaOSino(p.fechaDeadline)}</td>
+                      <td>
+                        {p.fechaFinReal !== null ? (
+                          // Proyecto terminado: la fecha real ya se conoce, no hace
+                          // falta estimarla. Si cerro sin agotar sus horas (D20), no
+                          // hay "fecha en que se agotarian": la real es la respuesta.
+                          <>{formatearFecha(p.fechaFinReal)} (real)</>
+                        ) : p.fechaFinEstimada !== null ? (
+                          formatearFecha(p.fechaFinEstimada)
+                        ) : (
+                          <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignacion.">
+                            no llega en el horizonte
+                          </span>
+                        )}
+                      </td>
                       <td>
                         {p.cumpleDeadline === null ? (
                           '—'
@@ -211,54 +225,6 @@ export function VistaDetalleProyectos({ contexto }: Props) {
                     <tr>
                       <td colSpan={11} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
                         {cargando ? 'Calculando...' : 'El filtro no deja ningun proyecto.'}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="panel">
-            <h2>Factor estacional calculado (auditable)</h2>
-            <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 13 }}>
-              Calculado por el sistema a partir del historial de licencias, ausencias y feriados
-              (sección 9). El factor "crudo" es el patrón medido; el "aplicado" lo pondera contra el
-              neutro 1,00 según cuánta historia (<code>n</code>) haya, con la ponderación{' '}
-              <code>k</code> configurada.
-            </p>
-            <div className="tabla-envoltorio" style={{ maxHeight: 420 }}>
-              <table className="datos">
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left' }}>Area / Subarea</th>
-                    <th>Trimestre</th>
-                    <th>Factor aplicado</th>
-                    <th>Factor crudo</th>
-                    <th>Semanas de historia (n)</th>
-                    <th>Ponderacion (k)</th>
-                    <th>Horas base historicas</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {datos.factoresEstacionales.map((f) => (
-                    <tr key={`${f.area}|${f.subarea ?? ''}|${f.numeroTrimestre}`}>
-                      <td style={{ textAlign: 'left' }}>
-                        {f.area}
-                        {f.subarea !== null ? ` / ${f.subarea}` : ' (toda el area)'}
-                      </td>
-                      <td>T{f.numeroTrimestre}</td>
-                      <td>{(f.factor * 100).toFixed(1)} %</td>
-                      <td>{(f.factorHistorico * 100).toFixed(1)} %</td>
-                      <td>{f.n}</td>
-                      <td>{f.k}</td>
-                      <td>{horas.format(f.horasBaseHistoricas)}</td>
-                    </tr>
-                  ))}
-                  {datos.factoresEstacionales.length === 0 && (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                        Todavia no hay historial suficiente para calcular el factor estacional.
                       </td>
                     </tr>
                   )}

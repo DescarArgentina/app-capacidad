@@ -47,7 +47,7 @@ try {
   console.log(
     `Parametros: eficiencia ${datos.parametros.eficienciaBase}, objetivo ` +
       `${datos.parametros.objetivoHorasSemana} h/semana, ` +
-      `horizonte ${datos.parametros.horizonteSemanas} sem, k estacional ${datos.parametros.kEstacional}`,
+      `horizonte ${datos.parametros.horizonteSemanas} sem`,
   );
 
   // ------------------------------------------------- prueba de consistencia
@@ -148,7 +148,7 @@ try {
   console.log(`\n${raya}`);
   console.log('FACTOR ESTACIONAL CALCULADO (seccion 9) — auditable');
   console.log(raya);
-  console.log('  area / subarea                        trim  factor  crudo    n   k  base h   netas h');
+  console.log('  area / subarea                        trim  factor    n   base h   netas h');
   const factores = [...real.factoresEstacionales].sort(
     (a, b) =>
       a.area.localeCompare(b.area) ||
@@ -158,8 +158,8 @@ try {
   for (const f of factores) {
     const etiqueta = `${f.area}${f.subarea === null ? ' (toda el area)' : ` / ${f.subarea}`}`;
     console.log(
-      `  ${etiqueta.padEnd(36)}  T${f.numeroTrimestre}   ${f.factor.toFixed(3)}  ${f.factorHistorico.toFixed(3)}` +
-        ` ${String(f.n).padStart(4)} ${String(f.k).padStart(3)}  ${f.horasBaseHistoricas.toFixed(0).padStart(6)}  ${f.horasNetasHistoricas.toFixed(0).padStart(8)}`,
+      `  ${etiqueta.padEnd(36)}  T${f.numeroTrimestre}   ${f.factor.toFixed(3)}` +
+        ` ${String(f.n).padStart(4)}  ${f.horasBaseHistoricas.toFixed(0).padStart(6)}  ${f.horasNetasHistoricas.toFixed(0).padStart(8)}`,
     );
   }
 

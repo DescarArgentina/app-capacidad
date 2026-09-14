@@ -13,7 +13,7 @@
  * cualquier recorte.
  */
 
-import { diferenciaEnDias } from './calendario';
+import { diferenciaEnDias, trimestreDe } from './calendario';
 import { partesDeClavePool, type ResultadoItem, type ResultadoMotor, type SemanaDeItem } from './motor';
 import type { FactorEstacional } from './estacional';
 import type { SemanaISO } from './tipos';
@@ -373,11 +373,157 @@ export function tablaFactoresEstacionales(
   filtro: FiltroVista,
 ): FactorEstacional[] {
   return [...resultado.factoresEstacionales]
-    .filter((f) => pasaAreaSubarea(f.area, f.subarea, filtro))
+    // La fila agregada de toda la empresa vive en el resumen trimestral (20.5), como
+    // pivot Área x Trimestre; acá no se mezcla con las filas de Área/Subárea real.
+    .filter((f) => !f.esTotalEmpresa && pasaAreaSubarea(f.area, f.subarea, filtro))
     .sort(
       (a, b) =>
         a.area.localeCompare(b.area, 'es') ||
         (a.subarea ?? '').localeCompare(b.subarea ?? '', 'es') ||
         a.numeroTrimestre - b.numeroTrimestre,
     );
+}
+
+// ---------------------------------------------------------------------------
+// Resumen trimestral (vista 20.5)
+// ---------------------------------------------------------------------------
+
+export interface FilaTrimestre {
+  /** Clave estable, ej. "2026-T3". */
+  clave: string;
+  anio: number;
+  numeroTrimestre: number;
+  /** `true` si es el trimestre en el que cae la semana en curso. */
+  esActual: boolean;
+  capacidadTotal: number;
+  horasOcupadas: number;
+  horasLibres: number;
+}
+
+export interface ResumenTrimestral {
+  trimestres: FilaTrimestre[];
+  numeroTrimestreActual: number;
+}
+
+/** Una fila del pivot Área × Trimestre (una por Área, más la fila de toda la empresa). */
+export interface FilaPivotFactor {
+  area: string;
+  esTotalEmpresa: boolean;
+  /** Factor aplicado por número de trimestre (1 a 4). `null` = sin historia todavía. */
+  porTrimestre: Record<number, number | null>;
+}
+
+/**
+ * Resumen trimestral (sección 20.5): agrupa por trimestre calendario la misma
+ * capacidad y ocupación que calcula el motor único semana a semana. No recalcula
+ * nada: solo suma lo que ya está calculado (sección 24.5).
+ */
+export function resumenTrimestral(resultado: ResultadoMotor, filtro: FiltroVista): ResumenTrimestral {
+  const semanas = resultado.semanas.filter((s) => pasaSemana(s, filtro));
+  const indice = new Map(semanas.map((s, i) => [s, i]));
+
+  const capacidad = new Array<number>(semanas.length).fill(0);
+  const ocupadas = new Array<number>(semanas.length).fill(0);
+
+  // Capacidad: personas que pasan el filtro de Área/Subárea (igual que 20.1).
+  for (const colaborador of resultado.colaboradores) {
+    if (!pasaAreaSubarea(colaborador.area, colaborador.subarea, filtro)) continue;
+    for (const s of colaborador.porSemana) {
+      const i = indice.get(s.semana);
+      if (i !== undefined) capacidad[i]! += s.capacidad.horasEfectivas;
+    }
+  }
+
+  // Horas ocupadas por asignación directa, atribuidas a quien las aportó.
+  const itemsPorId = new Map(resultado.items.map((it) => [it.id, it]));
+  for (const colaborador of resultado.colaboradores) {
+    if (!pasaAreaSubarea(colaborador.area, colaborador.subarea, filtro)) continue;
+    for (const s of colaborador.porSemana) {
+      const i = indice.get(s.semana);
+      if (i === undefined) continue;
+      for (const [itemId, horas] of Object.entries(s.horasPorItem)) {
+        const item = itemsPorId.get(itemId);
+        if (item !== undefined && pasaItem(item, filtro)) ocupadas[i]! += horas;
+      }
+    }
+  }
+
+  // Horas de pool, atribuidas al Área/Subárea de origen (D12).
+  for (const item of resultado.items) {
+    if (!pasaItem(item, filtro)) continue;
+    for (const s of item.porSemana as SemanaDeItem[]) {
+      const i = indice.get(s.semana);
+      if (i === undefined) continue;
+      for (const [clavePool, horas] of Object.entries(s.horasPoolPorOrigen)) {
+        const origen = partesDeClavePool(clavePool);
+        if (pasaAreaSubarea(origen.area, origen.subarea, filtro)) ocupadas[i]! += horas;
+      }
+    }
+  }
+
+  const porTrimestre = new Map<
+    string,
+    { anio: number; numero: number; capacidad: number; ocupadas: number }
+  >();
+  for (const [i, semana] of semanas.entries()) {
+    const t = trimestreDe(semana);
+    let acc = porTrimestre.get(t.clave);
+    if (acc === undefined) {
+      acc = { anio: t.anio, numero: t.numero, capacidad: 0, ocupadas: 0 };
+      porTrimestre.set(t.clave, acc);
+    }
+    acc.capacidad += capacidad[i]!;
+    acc.ocupadas += ocupadas[i]!;
+  }
+
+  const actual = trimestreDe(resultado.semanaActual);
+
+  const trimestres: FilaTrimestre[] = [...porTrimestre.entries()]
+    .map(([clave, acc]) => ({
+      clave,
+      anio: acc.anio,
+      numeroTrimestre: acc.numero,
+      esActual: clave === actual.clave,
+      capacidadTotal: acc.capacidad,
+      horasOcupadas: acc.ocupadas,
+      horasLibres: Math.max(0, acc.capacidad - acc.ocupadas),
+    }))
+    .sort((a, b) => a.clave.localeCompare(b.clave));
+
+  return {
+    trimestres,
+    numeroTrimestreActual: actual.numero,
+  };
+}
+
+/**
+ * Pivot del factor estacional: una fila por Área (más la fila de toda la empresa) y
+ * una columna por número de trimestre (sección 20.5). Solo reorganiza en una matriz
+ * lo que el motor único ya calculó por Área/Subárea y trimestre (sección 24.5); no
+ * recalcula el factor. Usa el nivel de Área (sin desglosar por Subárea), igual que el
+ * tablero de referencia.
+ */
+export function pivotFactorEstacionalPorArea(resultado: ResultadoMotor): FilaPivotFactor[] {
+  const porArea = new Map<string, FilaPivotFactor>();
+
+  for (const f of resultado.factoresEstacionales) {
+    // Nivel de Área: filas con subarea = null (el agregado "toda el área"), más la
+    // fila especial de toda la empresa.
+    if (f.subarea !== null) continue;
+
+    let fila = porArea.get(f.area);
+    if (fila === undefined) {
+      fila = { area: f.area, esTotalEmpresa: f.esTotalEmpresa, porTrimestre: {} };
+      porArea.set(f.area, fila);
+    }
+    fila.porTrimestre[f.numeroTrimestre] = f.factor;
+  }
+
+  const filas = [...porArea.values()];
+  // El total de la empresa siempre al final, como en el tablero de referencia.
+  filas.sort((a, b) => {
+    if (a.esTotalEmpresa !== b.esTotalEmpresa) return a.esTotalEmpresa ? 1 : -1;
+    return a.area.localeCompare(b.area, 'es');
+  });
+  return filas;
 }

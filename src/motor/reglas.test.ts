@@ -91,7 +91,7 @@ function datos(over: Partial<DatosModelo> = {}): DatosModelo {
     asignaciones: [],
     cotizaciones: [cotizacion('c1')],
     asignacionesCotizacion: [],
-    parametros: { ...PARAMETROS_INICIALES, eficienciaBase: 1, kEstacional: 0 },
+    parametros: { ...PARAMETROS_INICIALES, eficienciaBase: 1 },
     ...over,
   };
 }

@@ -7,7 +7,9 @@ import {
   detalleProyectos,
   FILTRO_VACIO,
   opcionesDeFiltro,
+  pivotFactorEstacionalPorArea,
   resumenSemanal,
+  resumenTrimestral,
   tablaFactoresEstacionales,
   type FiltroVista,
 } from './vistas';
@@ -71,7 +73,6 @@ function datos(over: Partial<DatosModelo> = {}): DatosModelo {
     parametros: {
       ...PARAMETROS_INICIALES,
       eficienciaBase: 1,
-      kEstacional: 0,
       objetivoHorasSemana: OBJETIVO,
     },
     ...over,
@@ -554,7 +555,11 @@ describe('tablaFactoresEstacionales: expone lo que calculo el motor, filtrado', 
     });
     const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
     const tabla = tablaFactoresEstacionales(r, FILTRO_VACIO);
-    expect(tabla.length).toBe(r.factoresEstacionales.length);
+    // Excluye la fila agregada de toda la empresa: esa vive en el pivot del resumen
+    // trimestral (20.5), no en esta lista por Area/Subarea.
+    const sinTotalEmpresa = r.factoresEstacionales.filter((f) => !f.esTotalEmpresa);
+    expect(tabla.length).toBe(sinTotalEmpresa.length);
+    expect(tabla.every((f) => !f.esTotalEmpresa)).toBe(true);
     expect(tabla.length).toBeGreaterThan(0);
   });
 
@@ -589,5 +594,112 @@ describe('tablaFactoresEstacionales: expone lo que calculo el motor, filtrado', 
     const tabla = tablaFactoresEstacionales(r, FILTRO_VACIO);
     const areas = tabla.map((f) => f.area);
     expect(areas).toEqual([...areas].sort((a, b) => a.localeCompare(b, 'es')));
+  });
+});
+
+// ===========================================================================
+// Resumen trimestral (vista 20.5)
+// ===========================================================================
+
+describe('resumenTrimestral: agrupa por trimestre lo que ya calculo el motor', () => {
+  const d = datos({
+    colaboradores: [colaborador('juan')],
+    proyectos: [proyecto('p1', { horasTotales: 100000 })], // nunca se agota: siempre ocupa el pool
+  });
+  const OPCIONES_LARGAS = { hoy: W1, horizonteSemanas: 20 }; // cruza de T1 a T2
+
+  it('la suma de los trimestres reconstruye el total del agregado semanal del motor', () => {
+    const r = calcularModoReal(d, OPCIONES_LARGAS);
+    const resumen = resumenTrimestral(r, FILTRO_VACIO);
+
+    const capacidadTotalMotor = r.agregadoPorSemana.reduce((t, s) => t + s.capacidadTotal, 0);
+    const ocupadasTotalMotor = r.agregadoPorSemana.reduce((t, s) => t + s.horasOcupadas, 0);
+    const capacidadTotalTrimestres = resumen.trimestres.reduce((t, f) => t + f.capacidadTotal, 0);
+    const ocupadasTotalTrimestres = resumen.trimestres.reduce((t, f) => t + f.horasOcupadas, 0);
+
+    expect(capacidadTotalTrimestres).toBeCloseTo(capacidadTotalMotor, 6);
+    expect(ocupadasTotalTrimestres).toBeCloseTo(ocupadasTotalMotor, 6);
+  });
+
+  it('marca exactamente un trimestre como el actual', () => {
+    const r = calcularModoReal(d, OPCIONES_LARGAS);
+    const resumen = resumenTrimestral(r, FILTRO_VACIO);
+    expect(resumen.trimestres.filter((t) => t.esActual)).toHaveLength(1);
+    expect(resumen.numeroTrimestreActual).toBe(1); // W1 = 2026-01-05, T1
+  });
+
+  it('horasLibres nunca es negativa, aunque la ocupacion supere la capacidad de un trimestre parcial', () => {
+    const r = calcularModoReal(d, OPCIONES_LARGAS);
+    const resumen = resumenTrimestral(r, FILTRO_VACIO);
+    expect(resumen.trimestres.every((t) => t.horasLibres >= 0)).toBe(true);
+    expect(resumen.trimestres.every((t) => t.horasLibres === Math.max(0, t.capacidadTotal - t.horasOcupadas))).toBe(
+      true,
+    );
+  });
+
+  it('filtrar por area reduce la capacidad total sin perder la coherencia', () => {
+    const r = calcularModoReal(d, OPCIONES_LARGAS);
+    const total = resumenTrimestral(r, FILTRO_VACIO);
+    const filtrado = resumenTrimestral(r, filtro({ areas: ['Area inexistente'] }));
+    expect(filtrado.trimestres.every((t) => t.capacidadTotal === 0)).toBe(true);
+    expect(total.trimestres.some((t) => t.capacidadTotal > 0)).toBe(true);
+  });
+
+  it('respeta el recorte Desde/Hasta', () => {
+    const r = calcularModoReal(d, OPCIONES_LARGAS);
+    const acotado = resumenTrimestral(r, filtro({ desde: W1, hasta: '2026-01-19' }));
+    // Solo semanas de enero: un unico trimestre (T1).
+    expect(acotado.trimestres).toHaveLength(1);
+    expect(acotado.trimestres[0]!.numeroTrimestre).toBe(1);
+  });
+});
+
+describe('pivotFactorEstacionalPorArea: matriz Area x Trimestre (a pedido del usuario)', () => {
+  it('una fila por Area (nivel agregado, sin desglose por subarea) mas la fila de toda la empresa', () => {
+    const d = datos({
+      colaboradores: [
+        colaborador('juan', { subarea: 'Procesos', fechaAlta: '2025-01-06' }),
+        colaborador('ana', { area: 'Diseño', subarea: null, fechaAlta: '2025-01-06' }),
+      ],
+    });
+    const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
+    const pivot = pivotFactorEstacionalPorArea(r);
+
+    const areas = pivot.map((f) => f.area);
+    expect(areas).toContain('Simulacion');
+    expect(areas).toContain('Diseño');
+    expect(areas).toContain('Total empresa');
+    // Nunca expone una fila a nivel subarea en este pivot.
+    expect(pivot.some((f) => f.area === 'Procesos')).toBe(false);
+  });
+
+  it('la fila de toda la empresa queda siempre al final', () => {
+    const d = datos({ colaboradores: [colaborador('juan', { fechaAlta: '2025-01-06' })] });
+    const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
+    const pivot = pivotFactorEstacionalPorArea(r);
+    expect(pivot[pivot.length - 1]!.esTotalEmpresa).toBe(true);
+    expect(pivot.slice(0, -1).every((f) => !f.esTotalEmpresa)).toBe(true);
+  });
+
+  it('los valores del pivot coinciden con los factores que calculo el motor', () => {
+    const d = datos({ colaboradores: [colaborador('juan', { fechaAlta: '2025-01-06' })] });
+    const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
+    const pivot = pivotFactorEstacionalPorArea(r);
+    const filaSimulacion = pivot.find((f) => f.area === 'Simulacion')!;
+    const factorDirecto = r.factoresEstacionales.find(
+      (f) => f.area === 'Simulacion' && f.subarea === null && f.numeroTrimestre === 1,
+    )!;
+    expect(filaSimulacion.porTrimestre[1]).toBeCloseTo(factorDirecto.factor, 10);
+  });
+
+  it('un trimestre sin historia todavia no aparece con un valor inventado (ni 0 ni 100 falso)', () => {
+    const d = datos({ colaboradores: [colaborador('juan', { fechaAlta: '2025-01-06' })] });
+    const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
+    const pivot = pivotFactorEstacionalPorArea(r);
+    const fila = pivot.find((f) => f.area === 'Simulacion')!;
+    // Sin historia para T3/T4 todavia (solo corrio hasta junio 2025): la pantalla
+    // (formatoFactor) trata este caso igual que null, mostrando "—".
+    expect(fila.porTrimestre[3]).toBeUndefined();
+    expect(fila.porTrimestre[1]).not.toBeUndefined();
   });
 });

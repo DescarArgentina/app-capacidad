@@ -137,8 +137,6 @@ export interface Parametros {
   eficienciaBase: number;
   /** Jornada semanal estandar, usada para escalar feriados por jornada (D6/D14). */
   jornadaEstandarSemanal: number;
-  /** Ponderacion `k` del factor estacional, en semanas de historia (D8). */
-  kEstacional: number;
   /**
    * Objetivo de horas ocupadas por semana (seccion 20.1, D22 revisada). Es un valor
    * absoluto en horas, tipeable por el usuario. Al filtrar un Area o Subarea se
@@ -156,7 +154,6 @@ export interface Parametros {
 export const PARAMETROS_INICIALES: Parametros = {
   eficienciaBase: 1,
   jornadaEstandarSemanal: 45,
-  kEstacional: 8,
   objetivoHorasSemana: 680,
   horizonteSemanas: 52,
 };

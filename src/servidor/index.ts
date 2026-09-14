@@ -16,8 +16,9 @@ import {
   detalleProyectos,
   FILTRO_VACIO,
   opcionesDeFiltro,
+  pivotFactorEstacionalPorArea,
   resumenSemanal,
-  tablaFactoresEstacionales,
+  resumenTrimestral,
   type FiltroVista,
 } from '../motor/vistas';
 import * as crud from './crud';
@@ -160,7 +161,7 @@ const esquemaVistaProyectos = z.object({
   hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
-/** Vista 20.2: detalle por proyecto, mas la tabla auditable del factor estacional. */
+/** Vista 20.2: detalle por proyecto. */
 app.post('/api/vista/proyectos', (req, res) => {
   const parseado = esquemaVistaProyectos.safeParse(req.body);
   if (!parseado.success) {
@@ -175,7 +176,30 @@ app.post('/api/vista/proyectos', (req, res) => {
   res.json({
     semanaActual: r.semanaActual,
     proyectos: detalleProyectos(r, filtro),
-    factoresEstacionales: tablaFactoresEstacionales(r, filtro),
+  });
+});
+
+const esquemaVistaTrimestral = z.object({
+  filtro: esquemaFiltro.optional(),
+  cotizacionesIncluidas: z.array(z.string()).default([]),
+  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+/** Vista 20.5: resumen trimestral, mas el pivot Area x Trimestre del factor estacional. */
+app.post('/api/vista/trimestral', (req, res) => {
+  const parseado = esquemaVistaTrimestral.safeParse(req.body);
+  if (!parseado.success) {
+    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    return;
+  }
+  const { cotizacionesIncluidas } = parseado.data;
+  const hoy = parseado.data.hoy ?? hoyPorOmision();
+  const filtro: FiltroVista = { ...FILTRO_VACIO, ...(parseado.data.filtro ?? {}) };
+
+  const r = resultado(hoy, cotizacionesIncluidas);
+  res.json({
+    ...resumenTrimestral(r, filtro),
+    factorEstacionalPorArea: pivotFactorEstacionalPorArea(r),
   });
 });
 

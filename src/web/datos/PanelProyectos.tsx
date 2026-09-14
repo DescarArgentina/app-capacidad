@@ -11,6 +11,7 @@ import {
   type ProyectoListado,
   type TodoLosDatos,
 } from './api';
+import { formatearFecha, formatearFechaOSino } from '../formato';
 import {
   Buscador,
   CampoFecha,
@@ -156,13 +157,13 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
   const pedirCierre = (p: ProyectoListado): void => {
     onConfirmar({
       titulo: `Cerrar "${p.nombre}"`,
-      mensaje: `Se va a completar su fecha de fin real con ${hoy}. Despues de esa fecha, el proyecto no consume mas capacidad (D20).`,
+      mensaje: `Se va a completar su fecha de fin real con ${formatearFecha(hoy)}. Despues de esa fecha, el proyecto no consume mas capacidad (D20).`,
       textoConfirmar: 'Cerrar proyecto',
       alConfirmar: async () => {
         try {
           await cerrarProyecto(p.id, hoy);
           await onRecargar();
-          setAvisos([`"${p.nombre}" cerrado el ${hoy}.`]);
+          setAvisos([`"${p.nombre}" cerrado el ${formatearFecha(hoy)}.`]);
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -319,9 +320,9 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
                   <td style={{ textAlign: 'left' }}>{p.nombre}</td>
                   <td>{p.area}{p.subarea ? ` / ${p.subarea}` : ''}</td>
                   <td>{p.horasTotales}</td>
-                  <td>{p.fechaInicio}</td>
-                  <td>{p.fechaDeadline ?? '—'}</td>
-                  <td>{p.fechaFinReal ?? '—'}</td>
+                  <td>{formatearFecha(p.fechaInicio)}</td>
+                  <td>{formatearFechaOSino(p.fechaDeadline)}</td>
+                  <td>{formatearFechaOSino(p.fechaFinReal)}</td>
                   <td>{p.asignaciones}</td>
                   <td>
                     <button type="button" className="boton-fila" onClick={() => editar(p)}>

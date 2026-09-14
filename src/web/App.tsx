@@ -6,6 +6,7 @@ import { VistaDatos } from './datos/VistaDatos';
 import { VistaDetalleProyectos } from './VistaDetalleProyectos';
 import { Pendiente } from './Pendiente';
 import { VistaSemanal } from './VistaSemanal';
+import { VistaTrimestral } from './VistaTrimestral';
 
 /** Pestañas de primer nivel (D25). */
 type Pestana = 'tablero' | 'cotizaciones' | 'colaboradores' | 'datos';
@@ -113,18 +114,7 @@ export function App() {
               <VistaSemanal contexto={contexto} onParametrosCambiados={alCambiarParametros} />
             )}
             {vista === 'proyectos' && <VistaDetalleProyectos contexto={contexto} />}
-            {vista === 'trimestral' && (
-              <Pendiente
-                titulo="Resumen trimestral"
-                seccion="Seccion 20.5"
-                descripcion="Horas ocupadas contra horas libres por trimestre o periodo fiscal"
-                contenido={[
-                  'Grafico de horas ocupadas vs. libres por trimestre.',
-                  'Tarjeta del factor estacional del trimestre en curso y de las horas disponibles totales del periodo.',
-                  'Filtros por anio fiscal y periodo.',
-                ]}
-              />
-            )}
+            {vista === 'trimestral' && <VistaTrimestral contexto={contexto} />}
           </>
         )}
 

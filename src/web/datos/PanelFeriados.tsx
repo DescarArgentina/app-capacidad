@@ -10,6 +10,7 @@ import {
   type ExcepcionListada,
   type TodoLosDatos,
 } from './api';
+import { formatearFecha } from '../formato';
 import { CampoFecha, CampoNumero, CampoTexto, Mensajes, useOrden, type PedidoConfirmacion } from './primitivos';
 
 interface Props {
@@ -83,7 +84,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
   const pedirBorrado = (e: ExcepcionListada): void => {
     onConfirmar({
       titulo: `Borrar "${e.motivo}"`,
-      mensaje: `Se va a borrar el feriado de la semana ${e.semana} (${e.horasADescontar} h a descontar). Esta accion no se puede deshacer.`,
+      mensaje: `Se va a borrar el feriado de la semana ${formatearFecha(e.semana)} (${e.horasADescontar} h a descontar). Esta accion no se puede deshacer.`,
       textoConfirmar: 'Borrar',
       alConfirmar: async () => {
         try {
@@ -156,7 +157,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
             <tbody>
               {ordenadas.map((e) => (
                 <tr key={e.id}>
-                  <td>{e.semana}</td>
+                  <td>{formatearFecha(e.semana)}</td>
                   <td style={{ textAlign: 'left' }}>{e.motivo}</td>
                   <td>{e.horasADescontar}</td>
                   <td>

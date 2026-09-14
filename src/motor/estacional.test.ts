@@ -31,7 +31,7 @@ function datos(over: Partial<DatosModelo> = {}): DatosModelo {
     asignaciones: [],
     cotizaciones: [],
     asignacionesCotizacion: [],
-    parametros: { ...PARAMETROS_INICIALES, kEstacional: 8 },
+    parametros: { ...PARAMETROS_INICIALES },
     ...over,
   };
 }
@@ -43,7 +43,7 @@ function factores(d: DatosModelo, semanaActual = SEMANA_ACTUAL) {
   });
 }
 
-describe('formula de ponderacion (D8)', () => {
+describe('factor estacional sin ponderacion (D8 revisado): el factor es el historico crudo', () => {
   it('sin ninguna ausencia el patron historico es 1.00 y el factor tambien', () => {
     const tabla = factores(datos());
     const f = tabla.get(claveFactor('Simulacion', null, 1));
@@ -53,10 +53,9 @@ describe('formula de ponderacion (D8)', () => {
     expect(f!.factor).toBeCloseTo(1, 10);
   });
 
-  it('mezcla el patron historico con el neutro segun (n x hist + k x 1) / (n + k)', () => {
+  it('el factor aplicable es exactamente el cociente historico, sin importar cuanta historia haya', () => {
     // Una semana entera de vacaciones sobre 4 semanas de historia:
-    // base = 4 x 45 = 180; netas = 135 -> historico = 0,75; n = 4; k = 8
-    // factor = (4 x 0,75 + 8 x 1) / 12 = 11 / 12 = 0,916666...
+    // base = 4 x 45 = 180; netas = 135 -> historico = 0,75
     const ausencias: Ausencia[] = [
       { colaboradorId: 'c1', semana: '2025-01-20', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 },
     ];
@@ -66,11 +65,10 @@ describe('formula de ponderacion (D8)', () => {
     expect(f.horasNetasHistoricas).toBeCloseTo(135, 10);
     expect(f.factorHistorico).toBeCloseTo(0.75, 10);
     expect(f.n).toBe(4);
-    expect(f.k).toBe(8);
-    expect(f.factor).toBeCloseTo(11 / 12, 10);
+    expect(f.factor).toBeCloseTo(0.75, 10); // igual al historico: sin ponderacion
   });
 
-  it('con poca historia el factor queda pegado al neutro; con mucha, al patron real', () => {
+  it('con poca historia o con mucha, el factor es siempre el mismo cociente medido, sin acercarse al neutro', () => {
     const semanaMala = (semana: string): Ausencia => ({
       colaboradorId: 'c1',
       semana,
@@ -82,28 +80,38 @@ describe('formula de ponderacion (D8)', () => {
       datos({ ausencias: [semanaMala('2025-01-06')] }),
       '2025-01-13',
     ).get(claveFactor('Simulacion', null, 1))!;
-    // n = 1, historico = 0,5 -> factor = (1 x 0,5 + 8) / 9 = 0,9444...
     expect(pocaHistoria.n).toBe(1);
-    expect(pocaHistoria.factor).toBeCloseTo(8.5 / 9, 10);
+    expect(pocaHistoria.factor).toBeCloseTo(0.5, 10);
 
     const muchaHistoria = factores(
       datos({ ausencias: SEMANAS_T1.map(semanaMala) }),
       SEMANA_ACTUAL,
     ).get(claveFactor('Simulacion', null, 1))!;
-    // n = 4, historico = 0,5 -> factor = (4 x 0,5 + 8) / 12 = 0,8333...
-    expect(muchaHistoria.factor).toBeCloseTo(10 / 12, 10);
-    expect(muchaHistoria.factor).toBeLessThan(pocaHistoria.factor);
+    expect(muchaHistoria.n).toBe(4);
+    expect(muchaHistoria.factor).toBeCloseTo(0.5, 10);
+    // Con 1 semana de historia o con 4, el patron medido da lo mismo (0,5): no hay
+    // ponderacion que acerque el numero con poca historia hacia el neutro.
+    expect(muchaHistoria.factor).toBeCloseTo(pocaHistoria.factor, 10);
   });
 
-  it('k configurable: k = 0 usa el patron historico crudo', () => {
-    const ausencias: Ausencia[] = [
-      { colaboradorId: 'c1', semana: '2025-01-20', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 },
-    ];
-    const d = datos({ ausencias });
-    const f = factores({ ...d, parametros: { ...d.parametros, kEstacional: 0 } }).get(
-      claveFactor('Simulacion', null, 1),
-    )!;
-    expect(f.factor).toBeCloseTo(0.75, 10);
+  it('sin ninguna semana de historia (n = 0), el factor es el neutro 1.00', () => {
+    // Un area sin ningun colaborador activo en el pasado no tiene con que calcular
+    // un cociente: el resultado es simplemente "no hay dato", no un 0.
+    const d = datos({
+      colaboradores: [
+        {
+          id: 'c1',
+          nombre: 'Juan',
+          area: 'Simulacion',
+          subarea: null,
+          horasPorSemana: 45,
+          fechaAlta: SEMANA_ACTUAL, // arranca justo la semana en curso: cero historia
+          fechaBaja: null,
+        },
+      ],
+    });
+    expect(factores(d).size).toBe(0);
+    expect(factorEstacionalAplicable(factores(d), { area: 'Simulacion', subarea: null }, '2025-06-01')).toBe(1);
   });
 
   it('las horas extra pueden llevar el patron por encima de 1.00', () => {
@@ -188,6 +196,37 @@ describe('agregacion y alcance', () => {
     expect(tabla.get(claveFactor('Simulacion', null, 1))!.factorHistorico).toBeCloseTo(0.5, 10);
   });
 
+  it('acumula tambien un agregado de toda la empresa (seccion 20.5)', () => {
+    const d = datos({
+      colaboradores: [
+        {
+          id: 'c1', nombre: 'Juan', area: 'Simulacion', subarea: null,
+          horasPorSemana: 45, fechaAlta: '2025-01-06', fechaBaja: null,
+        },
+        {
+          id: 'c2', nombre: 'Ana', area: 'Diseño', subarea: null,
+          horasPorSemana: 45, fechaAlta: '2025-01-06', fechaBaja: null,
+        },
+      ],
+      ausencias: SEMANAS_T1.map((semana) => ({
+        colaboradorId: 'c1',
+        semana,
+        horasPorTipo: { vacaciones: 45 },
+        horasExtra: 0,
+      })),
+    });
+    const tabla = factores(d);
+    const total = tabla.get(claveFactor('Total empresa', null, 1))!;
+    expect(total).toBeDefined();
+    expect(total.esTotalEmpresa).toBe(true);
+    // Juan (0 % neto) + Ana (100 % neto) = 50 % combinado.
+    expect(total.factorHistorico).toBeCloseTo(0.5, 10);
+
+    // Las filas normales no quedan marcadas como total de empresa.
+    expect(tabla.get(claveFactor('Simulacion', null, 1))!.esTotalEmpresa).toBe(false);
+    expect(tabla.get(claveFactor('Diseño', null, 1))!.esTotalEmpresa).toBe(false);
+  });
+
   it('ignora colaboradores no vigentes en la semana', () => {
     const d = datos({
       colaboradores: [
@@ -253,7 +292,7 @@ describe('busqueda con cadena de respaldo', () => {
     // T1 tiene historia; T3 no.
     expect(
       factorEstacionalAplicable(tabla, { area: 'Simulacion', subarea: 'Procesos' }, '2026-02-02'),
-    ).toBeCloseTo(11 / 12, 10);
+    ).toBeCloseTo(0.75, 10);
     expect(
       factorEstacionalAplicable(tabla, { area: 'Simulacion', subarea: 'Procesos' }, '2026-08-03'),
     ).toBe(1);
@@ -261,10 +300,10 @@ describe('busqueda con cadena de respaldo', () => {
 });
 
 describe('auditabilidad (seccion 9, ultimo punto)', () => {
-  it('expone el factor crudo, el n, el k y las semanas usadas', () => {
+  it('expone el factor crudo, el n y las semanas usadas', () => {
     const f = factores(datos()).get(claveFactor('Simulacion', null, 1))!;
     expect(f.semanasUsadas).toEqual(SEMANAS_T1);
-    expect(f).toMatchObject({ area: 'Simulacion', subarea: null, numeroTrimestre: 1, n: 4, k: 8 });
+    expect(f).toMatchObject({ area: 'Simulacion', subarea: null, numeroTrimestre: 1, n: 4 });
     expect(f.horasBaseHistoricas).toBeCloseTo(180, 10);
   });
 });

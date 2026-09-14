@@ -34,6 +34,7 @@ import {
   type Contexto,
   type RespuestaSemanal,
 } from './api';
+import { formatearFecha } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
 
 const ESTADOS: Array<{ valor: EstadoItemVista; etiqueta: string }> = [
@@ -534,7 +535,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
                       className={f.esSemanaActual ? 'actual' : !f.esFutura ? 'pasada' : undefined}
                     >
                       <td>
-                        {f.semana}
+                        {formatearFecha(f.semana)}
                         {f.esSemanaActual && ' · en curso'}
                       </td>
                       <td>{horas.format(f.capacidadTotal)}</td>
@@ -615,7 +616,7 @@ function Globo({ active, payload }: Partial<TooltipContentProps<number, string>>
   return (
     <div className="tooltip">
       <div className="titulo">
-        Semana del {fila.semana}
+        Semana del {formatearFecha(fila.semana)}
         {fila.esSemanaActual && ' · en curso'}
       </div>
       <div className="fila">

@@ -13,6 +13,7 @@ import {
   type ColaboradorListado,
   type TodoLosDatos,
 } from './api';
+import { formatearFecha, formatearFechaOSino } from '../formato';
 import {
   Buscador,
   CampoFecha,
@@ -146,14 +147,14 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
   const pedirBaja = (c: ColaboradorListado): void => {
     onConfirmar({
       titulo: `Dar de baja a ${c.nombre}`,
-      mensaje: `Se va a completar su fecha de baja con ${hoy}. El registro NO se borra: se conserva junto con sus ${c.asignaciones} asignacion(es) y su historial de ausencias.`,
+      mensaje: `Se va a completar su fecha de baja con ${formatearFecha(hoy)}. El registro NO se borra: se conserva junto con sus ${c.asignaciones} asignacion(es) y su historial de ausencias.`,
       detalle: 'Despues de la baja, no va a aportar capacidad en las semanas posteriores a esa fecha.',
       textoConfirmar: 'Dar de baja',
       alConfirmar: async () => {
         try {
           await darDeBajaColaborador(c.id, hoy);
           await onRecargar();
-          setAvisos([`${c.nombre} quedo con fecha de baja ${hoy}.`]);
+          setAvisos([`${c.nombre} quedo con fecha de baja ${formatearFecha(hoy)}.`]);
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -374,8 +375,8 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
                   <td>{c.area}</td>
                   <td>{c.subarea ?? '—'}</td>
                   <td>{c.horasPorSemana}</td>
-                  <td>{c.fechaAlta}</td>
-                  <td>{c.fechaBaja ?? '—'}</td>
+                  <td>{formatearFecha(c.fechaAlta)}</td>
+                  <td>{formatearFechaOSino(c.fechaBaja)}</td>
                   <td>{c.asignaciones}</td>
                   <td>
                     <span className={c.activo ? 'marca-estado activo' : 'marca-estado inactivo'}>

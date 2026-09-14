@@ -130,11 +130,6 @@ const PARAMETROS_POR_OMISION: ReadonlyArray<{ clave: string; valor: number; desc
     valor: 45,
     descripcion: 'Jornada semanal estandar (lunes a viernes, 9 h por dia). Escala las horas de feriado (D6, D14).',
   },
-  {
-    clave: 'k_estacional',
-    valor: 8,
-    descripcion: 'Semanas de ponderacion del factor estacional contra el neutro 1,00 (D8).',
-  },
 ];
 
 /** Deja constancia de un cambio en la tabla de auditoría (sección 23). */

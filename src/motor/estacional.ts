@@ -1,19 +1,15 @@
 /**
  * Factor estacional (seccion 9). Lo calcula el sistema; NUNCA se carga a mano.
  *
- * Implementa D8:
+ * Implementa D8 (revisado a pedido del usuario, sin ponderacion):
  *  - Agregacion por Area / Subarea y numero de trimestre (1..4), para poder proyectar
  *    "los terceros trimestres suelen tener mas licencias" sobre un tercer trimestre futuro.
  *  - Se compara, en las semanas ya transcurridas, las horas efectivamente disponibles
  *    (netas de licencias, ausencias, feriados y horas extra) contra las horas base teoricas.
- *  - El resultado se pondera contra el neutro 1.00 segun cuanta historia haya:
- *
- *        factor = (n x factor_historico + k x 1.00) / (n + k)
- *
- *    con `n` = semanas de historia de ese Area/Subarea y trimestre, y `k` configurable
- *    en Parametros (valor inicial 8 semanas).
- *  - Todo queda auditable: se expone el factor crudo, el `n`, el `k` y las semanas usadas
- *    (seccion 9, ultimo punto).
+ *  - El factor aplicable es directamente ese cociente historico, sin importar cuantas
+ *    semanas de historia (`n`) lo respalden. Si todavia no hay ninguna semana de
+ *    historia, el factor es el neutro 1.00 (no hay dato con el que calcular otra cosa).
+ *  - Todo queda auditable: se expone el `n` y las semanas usadas (seccion 9, ultimo punto).
  *
  * La eficiencia base no participa del calculo porque se cancela al ser un cociente
  * (aparece igual en el numerador y en el denominador).
@@ -32,23 +28,30 @@ import type { Colaborador, DatosModelo, SemanaISO } from './tipos';
 
 export const FACTOR_NEUTRO = 1;
 
+/**
+ * Etiqueta de la fila agregada de toda la empresa (todas las áreas juntas), para el
+ * resumen trimestral (sección 20.5). No es un Área real: nunca aparece en los
+ * desplegables de filtro por Área (`opcionesDeFiltro` la excluye explícitamente).
+ */
+export const AREA_TOTAL_EMPRESA = 'Total empresa';
+
 export interface FactorEstacional {
   area: string;
   /** `null` = el factor agregado de toda el area, usado como respaldo. */
   subarea: string | null;
   /** 1 a 4. */
   numeroTrimestre: number;
-  /** Cociente crudo `horas netas / horas base` del historial. */
+  /** Cociente crudo `horas netas / horas base` del historial. Es el factor aplicable. */
   factorHistorico: number;
   /** Semanas de historia que respaldan el factor. */
   n: number;
-  /** Ponderacion usada (parametro `kEstacional`). */
-  k: number;
-  /** Factor finalmente aplicable, ya ponderado contra el neutro. */
+  /** Factor finalmente aplicable: igual a `factorHistorico`, o el neutro 1.00 sin historia. */
   factor: number;
   horasBaseHistoricas: number;
   horasNetasHistoricas: number;
   semanasUsadas: SemanaISO[];
+  /** `true` únicamente en la fila agregada de toda la empresa (ver `AREA_TOTAL_EMPRESA`). */
+  esTotalEmpresa: boolean;
 }
 
 export type TablaFactoresEstacionales = ReadonlyMap<string, FactorEstacional>;
@@ -78,7 +81,6 @@ export function calcularFactoresEstacionales(
   indices: { ausencias: IndiceAusencias; excepciones: IndiceExcepciones },
 ): TablaFactoresEstacionales {
   const acumuladores = new Map<string, Acumulador>();
-  const k = Math.max(0, datos.parametros.kEstacional);
   const semanaTope = lunesDe(semanaActual);
 
   const inicioHistoria = primeraSemanaConHistoria(datos);
@@ -113,25 +115,29 @@ export function calcularFactoresEstacionales(
       if (colaborador.subarea !== null) {
         acumular(acumuladores, colaborador.area, null, numeroTrimestre, semana, horasBase, horasNetas);
       }
+      // Y tambien al agregado de toda la empresa (seccion 20.5).
+      acumular(acumuladores, AREA_TOTAL_EMPRESA, null, numeroTrimestre, semana, horasBase, horasNetas);
     }
   }
 
   const tabla = new Map<string, FactorEstacional>();
   for (const [clave, acc] of acumuladores) {
     const n = acc.semanas.size;
-    const factorHistorico = acc.horasBase > 0 ? acc.horasNetas / acc.horasBase : FACTOR_NEUTRO;
-    const factor = n + k > 0 ? (n * factorHistorico + k * FACTOR_NEUTRO) / (n + k) : FACTOR_NEUTRO;
+    // Sin ponderacion (a pedido del usuario): el factor aplicable es el cociente
+    // historico tal cual, sin importar cuantas semanas de historia lo respalden. Sin
+    // ninguna semana de historia (n = 0) no hay cociente que calcular: neutro 1.00.
+    const factorHistorico = n > 0 && acc.horasBase > 0 ? acc.horasNetas / acc.horasBase : FACTOR_NEUTRO;
     tabla.set(clave, {
       area: acc.area,
       subarea: acc.subarea,
       numeroTrimestre: acc.numeroTrimestre,
       factorHistorico,
       n,
-      k,
-      factor,
+      factor: factorHistorico,
       horasBaseHistoricas: acc.horasBase,
       horasNetasHistoricas: acc.horasNetas,
       semanasUsadas: [...acc.semanas].sort(),
+      esTotalEmpresa: acc.area === AREA_TOTAL_EMPRESA,
     });
   }
   return tabla;

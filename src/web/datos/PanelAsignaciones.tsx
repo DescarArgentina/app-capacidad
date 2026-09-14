@@ -17,6 +17,7 @@ import {
   type AsignacionListada,
   type TodoLosDatos,
 } from './api';
+import { formatearFecha, formatearFechaOSino } from '../formato';
 import {
   Buscador,
   CampoFecha,
@@ -149,7 +150,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
   const pedirBorrado = (a: AsignacionListada): void => {
     onConfirmar({
       titulo: `Borrar asignacion`,
-      mensaje: `Se va a borrar la asignacion de ${a.colaborador} a "${a.destino}" (desde ${a.fechaDesde}). Esta accion no se puede deshacer.`,
+      mensaje: `Se va a borrar la asignacion de ${a.colaborador} a "${a.destino}" (desde ${formatearFecha(a.fechaDesde)}). Esta accion no se puede deshacer.`,
       textoConfirmar: 'Borrar',
       alConfirmar: async () => {
         try {
@@ -298,14 +299,14 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
                   <td>{a.colaborador}</td>
                   <td style={{ textAlign: 'left' }}>{a.destino}</td>
                   <td>
-                    {a.fechaDesde}
+                    {formatearFecha(a.fechaDesde)}
                     {a.fechaDerivada && (
                       <span className="marca-estado revisar" style={{ marginLeft: 6 }}>
                         derivada
                       </span>
                     )}
                   </td>
-                  <td>{a.fechaHasta ?? '—'}</td>
+                  <td>{formatearFechaOSino(a.fechaHasta)}</td>
                   <td>
                     {a.modo === 'porcentaje'
                       ? a.pesoDedicacion === null

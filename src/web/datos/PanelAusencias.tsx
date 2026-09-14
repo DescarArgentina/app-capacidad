@@ -18,6 +18,7 @@ import {
   type AusenciaListada,
   type TodoLosDatos,
 } from './api';
+import { formatearFecha } from '../formato';
 import {
   Buscador,
   CampoFecha,
@@ -164,7 +165,7 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
   const pedirBorrado = (a: AusenciaListada): void => {
     onConfirmar({
       titulo: `Borrar la ausencia de ${a.colaborador}`,
-      mensaje: `Se va a borrar la ausencia de la semana ${a.semana} (${a.horasTotales} h). Esta accion no se puede deshacer.`,
+      mensaje: `Se va a borrar la ausencia de la semana ${formatearFecha(a.semana)} (${a.horasTotales} h). Esta accion no se puede deshacer.`,
       textoConfirmar: 'Borrar',
       alConfirmar: async () => {
         try {
@@ -314,7 +315,7 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
             <tbody>
               {ordenadas.slice(0, 300).map((a) => (
                 <tr key={a.id}>
-                  <td>{a.semana}</td>
+                  <td>{formatearFecha(a.semana)}</td>
                   <td>{a.colaborador}</td>
                   <td>{a.area}{a.subarea ? ` / ${a.subarea}` : ''}</td>
                   <td>

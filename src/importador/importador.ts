@@ -587,11 +587,6 @@ const PARAMETROS_AGREGADOS: ReadonlyArray<ParametroImportado> = [
     descripcion: 'Jornada semanal estandar (lunes a viernes, 9 h por dia). Escala las horas de feriado por jornada (D6, D14).',
   },
   {
-    clave: 'k_estacional',
-    valor: 8,
-    descripcion: 'Semanas de ponderacion del factor estacional contra el neutro 1,00 (D8).',
-  },
-  {
     // Solo se usa si el Excel no trae `punto_de_equilibrio_horas`.
     clave: 'objetivo_horas_semana',
     valor: 680,

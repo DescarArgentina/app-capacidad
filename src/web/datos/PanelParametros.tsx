@@ -14,7 +14,6 @@ const ETIQUETAS: Record<string, string> = {
   eficiencia_base: 'Eficiencia base (0 a 1)',
   horizonte_semanas: 'Horizonte de proyeccion (semanas)',
   jornada_estandar_semanal: 'Jornada estandar semanal (h)',
-  k_estacional: 'Ponderacion del factor estacional (k, en semanas)',
 };
 
 function Fila({

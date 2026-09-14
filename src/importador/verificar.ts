@@ -190,7 +190,6 @@ try {
     parametros.objetivoHorasSemana,
   );
   compararNumero('Parametro jornada_estandar_semanal', esperadoPorClave.get('jornada_estandar_semanal') ?? -1, parametros.jornadaEstandarSemanal);
-  compararNumero('Parametro k_estacional', esperadoPorClave.get('k_estacional') ?? -1, parametros.kEstacional);
 
   // ------------------------------------------------------------------- informe
   const raya = '='.repeat(78);
@@ -211,7 +210,6 @@ try {
   console.log(`  objetivo                  ${parametros.objetivoHorasSemana} h/semana`);
   console.log(`  horizonte                 ${parametros.horizonteSemanas} semanas`);
   console.log(`  jornada estandar          ${parametros.jornadaEstandarSemanal} h/semana`);
-  console.log(`  k estacional              ${parametros.kEstacional} semanas`);
   console.log('');
 
   if (diferencias.length === 0) {

@@ -14,6 +14,7 @@ import {
   type CotizacionListada,
   type TodoLosDatos,
 } from './api';
+import { formatearFecha } from '../formato';
 import {
   Buscador,
   CampoFecha,
@@ -304,7 +305,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
                   <td style={{ textAlign: 'left' }}>{c.nombre}</td>
                   <td>{c.area}{c.subarea ? ` / ${c.subarea}` : ''}</td>
                   <td>{c.horasTotales}</td>
-                  <td>{c.fechaInicio}</td>
+                  <td>{formatearFecha(c.fechaInicio)}</td>
                   <td>{c.estado}</td>
                   <td>{c.asignaciones}</td>
                   <td>
