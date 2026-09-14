@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { calcularConCotizaciones, calcularModoReal } from './motor';
 import { PARAMETROS_INICIALES, type Asignacion, type Colaborador, type DatosModelo, type Proyecto } from './tipos';
-import { claveSubarea, FILTRO_VACIO, opcionesDeFiltro, resumenSemanal, type FiltroVista } from './vistas';
+import {
+  claveSubarea,
+  detalleProyectos,
+  FILTRO_VACIO,
+  opcionesDeFiltro,
+  resumenSemanal,
+  tablaFactoresEstacionales,
+  type FiltroVista,
+} from './vistas';
 
 const W1 = '2026-01-05';
 const OPCIONES = { hoy: W1, horizonteSemanas: 6 };
@@ -434,5 +442,152 @@ describe('opciones de filtro', () => {
     expect(opciones.subareas.some((s) => s.valor === claveSubarea('Diseño', null))).toBe(true);
     expect(opciones.items.find((i) => i.valor === 'term')!.estado).toBe('terminado');
     expect(opciones.items.find((i) => i.valor === 'p1')!.estado).toBe('en curso');
+  });
+});
+
+// ===========================================================================
+// Detalle por proyecto (vista 20.2)
+// ===========================================================================
+
+describe('detalleProyectos: traduce sin recalcular (seccion 24.5)', () => {
+  const d = datos({
+    colaboradores: [colaborador('juan'), colaborador('ana', { area: 'Diseño', subarea: null })],
+    proyectos: [
+      proyecto('p1', { horasTotales: 45, fechaDeadline: '2026-01-06' }), // martes: no llega
+      proyecto('term', { horasTotales: 45, fechaFinReal: '2026-01-09' }),
+      proyecto('deDiseño', { area: 'Diseño', subarea: null, horasTotales: 45 }),
+    ],
+    asignaciones: [
+      asignacion('a1', 'juan', 'p1', null),
+      asignacion('a3', 'ana', 'deDiseño', null),
+    ],
+  });
+
+  it('cada fila es exactamente lo que ya calculo el motor, sin tocar los numeros', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const filas = detalleProyectos(r, FILTRO_VACIO);
+    const item = r.items.find((i) => i.id === 'p1')!;
+    const fila = filas.find((f) => f.id === 'p1')!;
+
+    expect(fila.horasAsignadas).toBe(item.horasAsignadas);
+    expect(fila.fechaFinEstimada).toBe(item.fechaFinEstimada);
+    expect(fila.cumpleDeadline).toBe(item.cumpleDeadline);
+    expect(fila.semanasAtraso).toBe(item.semanasAtraso);
+    expect(fila.horasFaltantesParaDeadline).toBe(item.horasFaltantesParaDeadline);
+    expect(fila.cumpleDeadline).toBe(false); // deadline martes, termina viernes
+  });
+
+  it('asigna el estado correcto: en curso, terminado o cotizacion', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const filas = detalleProyectos(r, FILTRO_VACIO);
+    expect(filas.find((f) => f.id === 'p1')!.estado).toBe('en curso');
+    expect(filas.find((f) => f.id === 'term')!.estado).toBe('terminado');
+  });
+
+  it('filtra por area/subarea y por estado, igual que el resumen semanal', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const soloDiseño = detalleProyectos(r, filtro({ areas: ['Diseño'] }));
+    expect(soloDiseño.map((f) => f.id)).toEqual(['deDiseño']);
+
+    const soloTerminados = detalleProyectos(r, filtro({ estados: ['terminado'] }));
+    expect(soloTerminados.map((f) => f.id)).toEqual(['term']);
+  });
+
+  it('filtra por proyecto individual', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const uno = detalleProyectos(r, filtro({ itemIds: ['p1'] }));
+    expect(uno.map((f) => f.id)).toEqual(['p1']);
+  });
+
+  it('incluye las cotizaciones incorporadas, distinguidas por estado', () => {
+    const conCotizacion = datos({
+      ...d,
+      cotizaciones: [
+        {
+          id: 'c1', nombre: 'Cot', cliente: null, area: 'Simulacion', subarea: 'Procesos',
+          horasTotales: 100, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
+          probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+        },
+      ],
+    });
+    const r = calcularConCotizaciones(conCotizacion, ['c1'], OPCIONES);
+    const filas = detalleProyectos(r, FILTRO_VACIO);
+    expect(filas.find((f) => f.id === 'c1')!.estado).toBe('cotizacion');
+  });
+
+  it('filtra por periodo, segun la fecha de inicio del proyecto', () => {
+    const conVarios = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('viejo', { fechaInicio: '2025-12-01' }),
+        proyecto('nuevo', { fechaInicio: '2026-02-02' }),
+      ],
+    });
+    const filas = detalleProyectos(
+      calcularModoReal(conVarios, OPCIONES),
+      filtro({ desde: '2026-01-01', hasta: '2026-03-01' }),
+    );
+    expect(filas.map((f) => f.id)).toEqual(['nuevo']);
+  });
+
+  it('ordena por fecha de inicio', () => {
+    const conVarios = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('tarde', { fechaInicio: '2026-02-02' }),
+        proyecto('temprano', { fechaInicio: '2026-01-05' }),
+      ],
+    });
+    const filas = detalleProyectos(calcularModoReal(conVarios, OPCIONES), FILTRO_VACIO);
+    expect(filas.map((f) => f.id)).toEqual(['temprano', 'tarde']);
+  });
+});
+
+// ===========================================================================
+// Tabla del factor estacional, auditable (seccion 9 y 20.2)
+// ===========================================================================
+
+describe('tablaFactoresEstacionales: expone lo que calculo el motor, filtrado', () => {
+  it('devuelve los mismos factores que resultado.factoresEstacionales, sin recalcular', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan', { fechaAlta: '2025-01-06' })],
+    });
+    const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
+    const tabla = tablaFactoresEstacionales(r, FILTRO_VACIO);
+    expect(tabla.length).toBe(r.factoresEstacionales.length);
+    expect(tabla.length).toBeGreaterThan(0);
+  });
+
+  it('filtra por area/subarea', () => {
+    const d = datos({
+      colaboradores: [
+        colaborador('juan', { subarea: 'Procesos', fechaAlta: '2025-01-06' }),
+        colaborador('ana', { area: 'Diseño', subarea: null, fechaAlta: '2025-01-06' }),
+      ],
+    });
+    const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
+
+    const soloDiseño = tablaFactoresEstacionales(r, filtro({ areas: ['Diseño'] }));
+    expect(soloDiseño.every((f) => f.area === 'Diseño')).toBe(true);
+    expect(soloDiseño.length).toBeGreaterThan(0);
+
+    const soloProcesos = tablaFactoresEstacionales(
+      r,
+      filtro({ subareas: [claveSubarea('Simulacion', 'Procesos')] }),
+    );
+    expect(soloProcesos.every((f) => f.area === 'Simulacion' && f.subarea === 'Procesos')).toBe(true);
+  });
+
+  it('ordena por area, subarea y trimestre', () => {
+    const d = datos({
+      colaboradores: [
+        colaborador('juan', { area: 'Diseño', subarea: null, fechaAlta: '2025-01-06' }),
+        colaborador('ana', { area: 'Simulacion', subarea: 'Procesos', fechaAlta: '2025-01-06' }),
+      ],
+    });
+    const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
+    const tabla = tablaFactoresEstacionales(r, FILTRO_VACIO);
+    const areas = tabla.map((f) => f.area);
+    expect(areas).toEqual([...areas].sort((a, b) => a.localeCompare(b, 'es')));
   });
 });

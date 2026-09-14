@@ -3,8 +3,14 @@
  * cálculo la interfaz no compila hasta adaptarse: no hay contratos duplicados.
  */
 
+import type { FactorEstacional } from '../motor/estacional';
 import type { Parametros } from '../motor/tipos';
-import type { FiltroVista, OpcionesDeFiltro, ResumenSemanal } from '../motor/vistas';
+import type {
+  FilaDetalleProyecto,
+  FiltroVista,
+  OpcionesDeFiltro,
+  ResumenSemanal,
+} from '../motor/vistas';
 
 export interface CotizacionListada {
   id: string;
@@ -77,5 +83,22 @@ export function guardarObjetivo(horasSemana: number): Promise<{ parametros: Para
   return pedir<{ parametros: Parametros }>('/api/parametros', {
     method: 'PUT',
     body: JSON.stringify({ objetivoHorasSemana: horasSemana }),
+  });
+}
+
+export interface RespuestaProyectos {
+  semanaActual: string;
+  proyectos: FilaDetalleProyecto[];
+  factoresEstacionales: FactorEstacional[];
+}
+
+export function traerVistaProyectos(args: {
+  filtro: FiltroVista;
+  cotizacionesIncluidas: string[];
+  hoy?: string;
+}): Promise<RespuestaProyectos> {
+  return pedir<RespuestaProyectos>('/api/vista/proyectos', {
+    method: 'POST',
+    body: JSON.stringify(args),
   });
 }

@@ -14,7 +14,8 @@
  */
 
 import { diferenciaEnDias } from './calendario';
-import { partesDeClavePool, type ResultadoMotor, type SemanaDeItem } from './motor';
+import { partesDeClavePool, type ResultadoItem, type ResultadoMotor, type SemanaDeItem } from './motor';
+import type { FactorEstacional } from './estacional';
 import type { SemanaISO } from './tipos';
 
 /** Estado de un item a los efectos de los filtros de la sección 20.1. */
@@ -295,4 +296,88 @@ export function opcionesDeFiltro(resultado: ResultadoMotor): OpcionesDeFiltro {
       }))
       .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es')),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Detalle por proyecto (vista 20.2)
+// ---------------------------------------------------------------------------
+
+export interface FilaDetalleProyecto {
+  id: string;
+  nombre: string;
+  area: string;
+  subarea: string | null;
+  estado: EstadoItemVista;
+  horasTotales: number;
+  horasAsignadas: number;
+  horasSinCubrir: number;
+  fechaInicio: SemanaISO;
+  fechaDeadline: SemanaISO | null;
+  fechaFinReal: SemanaISO | null;
+  fechaFinEstimada: SemanaISO | null;
+  cumpleDeadline: boolean | null;
+  semanasAtraso: number | null;
+  horasFaltantesParaDeadline: number;
+}
+
+function filaDetalle(item: ResultadoItem): FilaDetalleProyecto {
+  return {
+    id: item.id,
+    nombre: item.nombre,
+    area: item.area,
+    subarea: item.subarea,
+    estado: estadoDeItem(item),
+    horasTotales: item.horasTotales,
+    horasAsignadas: item.horasAsignadas,
+    horasSinCubrir: item.horasSinCubrir,
+    fechaInicio: item.fechaInicio,
+    fechaDeadline: item.fechaDeadline,
+    fechaFinReal: item.fechaFinReal,
+    fechaFinEstimada: item.fechaFinEstimada,
+    cumpleDeadline: item.cumpleDeadline,
+    semanasAtraso: item.semanasAtraso,
+    horasFaltantesParaDeadline: item.horasFaltantesParaDeadline,
+  };
+}
+
+/**
+ * Detalle por proyecto (sección 20.2). Solo filtra y traduce lo que el motor único ya
+ * calculó (fecha estimada de fin, cumplimiento de deadline, horas faltantes): no
+ * recalcula nada, como exige la sección 24.5.
+ */
+export function detalleProyectos(
+  resultado: ResultadoMotor,
+  filtro: FiltroVista,
+): FilaDetalleProyecto[] {
+  return resultado.items
+    // El recorte "Desde/Hasta" de esta vista es por período: se queda con los
+    // proyectos cuya fecha de inicio cae dentro del rango (no por semana calculada,
+    // como en el resumen semanal).
+    .filter(
+      (i) => pasaAreaSubarea(i.area, i.subarea, filtro) && pasaItem(i, filtro) && pasaSemana(i.fechaInicio, filtro),
+    )
+    .map(filaDetalle)
+    .sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio));
+}
+
+// ---------------------------------------------------------------------------
+// Tabla del factor estacional, auditable (sección 9 y 20.2)
+// ---------------------------------------------------------------------------
+
+/**
+ * Filtra la tabla de factores estacionales por Área/Subárea. No recalcula el factor:
+ * lo toma tal cual lo dejó el motor (sección 24.5).
+ */
+export function tablaFactoresEstacionales(
+  resultado: ResultadoMotor,
+  filtro: FiltroVista,
+): FactorEstacional[] {
+  return [...resultado.factoresEstacionales]
+    .filter((f) => pasaAreaSubarea(f.area, f.subarea, filtro))
+    .sort(
+      (a, b) =>
+        a.area.localeCompare(b.area, 'es') ||
+        (a.subarea ?? '').localeCompare(b.subarea ?? '', 'es') ||
+        a.numeroTrimestre - b.numeroTrimestre,
+    );
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { traerContexto, type Contexto } from './api';
 import logoDescar from './assets/logo-descar.png';
 import { VistaDatos } from './datos/VistaDatos';
+import { VistaDetalleProyectos } from './VistaDetalleProyectos';
 import { Pendiente } from './Pendiente';
 import { VistaSemanal } from './VistaSemanal';
 
@@ -111,19 +112,7 @@ export function App() {
             {vista === 'semanal' && (
               <VistaSemanal contexto={contexto} onParametrosCambiados={alCambiarParametros} />
             )}
-            {vista === 'proyectos' && (
-              <Pendiente
-                titulo="Detalle de horas por proyecto"
-                seccion="Seccion 20.2"
-                descripcion="Tabla por proyecto y panel auditable del factor estacional"
-                contenido={[
-                  'Por proyecto: area / subarea, horas ocupadas, semanas de atraso, fecha limite, fecha estimada de fin, indicador visual de si cumple la fecha limite, horas extra necesarias para cumplir y estado.',
-                  'Panel del factor estacional calculado por area / subarea y periodo, mostrando el factor crudo, el n de semanas de historia y el k usado, para poder auditar el numero.',
-                  'Los mismos filtros del resumen semanal, mas filtro por proyecto individual.',
-                  'Con tus datos actuales esta vista muestra los 8 proyectos en curso que no llegarian a su fecha limite.',
-                ]}
-              />
-            )}
+            {vista === 'proyectos' && <VistaDetalleProyectos contexto={contexto} />}
             {vista === 'trimestral' && (
               <Pendiente
                 titulo="Resumen trimestral"
