@@ -329,6 +329,38 @@ describe('la sobreviviente de un peso compartido se lleva todo cuando la otra co
     expect(shapecorpW2.horasDirectas).toBeCloseTo(45, 9);
     expect(semanaDeColaborador(r, 'alejandro', W2)!.horasAlPool).toBeCloseTo(0, 9);
   });
+
+  it('generaliza a N: si quedan 2 activas de 3, se reparten lo liberado proporcional a su propio peso', () => {
+    const d = datos({
+      colaboradores: [colaborador('martina')],
+      proyectos: [
+        proyecto('pA', { horasTotales: 10 }), // concluye rapido
+        proyecto('pB', { horasTotales: 4500 }),
+        proyecto('pC', { horasTotales: 4500 }),
+      ],
+      asignaciones: [
+        asignacion('a1', 'martina', 'pA', { pesoDedicacion: 0.5 }),
+        asignacion('a2', 'martina', 'pB', { pesoDedicacion: 0.3 }),
+        asignacion('a3', 'martina', 'pC', { pesoDedicacion: 0.2 }),
+      ],
+    });
+    const r = calcularModoReal(d, { hoy: HOY, horizonteSemanas: 4 });
+
+    // Semana 1: pA agota sus 10 h.
+    expect(semanaDeItem(r, 'pA', W1)!.horasAcumuladas).toBeCloseTo(10, 9);
+    expect(semanaDeItem(r, 'pA', W2)!.horasTotales).toBeCloseTo(0, 9);
+
+    // Semana 2: el 50 % liberado por pA se reparte entre pB y pC proporcional a su
+    // propio peso (0,3 y 0,2 -> quedan en 0,6 y 0,4 del total de martina), nada al pool.
+    const pBW2 = semanaDeItem(r, 'pB', W2)!;
+    const pCW2 = semanaDeItem(r, 'pC', W2)!;
+    expect(pBW2.horasDirectas).toBeCloseTo(45 * 0.6, 9);
+    expect(pCW2.horasDirectas).toBeCloseTo(45 * 0.4, 9);
+    const martinaW2 = semanaDeColaborador(r, 'martina', W2)!;
+    expect(martinaW2.horasAlPool).toBeCloseTo(0, 9);
+    expect(martinaW2.demanda).toBeCloseTo(1, 9);
+    expect(martinaW2.sobreasignado).toBe(false);
+  });
 });
 
 describe('varias personas en un mismo proyecto NO es sobreasignacion (seccion 8.1)', () => {

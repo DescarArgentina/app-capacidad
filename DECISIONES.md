@@ -203,17 +203,19 @@ exacto con la captura de Power BI de referencia del usuario.
   de las tres, y a cada una le quedan 0,67 para el pool. Esto no es sobreasignación (sección 8.1).
 
 **Regla del motor agregada (2026-09-15), para que el caso Shapecorp/PRODISMO se resuelva solo en
-cualquier caso similar futuro, sin editar datos a mano:** si en un día dado a una persona le queda
-**una sola** asignación activa con peso explícito, y esa asignación alguna vez compartió fecha con
-otra asignación de la misma persona que ya concluyó (agotó sus horas o cerró), la sobreviviente pasa
-a llevarse el 100 % de la capacidad de la persona ese día — no solo su peso cargado —, y no se libera
-nada al pool. Si esa asignación **siempre fue la única** de la persona (nunca compartió con otra), se
-preserva el diseño original: su remanente sigue yendo al pool de su área. Implementado en
-`prepararAsignaciones`/el bucle semanal de `motor.ts` vía `rangoDeclarado` (la vigencia de la
-asignación sin recortar por el fin del item) y el flag `sinCompetenciaHoy`. Cubierto por tests en
-`motor.test.ts` (describe "la sobreviviente de un peso compartido se lleva todo cuando la otra
-concluye"). Decidido explícitamente por el usuario: no hace falta un aviso adicional, alcanza con que
-el número salga bien solo.
+cualquier caso similar futuro, sin editar datos a mano, y para **N** asignaciones (no solo 2):** si
+entre las asignaciones con peso explícito de una persona que compartían una fecha, alguna ya concluyó
+(agotó sus horas o cerró), su parte liberada ese día se reparte entre las que siguen activas,
+**proporcional al peso propio de cada una** — nunca al pool mientras siga habiendo alguna activa con
+la que compartía. Ejemplo con 3: pesos 0,5 / 0,3 / 0,2; si la de 0,5 concluye, las de 0,3 y 0,2 quedan
+en 0,6 y 0,4 (conservan la proporción 3:2 entre ellas, sumando 1 en vez de 0,5). Si una asignación
+**siempre fue la única** de la persona (nunca compartió con otra), se preserva el diseño original: su
+remanente sigue yendo al pool de su área. Implementado en `prepararAsignaciones`/el bucle semanal de
+`motor.ts` vía `rangoDeclarado` (la vigencia de la asignación sin recortar por el fin del item) y el
+`factorRedistribucion` (`1 / sumaExplicitaOriginal` de las que siguen activas, cuando hay alguna
+concluida). Cubierto por tests en `motor.test.ts` (describe "la sobreviviente de un peso compartido se
+lleva todo cuando la otra concluye", casos de 2 y de 3 asignaciones). Decidido explícitamente por el
+usuario: no hace falta un aviso adicional, alcanza con que el número salga bien solo.
 
 ## D19 — Asignaciones sin `Fecha_Desde` en el Excel
 Las 8 filas de `Asignaciones_Proyecto` sin `Fecha_Desde` (filas 6, 7, 11, 13, 20, 21, 23 y 27) se

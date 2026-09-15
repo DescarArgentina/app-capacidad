@@ -487,21 +487,21 @@ export function calcular(
         const explicitas = activas.filter((p) => p.peso !== null);
         const sinPeso = activas.filter((p) => p.peso === null);
 
-        // Si la unica asignacion que sigue activa hoy alguna vez compartio esta fecha
-        // con otra asignacion de la misma persona que ya concluyo (agoto sus horas o
-        // cerro), esa concluida deja de reservar su parte: la sobreviviente pasa a
-        // llevarse toda la capacidad, por mas que su peso cargado sea chico (D18, caso
-        // Shapecorp/PRODISMO). Si esta asignacion siempre fue la unica de la persona,
-        // se preserva el diseno original: su remanente sigue yendo al pool del area.
+        // Si entre las asignaciones con peso explicito que compartian esta fecha con las
+        // que siguen activas hoy hay alguna que ya concluyo (agoto sus horas o cerro), su
+        // parte liberada se reparte entre las que quedan activas, proporcional al peso de
+        // cada una — nunca al pool mientras siga habiendo alguna activa con la que
+        // compartia (D18, caso Shapecorp/PRODISMO, generalizado a N asignaciones). Si esta
+        // asignacion siempre fue la unica de la persona, se preserva el diseno original:
+        // su remanente sigue yendo al pool del area.
         const vigentesDeclaradas = asignaciones.filter(
           (p) => p.peso !== null && dentroDeRango(dia, p.rangoDeclarado),
         );
-        const sinCompetenciaHoy =
-          activas.length === 1 && explicitas.length === 1 && vigentesDeclaradas.length > 1;
-
-        const sumaExplicita = sinCompetenciaHoy
-          ? 1
-          : explicitas.reduce((s, p) => s + (p.peso ?? 0), 0);
+        const sumaExplicitaOriginal = explicitas.reduce((s, p) => s + (p.peso ?? 0), 0);
+        const huboConcluidas = vigentesDeclaradas.length > explicitas.length;
+        const factorRedistribucion =
+          huboConcluidas && sumaExplicitaOriginal > EPS ? 1 / sumaExplicitaOriginal : 1;
+        const sumaExplicita = sumaExplicitaOriginal * factorRedistribucion;
 
         // Lo que no reservaron los pesos explícitos: se lo llevan las asignaciones sin
         // peso (en partes iguales), y si no hay ninguna, va al pool.
@@ -514,7 +514,7 @@ export function calcular(
         const divisor = Math.max(1, sumaExplicita);
 
         for (const p of explicitas) {
-          const pesoEfectivo = sinCompetenciaHoy ? 1 : (p.peso ?? 0);
+          const pesoEfectivo = (p.peso ?? 0) * factorRedistribucion;
           const horas = (porDia * pesoEfectivo) / divisor;
           acumular(horasPorItemLocal, p.itemId, horas);
           acumular(pesoAcumuladoPorItem, p.itemId, pesoEfectivo);
