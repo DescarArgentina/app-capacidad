@@ -550,8 +550,10 @@ app.post('/api/datos/cotizaciones/:id/convertir', (req, res) => {
 
 // -------------------------------------------------------------- parametros
 app.put('/api/datos/parametros/:clave', (req, res) => {
-  const cuerpo = z.object({ valor: z.number() }).parse(req.body);
-  escribir(res, () => crud.actualizarParametro(ctx(), req.params.clave, cuerpo.valor));
+  const cuerpo = z
+    .object({ valor: z.number().optional(), descripcion: z.string().nullable().optional() })
+    .parse(req.body);
+  escribir(res, () => crud.actualizarParametro(ctx(), req.params.clave, cuerpo));
 });
 
 // Traduce los errores de validacion de entrada de zod en respuestas legibles.

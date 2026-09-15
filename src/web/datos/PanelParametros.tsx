@@ -27,9 +27,17 @@ function Fila({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [editandoDescripcion, setEditandoDescripcion] = useState(false);
+  const [textoDescripcion, setTextoDescripcion] = useState(parametro.descripcion ?? '');
+  const [guardandoDescripcion, setGuardandoDescripcion] = useState(false);
+
   useEffect(() => {
     setTexto(String(parametro.valor));
   }, [parametro.valor]);
+
+  useEffect(() => {
+    setTextoDescripcion(parametro.descripcion ?? '');
+  }, [parametro.descripcion]);
 
   const cambio = Number(texto.replace(',', '.')) !== parametro.valor;
 
@@ -42,7 +50,7 @@ function Fila({
     setGuardando(true);
     setError(null);
     try {
-      await actualizarParametro(parametro.clave, valor);
+      await actualizarParametro(parametro.clave, { valor });
       await onGuardado();
     } catch (e) {
       setError((e as ErrorServidor).message);
@@ -51,13 +59,62 @@ function Fila({
     }
   };
 
+  const guardarDescripcion = async (): Promise<void> => {
+    setGuardandoDescripcion(true);
+    setError(null);
+    try {
+      await actualizarParametro(parametro.clave, { descripcion: textoDescripcion });
+      await onGuardado();
+      setEditandoDescripcion(false);
+    } catch (e) {
+      setError((e as ErrorServidor).message);
+    } finally {
+      setGuardandoDescripcion(false);
+    }
+  };
+
+  const cancelarDescripcion = (): void => {
+    setTextoDescripcion(parametro.descripcion ?? '');
+    setEditandoDescripcion(false);
+  };
+
   return (
     <tr>
       <td style={{ textAlign: 'left' }}>
         {ETIQUETAS[parametro.clave] ?? parametro.clave}
-        {parametro.descripcion !== null && (
-          <div className="ayuda-campo" style={{ marginTop: 3 }}>
-            {parametro.descripcion}
+        {editandoDescripcion ? (
+          <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 420 }}>
+            <textarea
+              value={textoDescripcion}
+              onChange={(e) => setTextoDescripcion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') cancelarDescripcion();
+              }}
+              autoFocus
+              style={{ fontSize: 12.5, minHeight: 50 }}
+            />
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="boton-fila"
+                onClick={() => void guardarDescripcion()}
+                disabled={guardandoDescripcion}
+              >
+                {guardandoDescripcion ? 'Guardando...' : 'Guardar'}
+              </button>
+              <button type="button" className="boton-fila" onClick={cancelarDescripcion} disabled={guardandoDescripcion}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            className="ayuda-campo"
+            style={{ marginTop: 3, cursor: 'pointer' }}
+            title="Doble click para editar esta aclaracion"
+            onDoubleClick={() => setEditandoDescripcion(true)}
+          >
+            {parametro.descripcion ?? <em>(sin aclaracion — doble click para agregar una)</em>}
           </div>
         )}
         {error !== null && <div style={{ color: 'var(--alerta)', fontSize: 12, marginTop: 3 }}>{error}</div>}

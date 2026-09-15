@@ -127,8 +127,8 @@ export const borrarCotizacion = (id: string) =>
   enviar<unknown>(`/api/datos/cotizaciones/${id}`, 'DELETE');
 
 // ---------------------------------------------------------------- parametros
-export const actualizarParametro = (clave: string, valor: number) =>
-  enviar<unknown>(`/api/datos/parametros/${clave}`, 'PUT', { valor });
+export const actualizarParametro = (clave: string, cambios: { valor?: number; descripcion?: string | null }) =>
+  enviar<unknown>(`/api/datos/parametros/${clave}`, 'PUT', cambios);
 
 export type {
   AreaListada,

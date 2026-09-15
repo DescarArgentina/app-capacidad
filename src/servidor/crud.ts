@@ -1389,26 +1389,52 @@ export function listarParametros(db: BaseDatos): ParametroListado[] {
     .all();
 }
 
+export interface CambiosParametro {
+  /** Si se omite, el valor numerico queda como estaba. */
+  valor?: number;
+  /** Si se omite, la descripcion queda como estaba (para editar solo el valor, sin tocarla). */
+  descripcion?: string | null;
+}
+
 /**
- * Actualiza el valor de un parámetro general existente (sección 21).
- * No crea claves nuevas: solo permite editar las que ya están en el modelo,
- * para no dejar que un tipeo cree un parámetro que el motor nunca va a leer.
+ * Actualiza un parámetro general existente (sección 21): su valor numérico, su
+ * descripción (aclaración editable con doble click, a pedido del usuario), o ambos.
+ * No crea claves nuevas: solo permite editar las que ya están en el modelo, para no
+ * dejar que un tipeo cree un parámetro que el motor nunca va a leer.
  */
-export function actualizarParametro(ctx: Contexto, clave: string, valor: number): void {
-  if (!Number.isFinite(valor)) {
+export function actualizarParametro(ctx: Contexto, clave: string, cambios: CambiosParametro): void {
+  if (cambios.valor !== undefined && !Number.isFinite(cambios.valor)) {
     throw new ErrorDeValidacion(['El valor tiene que ser un numero.']);
   }
-  const resultado = ctx.db
-    .prepare('UPDATE parametro SET valor = ?, modificado_por = ?, modificado_en = ? WHERE clave = ?')
-    .run(valor, ctx.usuarioId, ahora(), clave);
-  if (resultado.changes === 0) {
-    throw new ErrorDeValidacion([`El parametro "${clave}" no existe.`]);
-  }
+  const actual = ctx.db
+    .prepare<[string], { valor: number; descripcion: string | null }>(
+      'SELECT valor, descripcion FROM parametro WHERE clave = ?',
+    )
+    .get(clave);
+  if (actual === undefined) throw new ErrorDeValidacion([`El parametro "${clave}" no existe.`]);
+
+  const valor = cambios.valor ?? actual.valor;
+  const descripcionTrim =
+    cambios.descripcion === undefined
+      ? actual.descripcion
+      : cambios.descripcion === null || cambios.descripcion.trim() === ''
+        ? null
+        : cambios.descripcion.trim();
+
+  ctx.db
+    .prepare('UPDATE parametro SET valor = ?, descripcion = ?, modificado_por = ?, modificado_en = ? WHERE clave = ?')
+    .run(valor, descripcionTrim, ctx.usuarioId, ahora(), clave);
+
   registrarAuditoria(ctx.db, {
     entidad: 'parametro',
     entidadId: clave,
     accion: 'edicion',
     usuarioId: ctx.usuarioId,
-    detalle: `Nuevo valor: ${valor}.`,
+    detalle:
+      cambios.valor !== undefined && cambios.descripcion !== undefined
+        ? `Nuevo valor: ${valor}. Descripcion editada.`
+        : cambios.valor !== undefined
+          ? `Nuevo valor: ${valor}.`
+          : 'Descripcion editada.',
   });
 }
