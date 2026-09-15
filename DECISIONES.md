@@ -202,6 +202,19 @@ exacto con la captura de Power BI de referencia del usuario.
   en el mismo proyecto, cada una con 0,33, el proyecto recibe el 33 % de la capacidad de **cada una**
   de las tres, y a cada una le quedan 0,67 para el pool. Esto no es sobreasignación (sección 8.1).
 
+**Regla del motor agregada (2026-09-15), para que el caso Shapecorp/PRODISMO se resuelva solo en
+cualquier caso similar futuro, sin editar datos a mano:** si en un día dado a una persona le queda
+**una sola** asignación activa con peso explícito, y esa asignación alguna vez compartió fecha con
+otra asignación de la misma persona que ya concluyó (agotó sus horas o cerró), la sobreviviente pasa
+a llevarse el 100 % de la capacidad de la persona ese día — no solo su peso cargado —, y no se libera
+nada al pool. Si esa asignación **siempre fue la única** de la persona (nunca compartió con otra), se
+preserva el diseño original: su remanente sigue yendo al pool de su área. Implementado en
+`prepararAsignaciones`/el bucle semanal de `motor.ts` vía `rangoDeclarado` (la vigencia de la
+asignación sin recortar por el fin del item) y el flag `sinCompetenciaHoy`. Cubierto por tests en
+`motor.test.ts` (describe "la sobreviviente de un peso compartido se lleva todo cuando la otra
+concluye"). Decidido explícitamente por el usuario: no hace falta un aviso adicional, alcanza con que
+el número salga bien solo.
+
 ## D19 — Asignaciones sin `Fecha_Desde` en el Excel
 Las 8 filas de `Asignaciones_Proyecto` sin `Fecha_Desde` (filas 6, 7, 11, 13, 20, 21, 23 y 27) se
 importan usando la **`Fecha_Inicio` del proyecto** como fecha de inicio de la asignación, con

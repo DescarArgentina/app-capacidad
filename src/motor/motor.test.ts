@@ -267,6 +267,68 @@ describe('asignacion con peso explicito: el resto va al pool (D18)', () => {
     expect(semanaDeItem(r, 'p2', W1)!.horasDirectas).toBeCloseTo(31.5, 9); // 70 %
     expect(semanaDeColaborador(r, 'juan', W1)!.horasAlPool).toBeCloseTo(0, 9);
   });
+
+  it('un peso chico que nunca compartio con nadie sigue liberando el resto al pool', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1', { horasTotales: 4500 })],
+      asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.01 })],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+
+    expect(semanaDeItem(r, 'p1', W1)!.horasDirectas).toBeCloseTo(0.45, 9); // 1 % de 45 h
+    expect(semanaDeColaborador(r, 'juan', W1)!.horasAlPool).toBeCloseTo(44.55, 9);
+  });
+});
+
+describe('la sobreviviente de un peso compartido se lleva todo cuando la otra concluye (D18, caso Shapecorp/PRODISMO)', () => {
+  it('agota una asignacion y la otra pasa de su peso chico al 100 % desde la semana siguiente', () => {
+    const d = datos({
+      colaboradores: [colaborador('alejandro')],
+      proyectos: [
+        proyecto('prodismo', { horasTotales: 20 }),
+        proyecto('shapecorp', { horasTotales: 4500 }),
+      ],
+      asignaciones: [
+        asignacion('a1', 'alejandro', 'prodismo', { pesoDedicacion: 0.99 }),
+        asignacion('a2', 'alejandro', 'shapecorp', { pesoDedicacion: 0.01 }),
+      ],
+    });
+    const r = calcularModoReal(d, { hoy: HOY, horizonteSemanas: 4 });
+
+    // Semana 1: prodismo agota sus 20 h (le sobraban dias de la semana para hacerlo).
+    expect(semanaDeItem(r, 'prodismo', W1)!.horasAcumuladas).toBeCloseTo(20, 9);
+    // Semana 2: prodismo ya no tiene nada para consumir.
+    expect(semanaDeItem(r, 'prodismo', W2)!.horasTotales).toBeCloseTo(0, 9);
+
+    // Semana 2 completa: shapecorp (1 % declarado) pasa a llevarse el 100 % de
+    // alejandro, no solo su 1 %, porque prodismo (con quien compartia) ya concluyo.
+    const shapecorpW2 = semanaDeItem(r, 'shapecorp', W2)!;
+    expect(shapecorpW2.horasDirectas).toBeCloseTo(45, 9);
+    const alejandroW2 = semanaDeColaborador(r, 'alejandro', W2)!;
+    expect(alejandroW2.horasAlPool).toBeCloseTo(0, 9);
+    expect(alejandroW2.demanda).toBeCloseTo(1, 9);
+    expect(alejandroW2.sobreasignado).toBe(false);
+  });
+
+  it('si la sobreviviente no tiene peso (dedicacion exclusiva), el motor ya la cubre solo: no hace falta la regla', () => {
+    const d = datos({
+      colaboradores: [colaborador('alejandro')],
+      proyectos: [
+        proyecto('prodismo', { horasTotales: 20 }),
+        proyecto('shapecorp', { horasTotales: 4500 }),
+      ],
+      asignaciones: [
+        asignacion('a1', 'alejandro', 'prodismo', { pesoDedicacion: 0.99 }),
+        asignacion('a2', 'alejandro', 'shapecorp'), // sin peso = exclusiva
+      ],
+    });
+    const r = calcularModoReal(d, { hoy: HOY, horizonteSemanas: 4 });
+
+    const shapecorpW2 = semanaDeItem(r, 'shapecorp', W2)!;
+    expect(shapecorpW2.horasDirectas).toBeCloseTo(45, 9);
+    expect(semanaDeColaborador(r, 'alejandro', W2)!.horasAlPool).toBeCloseTo(0, 9);
+  });
 });
 
 describe('varias personas en un mismo proyecto NO es sobreasignacion (seccion 8.1)', () => {

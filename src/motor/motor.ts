@@ -185,6 +185,12 @@ interface AsignacionPreparada {
   colaboradorId: string;
   /** Vigencia efectiva: la de la asignación recortada por la ventana del item. */
   rango: Rango;
+  /**
+   * Vigencia declarada: igual que `rango`, pero SIN el recorte por el fin (real o
+   * estimado) del item. Sirve para detectar si esta asignación alguna vez compartió
+   * fecha con otra de la misma persona que ya concluyó (D18, caso Shapecorp/PRODISMO).
+   */
+  rangoDeclarado: Rango;
   /** Peso en escala 0 a 1. `null` = sin peso, o sea dedicación exclusiva (D18). */
   peso: number | null;
 }
@@ -480,7 +486,22 @@ export function calcular(
 
         const explicitas = activas.filter((p) => p.peso !== null);
         const sinPeso = activas.filter((p) => p.peso === null);
-        const sumaExplicita = explicitas.reduce((s, p) => s + (p.peso ?? 0), 0);
+
+        // Si la unica asignacion que sigue activa hoy alguna vez compartio esta fecha
+        // con otra asignacion de la misma persona que ya concluyo (agoto sus horas o
+        // cerro), esa concluida deja de reservar su parte: la sobreviviente pasa a
+        // llevarse toda la capacidad, por mas que su peso cargado sea chico (D18, caso
+        // Shapecorp/PRODISMO). Si esta asignacion siempre fue la unica de la persona,
+        // se preserva el diseno original: su remanente sigue yendo al pool del area.
+        const vigentesDeclaradas = asignaciones.filter(
+          (p) => p.peso !== null && dentroDeRango(dia, p.rangoDeclarado),
+        );
+        const sinCompetenciaHoy =
+          activas.length === 1 && explicitas.length === 1 && vigentesDeclaradas.length > 1;
+
+        const sumaExplicita = sinCompetenciaHoy
+          ? 1
+          : explicitas.reduce((s, p) => s + (p.peso ?? 0), 0);
 
         // Lo que no reservaron los pesos explícitos: se lo llevan las asignaciones sin
         // peso (en partes iguales), y si no hay ninguna, va al pool.
@@ -493,9 +514,10 @@ export function calcular(
         const divisor = Math.max(1, sumaExplicita);
 
         for (const p of explicitas) {
-          const horas = (porDia * (p.peso ?? 0)) / divisor;
+          const pesoEfectivo = sinCompetenciaHoy ? 1 : (p.peso ?? 0);
+          const horas = (porDia * pesoEfectivo) / divisor;
           acumular(horasPorItemLocal, p.itemId, horas);
-          acumular(pesoAcumuladoPorItem, p.itemId, p.peso ?? 0);
+          acumular(pesoAcumuladoPorItem, p.itemId, pesoEfectivo);
           horasEnAsignaciones += horas;
           itemsConDirecta.add(p.itemId);
         }
@@ -746,9 +768,15 @@ function prepararAsignaciones(
       { desde: asignacion.fechaDesde, hasta: asignacion.fechaHasta },
       ventanaItem(item),
     );
+    // Sin el recorte por el fin del item: sigue "declarada" aunque el item ya haya
+    // concluido, para poder distinguir eso de una asignacion que jamas compartio nada.
+    const rangoDeclarado = interseccion(
+      { desde: asignacion.fechaDesde, hasta: asignacion.fechaHasta },
+      { desde: item.fechaInicio, hasta: null },
+    );
 
     const peso = resolverPeso(asignacion, item, rango, semanas, horasPorDia, avisos);
-    preparadas.push({ itemId, colaboradorId: asignacion.colaboradorId, rango, peso });
+    preparadas.push({ itemId, colaboradorId: asignacion.colaboradorId, rango, rangoDeclarado, peso });
   }
 
   return preparadas;
