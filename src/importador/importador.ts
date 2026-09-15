@@ -646,6 +646,7 @@ function validarReferencias(plan: PlanImportacion, problemas: Problema[]): void 
     'Ausencias',
     'Nombre_Persona + semana',
     problemas,
+    ausenciasIguales,
   );
   detectarDuplicados(
     plan.asignaciones,
@@ -731,31 +732,60 @@ function claveAreaSubarea(area: string, subarea: string | null): string {
   return `${area}|${subarea ?? ''}`;
 }
 
+/**
+ * Detecta filas con la misma clave natural. Si además son idénticas en todo lo demás
+ * (mismo copy-paste repetido por error en el Excel) y se pasó `sonIguales`, se cuenta
+ * una sola vez con un aviso en vez de bloquear la importación: no hay ninguna
+ * ambigüedad que resolver, las dos filas dicen exactamente lo mismo. Si difieren en
+ * algo, sigue siendo un error: nunca se decide en silencio cuál de las dos vale.
+ */
 function detectarDuplicados<T extends { fila: number }>(
   filas: readonly T[],
   clave: (f: T) => string,
   hoja: string,
   campo: string,
   problemas: Problema[],
+  sonIguales?: (a: T, b: T) => boolean,
 ): void {
-  const vistos = new Map<string, number[]>();
+  const vistos = new Map<string, T[]>();
   for (const f of filas) {
     const k = clave(f);
     const lista = vistos.get(k);
-    if (lista === undefined) vistos.set(k, [f.fila]);
-    else lista.push(f.fila);
+    if (lista === undefined) vistos.set(k, [f]);
+    else lista.push(f);
   }
   for (const [k, lista] of vistos) {
-    if (lista.length > 1) {
+    if (lista.length <= 1) continue;
+    const numerosFila = lista.map((f) => f.fila);
+    const primera = lista[0]!;
+    const todasIdenticas = sonIguales !== undefined && lista.every((f) => sonIguales(f, primera));
+    if (todasIdenticas) {
       problemas.push({
-        gravedad: 'error',
+        gravedad: 'aviso',
         hoja,
-        fila: lista[1]!,
+        fila: numerosFila[1]!,
         campo,
-        mensaje: `Clave natural duplicada ("${k}") en las filas ${lista.join(', ')}. No se importa nada duplicado en silencio.`,
+        mensaje: `Clave natural duplicada ("${k}") en las filas ${numerosFila.join(', ')}, pero con los mismos valores: se cuenta una sola vez.`,
       });
+      continue;
     }
+    problemas.push({
+      gravedad: 'error',
+      hoja,
+      fila: numerosFila[1]!,
+      campo,
+      mensaje: `Clave natural duplicada ("${k}") en las filas ${numerosFila.join(', ')}. No se importa nada duplicado en silencio.`,
+    });
   }
+}
+
+/** Compara dos ausencias importadas campo a campo (para tolerar un copy-paste exacto). */
+function ausenciasIguales(a: AusenciaImportada, b: AusenciaImportada): boolean {
+  if (a.horasExtra !== b.horasExtra) return false;
+  const tiposA = Object.keys(a.horasPorTipo).sort();
+  const tiposB = Object.keys(b.horasPorTipo).sort();
+  if (tiposA.length !== tiposB.length || tiposA.some((t, i) => t !== tiposB[i])) return false;
+  return tiposA.every((t) => a.horasPorTipo[t] === b.horasPorTipo[t]);
 }
 
 /**

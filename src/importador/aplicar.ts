@@ -341,18 +341,30 @@ export function aplicarImportacion(
     }
 
     // -------------------------------------------------------------- parametros
+    // Igual que el resto de las entidades: `omitir` nunca toca un valor ya editado
+    // desde la aplicacion (por ejemplo, el objetivo de horas via Resumen semanal).
+    const buscarParametro = db.prepare<[string], { clave: string }>(
+      'SELECT clave FROM parametro WHERE clave = ?',
+    );
     const insertarParametro = db.prepare(
-      `INSERT INTO parametro (clave, valor, descripcion, creado_por, creado_en)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(clave) DO UPDATE
-         SET valor = excluded.valor,
-             descripcion = excluded.descripcion,
-             modificado_por = excluded.creado_por,
-             modificado_en = excluded.creado_en`,
+      `INSERT INTO parametro (clave, valor, descripcion, creado_por, creado_en) VALUES (?, ?, ?, ?, ?)`,
+    );
+    const actualizarParametro = db.prepare(
+      `UPDATE parametro SET valor = ?, descripcion = ?, modificado_por = ?, modificado_en = ? WHERE clave = ?`,
     );
     for (const p of plan.parametros) {
-      insertarParametro.run(p.clave, p.valor, p.descripcion, usuarioId, momento);
-      contar(resultado.creados, 'parametro');
+      const existente = buscarParametro.get(p.clave);
+      if (existente !== undefined) {
+        if (opciones.modo === 'omitir') {
+          contar(resultado.omitidos, 'parametro');
+          continue;
+        }
+        actualizarParametro.run(p.valor, p.descripcion, usuarioId, momento, p.clave);
+        contar(resultado.actualizados, 'parametro');
+      } else {
+        insertarParametro.run(p.clave, p.valor, p.descripcion, usuarioId, momento);
+        contar(resultado.creados, 'parametro');
+      }
     }
   })();
 
