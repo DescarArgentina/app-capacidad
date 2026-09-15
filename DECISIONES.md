@@ -73,23 +73,35 @@ capacidad_efectiva(colaborador, semana) =
 - Las semanas ya transcurridas se calculan **siempre** con sus datos reales (ausencias, feriados y
   horas extra efectivamente cargados de esa semana) y **sin** factor estacional (sección 9).
 
-## D8 — Factor estacional (sección 9)
-Calculado por el sistema, nunca cargado a mano. Agregación por **Área/Subárea y trimestre calendario**.
+## D8 — Factor estacional (sección 9) — **revisado dos veces, ver ambas revisiones abajo**
+Calculado por el sistema, nunca cargado a mano. Agregación por **Área/Subárea y número de
+trimestre** (sin importar el año: junta todos los "T1" entre sí, todos los "T2" entre sí, etc.,
+para poder proyectar "los T3 suelen tener más licencias" sobre un T3 futuro).
 
 - Se compara, en los mismos trimestres ya transcurridos, las horas efectivamente disponibles
-  contra las horas base teóricas (sin descuentos) de ese Área/Subárea.
-- El resultado se mezcla con el neutro 100 % según cuánta historia haya:
-
-```
-factor = (n × factor_histórico + k × 1.00) / (n + k)
-```
-
-  donde `n` = semanas de historia disponibles para ese Área/Subárea y trimestre, y `k` es un
-  parámetro configurable en Parámetros generales (**valor inicial k = 8 semanas**).
-  Con poca historia el factor queda cerca de 1.00; con mucha historia, cerca del patrón real.
+  (netas de licencias, ausencias, feriados y horas extra) contra las horas base teóricas de ese
+  Área/Subárea.
 - Se aplica **solo a semanas futuras**. Los períodos ya transcurridos usan sus datos reales (D7).
-- Auditable: el sistema debe poder mostrar, por Área/Subárea y trimestre, qué factor calculó,
-  el `factor_histórico` crudo, el `n` usado y el `k` vigente (sección 9, último punto).
+- Auditable: el sistema muestra, por Área/Subárea y trimestre, el factor, el `n` (semanas de
+  historia usadas) y esas semanas exactas (sección 9, último punto).
+
+**Versión original (reemplazada):** el resultado se mezclaba con el neutro 100 % según cuánta
+historia hubiera (`factor = (n × factor_histórico + k × 1.00) / (n + k)`, con `k` configurable,
+valor inicial 8 semanas) y el trimestre era **calendario** (T1 = ene-mar, etc.).
+
+**Revisión 1 — sin ponderación por historia** (a pedido del usuario, 2026-09-14): el factor
+aplicable es directamente el cociente histórico crudo, **sin importar cuántas semanas de historia
+lo respalden**. Con cero semanas de historia, el factor es el neutro 100 % (no hay dato con qué
+calcular otra cosa); con una sola semana o con cien, el factor es el mismo cociente medido, sin
+acercarse al neutro por tener poca historia. Se eliminó el parámetro `k` de todos lados (código,
+parámetros del sistema y base de datos).
+
+**Revisión 2 — trimestre fiscal, no calendario** (a pedido del usuario, 2026-09-15): comparando
+la app contra el reporte de Power BI de origen, el trimestre usado ahí arranca en **septiembre**,
+no en enero — **T1 = set-oct-nov, T2 = dic-ene-feb, T3 = mar-abr-may, T4 = jun-jul-ago**. El año
+fiscal se nombra por el año en que termina (agosto): septiembre a diciembre de un año ya
+pertenecen al año fiscal siguiente. Afecta tanto al Factor Estacional (sección 9) como al Resumen
+Trimestral (sección 20.5): ambos agrupan semanas por este mismo trimestre fiscal.
 
 ## D9 — Regla del 100 % y la tensión entre secciones 6 y 7.1
 Aclaración explícita del usuario sobre la contradicción aparente del documento:

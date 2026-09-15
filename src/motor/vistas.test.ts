@@ -658,7 +658,7 @@ describe('resumenTrimestral: agrupa por trimestre lo que ya calculo el motor', (
     colaboradores: [colaborador('juan')],
     proyectos: [proyecto('p1', { horasTotales: 100000 })], // nunca se agota: siempre ocupa el pool
   });
-  const OPCIONES_LARGAS = { hoy: W1, horizonteSemanas: 20 }; // cruza de T1 a T2
+  const OPCIONES_LARGAS = { hoy: W1, horizonteSemanas: 20 }; // cruza de T2 a T3 (fiscal)
 
   it('la suma de los trimestres reconstruye el total del agregado semanal del motor', () => {
     const r = calcularModoReal(d, OPCIONES_LARGAS);
@@ -677,7 +677,7 @@ describe('resumenTrimestral: agrupa por trimestre lo que ya calculo el motor', (
     const r = calcularModoReal(d, OPCIONES_LARGAS);
     const resumen = resumenTrimestral(r, FILTRO_VACIO);
     expect(resumen.trimestres.filter((t) => t.esActual)).toHaveLength(1);
-    expect(resumen.numeroTrimestreActual).toBe(1); // W1 = 2026-01-05, T1
+    expect(resumen.numeroTrimestreActual).toBe(2); // W1 = 2026-01-05, T2 fiscal (dic-ene-feb)
   });
 
   it('horasLibres nunca es negativa, aunque la ocupacion supere la capacidad de un trimestre parcial', () => {
@@ -700,9 +700,9 @@ describe('resumenTrimestral: agrupa por trimestre lo que ya calculo el motor', (
   it('respeta el recorte Desde/Hasta', () => {
     const r = calcularModoReal(d, OPCIONES_LARGAS);
     const acotado = resumenTrimestral(r, filtro({ desde: W1, hasta: '2026-01-19' }));
-    // Solo semanas de enero: un unico trimestre (T1).
+    // Solo semanas de enero: un unico trimestre (T2 fiscal, dic-ene-feb).
     expect(acotado.trimestres).toHaveLength(1);
-    expect(acotado.trimestres[0]!.numeroTrimestre).toBe(1);
+    expect(acotado.trimestres[0]!.numeroTrimestre).toBe(2);
   });
 });
 
@@ -738,10 +738,11 @@ describe('pivotFactorEstacionalPorArea: matriz Area x Trimestre (a pedido del us
     const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
     const pivot = pivotFactorEstacionalPorArea(r);
     const filaSimulacion = pivot.find((f) => f.area === 'Simulacion')!;
+    // Enero cae en T2 fiscal (dic-ene-feb): es el trimestre con historia acá.
     const factorDirecto = r.factoresEstacionales.find(
-      (f) => f.area === 'Simulacion' && f.subarea === null && f.numeroTrimestre === 1,
+      (f) => f.area === 'Simulacion' && f.subarea === null && f.numeroTrimestre === 2,
     )!;
-    expect(filaSimulacion.porTrimestre[1]).toBeCloseTo(factorDirecto.factor, 10);
+    expect(filaSimulacion.porTrimestre[2]).toBeCloseTo(factorDirecto.factor, 10);
   });
 
   it('un trimestre sin historia todavia no aparece con un valor inventado (ni 0 ni 100 falso)', () => {
@@ -749,10 +750,11 @@ describe('pivotFactorEstacionalPorArea: matriz Area x Trimestre (a pedido del us
     const r = calcularModoReal(d, { hoy: '2025-06-01', horizonteSemanas: 4 });
     const pivot = pivotFactorEstacionalPorArea(r);
     const fila = pivot.find((f) => f.area === 'Simulacion')!;
-    // Sin historia para T3/T4 todavia (solo corrio hasta junio 2025): la pantalla
-    // (formatoFactor) trata este caso igual que null, mostrando "—".
-    expect(fila.porTrimestre[3]).toBeUndefined();
-    expect(fila.porTrimestre[1]).not.toBeUndefined();
+    // El colaborador arranca en enero (T2 fiscal) y "hoy" es junio: nunca hubo una
+    // semana transcurrida de T1 fiscal (set-oct-nov). La pantalla (formatoFactor)
+    // trata ese caso igual que null, mostrando "—".
+    expect(fila.porTrimestre[1]).toBeUndefined();
+    expect(fila.porTrimestre[2]).not.toBeUndefined();
   });
 });
 

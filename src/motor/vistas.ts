@@ -424,9 +424,9 @@ export interface FilaPivotFactor {
 }
 
 /**
- * Resumen trimestral (sección 20.5): agrupa por trimestre calendario la misma
- * capacidad y ocupación que calcula el motor único semana a semana. No recalcula
- * nada: solo suma lo que ya está calculado (sección 24.5).
+ * Resumen trimestral (sección 20.5): agrupa por trimestre fiscal (D8 revisado: arranca
+ * en septiembre, no en enero) la misma capacidad y ocupación que calcula el motor único
+ * semana a semana. No recalcula nada: solo suma lo que ya está calculado (sección 24.5).
  */
 export function resumenTrimestral(resultado: ResultadoMotor, filtro: FiltroVista): ResumenTrimestral {
   const semanas = resultado.semanas.filter((s) => pasaSemana(s, filtro));

@@ -160,16 +160,29 @@ describe('fecha exacta de finalizacion dentro de la semana (seccion 10)', () => 
   });
 });
 
-describe('trimestres (base del factor estacional, D8)', () => {
-  it('agrupa por trimestre calendario', () => {
-    expect(trimestreDe('2026-01-01')).toEqual({ anio: 2026, numero: 1, clave: '2026-T1' });
-    expect(trimestreDe('2026-03-31')).toEqual({ anio: 2026, numero: 1, clave: '2026-T1' });
-    expect(trimestreDe('2026-04-01')).toEqual({ anio: 2026, numero: 2, clave: '2026-T2' });
-    expect(trimestreDe('2026-12-31')).toEqual({ anio: 2026, numero: 4, clave: '2026-T4' });
+describe('trimestres fiscales, arrancan en septiembre (base del factor estacional, D8)', () => {
+  it('Q1 = set-oct-nov, Q2 = dic-ene-feb, Q3 = mar-abr-may, Q4 = jun-jul-ago', () => {
+    expect(trimestreDe('2025-09-01')).toEqual({ anio: 2026, numero: 1, clave: '2026-T1' });
+    expect(trimestreDe('2025-11-30')).toEqual({ anio: 2026, numero: 1, clave: '2026-T1' });
+    expect(trimestreDe('2025-12-01')).toEqual({ anio: 2026, numero: 2, clave: '2026-T2' });
+    expect(trimestreDe('2026-01-01')).toEqual({ anio: 2026, numero: 2, clave: '2026-T2' });
+    expect(trimestreDe('2026-02-28')).toEqual({ anio: 2026, numero: 2, clave: '2026-T2' });
+    expect(trimestreDe('2026-03-01')).toEqual({ anio: 2026, numero: 3, clave: '2026-T3' });
+    expect(trimestreDe('2026-05-31')).toEqual({ anio: 2026, numero: 3, clave: '2026-T3' });
+    expect(trimestreDe('2026-06-01')).toEqual({ anio: 2026, numero: 4, clave: '2026-T4' });
+    expect(trimestreDe('2026-08-31')).toEqual({ anio: 2026, numero: 4, clave: '2026-T4' });
   });
 
-  it('expone el numero de trimestre sin el anio, para proyectar de un anio a otro', () => {
-    expect(numeroTrimestreDe('2024-08-15')).toBe(3);
-    expect(numeroTrimestreDe('2026-08-15')).toBe(3);
+  it('el año fiscal se nombra por el año en que termina (agosto), no en el que arranca', () => {
+    // Septiembre a diciembre de 2025 ya pertenecen al año fiscal 2026.
+    expect(trimestreDe('2025-09-01').anio).toBe(2026);
+    expect(trimestreDe('2025-12-31').anio).toBe(2026);
+    expect(trimestreDe('2026-08-31').anio).toBe(2026);
+  });
+
+  it('expone el numero de trimestre sin el anio, para proyectar de un anio fiscal a otro', () => {
+    expect(numeroTrimestreDe('2024-08-15')).toBe(4); // agosto: Q4 fiscal (jun-jul-ago)
+    expect(numeroTrimestreDe('2026-08-15')).toBe(4);
+    expect(numeroTrimestreDe('2026-09-15')).toBe(1); // septiembre: arranca el Q1 fiscal
   });
 });

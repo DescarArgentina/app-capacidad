@@ -183,6 +183,7 @@ export function diaDeCorteEnSemana(
 // ---------------------------------------------------------------------------
 
 export interface Trimestre {
+  /** Año fiscal: el que termina, no el que arranca (ver trimestreDe). */
   anio: number;
   /** 1 a 4. */
   numero: number;
@@ -190,10 +191,17 @@ export interface Trimestre {
   clave: string;
 }
 
+/**
+ * Año fiscal DESCAR (a pedido del usuario, alineado al reporte de Power BI de origen):
+ * arranca en septiembre, no en enero. Q1 = set-oct-nov, Q2 = dic-ene-feb, Q3 = mar-abr-may,
+ * Q4 = jun-jul-ago. El año fiscal se nombra por el año en que termina (agosto): septiembre
+ * a diciembre de 2025 y enero a agosto de 2026 son todos del año fiscal 2026.
+ */
 export function trimestreDe(iso: ISODate): Trimestre {
   const d = aFecha(iso);
-  const anio = d.getUTCFullYear();
-  const numero = Math.floor(d.getUTCMonth() / 3) + 1;
+  const mes = d.getUTCMonth(); // 0 = enero ... 11 = diciembre
+  const anio = mes >= 8 ? d.getUTCFullYear() + 1 : d.getUTCFullYear();
+  const numero = Math.floor(((mes - 8 + 12) % 12) / 3) + 1;
   return { anio, numero, clave: `${anio}-T${numero}` };
 }
 

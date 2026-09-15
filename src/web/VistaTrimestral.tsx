@@ -202,7 +202,8 @@ export function VistaTrimestral({ contexto }: Props) {
             <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 13 }}>
               Calculado por el sistema a partir del historial de licencias, ausencias y feriados
               (sección 9): horas efectivamente disponibles sobre horas base teóricas, promediado por
-              trimestre. Sin historial todavía, se muestra 100 %.
+              trimestre fiscal (T1 = set-oct-nov, T2 = dic-ene-feb, T3 = mar-abr-may, T4 = jun-jul-ago).
+              Sin historial todavía, se muestra 100 %.
             </p>
             <div className="tabla-envoltorio">
               <table className="datos">

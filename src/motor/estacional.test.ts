@@ -9,9 +9,12 @@ import {
 } from './estacional';
 import { PARAMETROS_INICIALES, type Ausencia, type Colaborador, type DatosModelo } from './tipos';
 
-/** Lunes del primer trimestre de 2025, todos con historia disponible. */
-const SEMANAS_T1 = ['2025-01-06', '2025-01-13', '2025-01-20', '2025-01-27'];
-const SEMANA_ACTUAL = '2025-02-03';
+/**
+ * Lunes del primer trimestre FISCAL (D8 revisado: arranca en septiembre, no en enero),
+ * todos con historia disponible.
+ */
+const SEMANAS_T1 = ['2025-09-01', '2025-09-08', '2025-09-15', '2025-09-22'];
+const SEMANA_ACTUAL = '2025-09-29';
 
 function datos(over: Partial<DatosModelo> = {}): DatosModelo {
   const juan: Colaborador = {
@@ -20,7 +23,7 @@ function datos(over: Partial<DatosModelo> = {}): DatosModelo {
     area: 'Simulacion',
     subarea: null,
     horasPorSemana: 45,
-    fechaAlta: '2025-01-06',
+    fechaAlta: '2025-09-01',
     fechaBaja: null,
   };
   return {
@@ -57,7 +60,7 @@ describe('factor estacional sin ponderacion (D8 revisado): el factor es el histo
     // Una semana entera de vacaciones sobre 4 semanas de historia:
     // base = 4 x 45 = 180; netas = 135 -> historico = 0,75
     const ausencias: Ausencia[] = [
-      { colaboradorId: 'c1', semana: '2025-01-20', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 },
+      { colaboradorId: 'c1', semana: '2025-09-15', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 },
     ];
     const f = factores(datos({ ausencias })).get(claveFactor('Simulacion', null, 1))!;
 
@@ -77,8 +80,8 @@ describe('factor estacional sin ponderacion (D8 revisado): el factor es el histo
     });
 
     const pocaHistoria = factores(
-      datos({ ausencias: [semanaMala('2025-01-06')] }),
-      '2025-01-13',
+      datos({ ausencias: [semanaMala('2025-09-01')] }),
+      '2025-09-08',
     ).get(claveFactor('Simulacion', null, 1))!;
     expect(pocaHistoria.n).toBe(1);
     expect(pocaHistoria.factor).toBeCloseTo(0.5, 10);
@@ -116,7 +119,7 @@ describe('factor estacional sin ponderacion (D8 revisado): el factor es el histo
 
   it('las horas extra pueden llevar el patron por encima de 1.00', () => {
     const ausencias: Ausencia[] = [
-      { colaboradorId: 'c1', semana: '2025-01-20', horasPorTipo: {}, horasExtra: 9 },
+      { colaboradorId: 'c1', semana: '2025-09-15', horasPorTipo: {}, horasExtra: 9 },
     ];
     const f = factores(datos({ ausencias })).get(claveFactor('Simulacion', null, 1))!;
     expect(f.factorHistorico).toBeGreaterThan(1);
@@ -144,12 +147,12 @@ describe('agregacion y alcance', () => {
           area: 'Simulacion',
           subarea: null,
           horasPorSemana: 45,
-          fechaAlta: '2024-12-02',
+          fechaAlta: '2025-08-18', // T4 fiscal (jun-jul-ago)
           fechaBaja: null,
         },
       ],
       ausencias: [
-        { colaboradorId: 'c1', semana: '2024-12-09', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 },
+        { colaboradorId: 'c1', semana: '2025-08-25', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 },
       ],
     });
     const tabla = factores(d);
@@ -168,7 +171,7 @@ describe('agregacion y alcance', () => {
           area: 'Simulacion',
           subarea: 'Procesos',
           horasPorSemana: 45,
-          fechaAlta: '2025-01-06',
+          fechaAlta: '2025-09-01',
           fechaBaja: null,
         },
         {
@@ -177,7 +180,7 @@ describe('agregacion y alcance', () => {
           area: 'Simulacion',
           subarea: 'Estructuras',
           horasPorSemana: 45,
-          fechaAlta: '2025-01-06',
+          fechaAlta: '2025-09-01',
           fechaBaja: null,
         },
       ],
@@ -201,11 +204,11 @@ describe('agregacion y alcance', () => {
       colaboradores: [
         {
           id: 'c1', nombre: 'Juan', area: 'Simulacion', subarea: null,
-          horasPorSemana: 45, fechaAlta: '2025-01-06', fechaBaja: null,
+          horasPorSemana: 45, fechaAlta: '2025-09-01', fechaBaja: null,
         },
         {
           id: 'c2', nombre: 'Ana', area: 'Diseño', subarea: null,
-          horasPorSemana: 45, fechaAlta: '2025-01-06', fechaBaja: null,
+          horasPorSemana: 45, fechaAlta: '2025-09-01', fechaBaja: null,
         },
       ],
       ausencias: SEMANAS_T1.map((semana) => ({
@@ -236,8 +239,8 @@ describe('agregacion y alcance', () => {
           area: 'Simulacion',
           subarea: null,
           horasPorSemana: 45,
-          fechaAlta: '2025-01-06',
-          fechaBaja: '2025-01-16', // se va a mitad del T1
+          fechaAlta: '2025-09-01',
+          fechaBaja: '2025-09-10', // se va a mitad del T1
         },
       ],
     });
@@ -259,42 +262,43 @@ describe('busqueda con cadena de respaldo', () => {
         area: 'Simulacion',
         subarea: 'Procesos',
         horasPorSemana: 45,
-        fechaAlta: '2025-01-06',
+        fechaAlta: '2025-09-01',
         fechaBaja: null,
       },
     ],
     ausencias: [
-      { colaboradorId: 'c1', semana: '2025-01-20', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 },
+      { colaboradorId: 'c1', semana: '2025-09-15', horasPorTipo: { vacaciones: 45 }, horasExtra: 0 },
     ],
   });
 
   it('usa el factor de la subarea cuando tiene historia propia', () => {
     const tabla = factores(d);
-    const f = buscarFactorEstacional(tabla, { area: 'Simulacion', subarea: 'Procesos' }, '2026-02-02');
+    // 2026-10-15 cae en T1 fiscal (set-oct-nov): mismo trimestre que la historia cargada.
+    const f = buscarFactorEstacional(tabla, { area: 'Simulacion', subarea: 'Procesos' }, '2026-10-15');
     expect(f!.subarea).toBe('Procesos');
     expect(f!.factorHistorico).toBeCloseTo(0.75, 10);
   });
 
   it('cae al factor del area cuando la subarea no tiene historia', () => {
     const tabla = factores(d);
-    const f = buscarFactorEstacional(tabla, { area: 'Simulacion', subarea: 'Nueva' }, '2026-02-02');
+    const f = buscarFactorEstacional(tabla, { area: 'Simulacion', subarea: 'Nueva' }, '2026-10-15');
     expect(f!.subarea).toBeNull();
   });
 
   it('cae al neutro 1.00 cuando el area no tiene historia', () => {
     const tabla = factores(d);
-    expect(buscarFactorEstacional(tabla, { area: 'Ensayos', subarea: null }, '2026-02-02')).toBeNull();
-    expect(factorEstacionalAplicable(tabla, { area: 'Ensayos', subarea: null }, '2026-02-02')).toBe(1);
+    expect(buscarFactorEstacional(tabla, { area: 'Ensayos', subarea: null }, '2026-10-15')).toBeNull();
+    expect(factorEstacionalAplicable(tabla, { area: 'Ensayos', subarea: null }, '2026-10-15')).toBe(1);
   });
 
   it('elige el trimestre segun la semana consultada', () => {
     const tabla = factores(d);
-    // T1 tiene historia; T3 no.
+    // T1 fiscal (set-oct-nov) tiene historia; T3 fiscal (mar-abr-may) no.
     expect(
-      factorEstacionalAplicable(tabla, { area: 'Simulacion', subarea: 'Procesos' }, '2026-02-02'),
+      factorEstacionalAplicable(tabla, { area: 'Simulacion', subarea: 'Procesos' }, '2026-10-15'),
     ).toBeCloseTo(0.75, 10);
     expect(
-      factorEstacionalAplicable(tabla, { area: 'Simulacion', subarea: 'Procesos' }, '2026-08-03'),
+      factorEstacionalAplicable(tabla, { area: 'Simulacion', subarea: 'Procesos' }, '2026-04-15'),
     ).toBe(1);
   });
 });
