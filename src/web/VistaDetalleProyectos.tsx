@@ -240,7 +240,11 @@ export function VistaDetalleProyectos({ contexto, filtro, onCambiarFiltro }: Pro
                       <td />
                       <td />
                       <td />
-                      <td />
+                      <td>
+                        {horas.format(
+                          datos.proyectos.reduce((acc, p) => acc + p.horasFaltantesParaDeadline, 0),
+                        )}
+                      </td>
                       <td />
                     </tr>
                   </tfoot>
