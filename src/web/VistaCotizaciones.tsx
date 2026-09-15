@@ -24,6 +24,7 @@ import {
   type Contexto,
   type RespuestaCotizaciones,
 } from './api';
+import { borrarCotizacion, ErrorServidor } from './datos/api';
 import { Confirmacion, type PedidoConfirmacion } from './datos/primitivos';
 import { formatearFecha, formatearFechaOSino } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
@@ -54,9 +55,10 @@ function filtroInicial(semanaActual: string): FiltroVista {
 interface Props {
   contexto: Contexto;
   onDatosCambiados: () => void;
+  onEditarCotizacion: (id: string) => void;
 }
 
-export function VistaCotizaciones({ contexto, onDatosCambiados }: Props) {
+export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizacion }: Props) {
   const [filtro, setFiltro] = useState<FiltroVista>(() => filtroInicial(contexto.semanaActual));
   const [seleccionadas, setSeleccionadas] = useState<string[]>([]);
   const [datos, setDatos] = useState<RespuestaCotizaciones | null>(null);
@@ -122,6 +124,25 @@ export function VistaCotizaciones({ contexto, onDatosCambiados }: Props) {
           setError((e as Error).message);
         } finally {
           setConvirtiendoId(null);
+        }
+      },
+    });
+  };
+
+  const pedirBorrado = (id: string, nombre: string): void => {
+    setConfirmacion({
+      titulo: `Borrar "${nombre}"`,
+      mensaje: 'Esta accion no se puede deshacer. Se borran tambien sus asignaciones potenciales.',
+      textoConfirmar: 'Borrar',
+      alConfirmar: async () => {
+        try {
+          await borrarCotizacion(id);
+          setAviso(`"${nombre}" borrada.`);
+          onDatosCambiados();
+          await recargar();
+        } catch (e) {
+          const error = e as ErrorServidor;
+          setError(error.errores.length > 0 ? error.errores.join(' ') : error.message);
         }
       },
     });
@@ -267,6 +288,9 @@ export function VistaCotizaciones({ contexto, onDatosCambiados }: Props) {
                       </td>
                       <td style={{ textAlign: 'left' }}>{c.estado}</td>
                       <td>
+                        <button type="button" className="boton-fila" onClick={() => onEditarCotizacion(c.id)}>
+                          Editar
+                        </button>
                         <button
                           type="button"
                           className="boton-fila"
@@ -274,6 +298,13 @@ export function VistaCotizaciones({ contexto, onDatosCambiados }: Props) {
                           onClick={() => pedirConversion(c.id, c.nombre)}
                         >
                           {convirtiendoId === c.id ? 'Convirtiendo...' : 'Convertir a proyecto'}
+                        </button>
+                        <button
+                          type="button"
+                          className="boton-fila peligro"
+                          onClick={() => pedirBorrado(c.id, c.nombre)}
+                        >
+                          Borrar
                         </button>
                       </td>
                     </tr>

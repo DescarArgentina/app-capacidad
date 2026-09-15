@@ -49,6 +49,7 @@ export function VistaTrimestral({ contexto }: Props) {
   const [datos, setDatos] = useState<RespuestaTrimestral | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
+  const [trimestresElegidos, setTrimestresElegidos] = useState<string[]>([]);
   const peticion = useRef(0);
 
   const recargar = useCallback(async () => {
@@ -71,7 +72,10 @@ export function VistaTrimestral({ contexto }: Props) {
     void recargar();
   }, [recargar]);
 
-  const filas = (datos?.trimestres ?? []).map((t) => ({ ...t, etiqueta: `${t.clave}` }));
+  const opcionesTrimestre = (datos?.trimestres ?? []).map((t) => ({ valor: t.clave, etiqueta: t.clave }));
+  const filas = (datos?.trimestres ?? [])
+    .filter((t) => trimestresElegidos.length === 0 || trimestresElegidos.includes(t.clave))
+    .map((t) => ({ ...t, etiqueta: `${t.clave}` }));
   const totalCapacidad = filas.reduce((s, f) => s + f.capacidadTotal, 0);
   const totalOcupadas = filas.reduce((s, f) => s + f.horasOcupadas, 0);
 
@@ -92,6 +96,14 @@ export function VistaTrimestral({ contexto }: Props) {
             seleccion={filtro.subareas}
             onCambio={(subareas) => setFiltro((f) => ({ ...f, subareas }))}
             anchoMinimo={230}
+          />
+          <SelectorMultiple
+            etiqueta="Trimestre"
+            opciones={opcionesTrimestre}
+            seleccion={trimestresElegidos}
+            onCambio={setTrimestresElegidos}
+            textoVacio="Todos"
+            anchoMinimo={200}
           />
           <div className="campo" style={{ minWidth: 145 }}>
             <label htmlFor="desde-tri">Periodo desde</label>
@@ -114,7 +126,7 @@ export function VistaTrimestral({ contexto }: Props) {
           <button
             type="button"
             className="enlace-tenue"
-            onClick={() =>
+            onClick={() => {
               setFiltro({
                 areas: [],
                 subareas: [],
@@ -122,8 +134,9 @@ export function VistaTrimestral({ contexto }: Props) {
                 estados: [],
                 desde: sumarSemanas(contexto.semanaActual, -52),
                 hasta: sumarSemanas(contexto.semanaActual, 52),
-              })
-            }
+              });
+              setTrimestresElegidos([]);
+            }}
           >
             Restablecer filtros
           </button>

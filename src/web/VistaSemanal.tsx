@@ -520,12 +520,12 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
                 <thead>
                   <tr>
                     <th>Semana</th>
-                    <th>Capacidad</th>
-                    <th>Ocupadas</th>
-                    <th>Libres</th>
+                    <th>Capacidad (h)</th>
+                    <th>Ocupadas (h)</th>
+                    <th>Libres (h)</th>
                     <th>% ocupacion</th>
-                    <th>Objetivo</th>
-                    <th>Falta p/ objetivo</th>
+                    <th>Objetivo (h)</th>
+                    <th>Falta p/ objetivo (h)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -560,6 +560,23 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
                     </tr>
                   )}
                 </tbody>
+                {filas.length > 0 && (
+                  <tfoot>
+                    <tr className="fila-total">
+                      <td>Total del periodo filtrado</td>
+                      <td>{horas.format(datos.kpis.capacidadTotal)}</td>
+                      <td>{horas.format(datos.kpis.horasOcupadas)}</td>
+                      <td>{horas.format(datos.kpis.horasPorVender)}</td>
+                      <td>
+                        {datos.kpis.capacidadTotal <= 0
+                          ? '—'
+                          : `${horasFinas.format(datos.kpis.porcentajeOcupacion)} %`}
+                      </td>
+                      <td>{horas.format(datos.kpis.objetivoHoras)}</td>
+                      <td>{horas.format(datos.kpis.horasFaltantesParaObjetivo)}</td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </section>

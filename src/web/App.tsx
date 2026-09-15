@@ -28,11 +28,18 @@ const VISTAS_TABLERO: Array<{ id: VistaTablero; etiqueta: string }> = [
   { id: 'trimestral', etiqueta: 'Resumen trimestral' },
 ];
 
+interface PedidoEdicionCotizacion {
+  id: string;
+  /** Cambia en cada pedido, incluso repitiendo el mismo id, para poder disparar el efecto de nuevo. */
+  token: number;
+}
+
 export function App() {
   const [contexto, setContexto] = useState<Contexto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pestana, setPestana] = useState<Pestana>('tablero');
   const [vista, setVista] = useState<VistaTablero>('semanal');
+  const [pedidoEdicionCotizacion, setPedidoEdicionCotizacion] = useState<PedidoEdicionCotizacion | null>(null);
 
   const cargar = useCallback(async () => {
     try {
@@ -120,13 +127,24 @@ export function App() {
         )}
 
         {contexto !== null && pestana === 'cotizaciones' && (
-          <VistaCotizaciones contexto={contexto} onDatosCambiados={() => void cargar()} />
+          <VistaCotizaciones
+            contexto={contexto}
+            onDatosCambiados={() => void cargar()}
+            onEditarCotizacion={(id) => {
+              setPedidoEdicionCotizacion({ id, token: Date.now() });
+              setPestana('datos');
+            }}
+          />
         )}
 
         {contexto !== null && pestana === 'colaboradores' && <VistaGantt contexto={contexto} />}
 
         {contexto !== null && pestana === 'datos' && (
-          <VistaDatos hoy={contexto.hoy} onDatosCambiados={() => void cargar()} />
+          <VistaDatos
+            hoy={contexto.hoy}
+            onDatosCambiados={() => void cargar()}
+            pedidoEdicionCotizacion={pedidoEdicionCotizacion}
+          />
         )}
       </main>
     </>

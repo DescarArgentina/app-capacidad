@@ -803,12 +803,12 @@ table.datos.tabla-proyectos td.fondo-ok {
   background: var(--gantt-terminado);
 }
 
-table.datos.tabla-proyectos tfoot td {
+table.datos tfoot td {
   border-bottom: none;
   border-top: 2px solid var(--borde-fuerte);
 }
 
-table.datos.tabla-proyectos .fila-total td {
+table.datos .fila-total td {
   font-weight: 700;
 }
 

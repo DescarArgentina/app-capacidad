@@ -30,9 +30,11 @@ interface Props {
   hoy: string;
   /** Se llama después de cada escritura, para que el resto de la aplicación se refresque. */
   onDatosCambiados: () => void;
+  /** Pedido de "editar esta cotización" desde la pestaña de análisis (cambia de token en cada click). */
+  pedidoEdicionCotizacion?: { id: string; token: number } | null;
 }
 
-export function VistaDatos({ hoy, onDatosCambiados }: Props) {
+export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion }: Props) {
   const [entidad, setEntidad] = useState<Entidad>('colaboradores');
   const [datos, setDatos] = useState<TodoLosDatos | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +52,14 @@ export function VistaDatos({ hoy, onDatosCambiados }: Props) {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  // Depende solo del token, a proposito: dispara la sub-pestaña una vez por pedido,
+  // no en cada render (el objeto pedidoEdicionCotizacion cambia de referencia seguido).
+  useEffect(() => {
+    if (pedidoEdicionCotizacion !== null && pedidoEdicionCotizacion !== undefined) {
+      setEntidad('cotizaciones');
+    }
+  }, [pedidoEdicionCotizacion?.token]);
 
   const recargar = useCallback(async () => {
     await cargar();
@@ -112,7 +122,13 @@ export function VistaDatos({ hoy, onDatosCambiados }: Props) {
       )}
 
       {entidad === 'cotizaciones' && (
-        <PanelCotizaciones datos={datos} hoy={hoy} onRecargar={recargar} onConfirmar={setConfirmacion} />
+        <PanelCotizaciones
+          datos={datos}
+          hoy={hoy}
+          onRecargar={recargar}
+          onConfirmar={setConfirmacion}
+          pedidoEdicion={pedidoEdicionCotizacion}
+        />
       )}
 
       {entidad === 'parametros' && <PanelParametros datos={datos} onRecargar={recargar} />}

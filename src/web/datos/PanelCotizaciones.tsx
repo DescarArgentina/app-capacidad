@@ -4,7 +4,7 @@
  * desde la pestaña Cotizaciones, junto al resto del análisis (secciones 14 a 17).
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   actualizarCotizacion,
@@ -32,6 +32,8 @@ interface Props {
   hoy: string;
   onRecargar: () => Promise<void>;
   onConfirmar: (pedido: PedidoConfirmacion) => void;
+  /** Pedido de "editar esta cotización" desde la pestaña de análisis (cambia de token en cada click). */
+  pedidoEdicion?: { id: string; token: number } | null;
 }
 
 interface Borrador {
@@ -68,7 +70,7 @@ function vacio(hoy: string, estadoInicial: string): Borrador {
   };
 }
 
-export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props) {
+export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoEdicion }: Props) {
   const estadoInicial = datos.estadosCotizacion[0]?.nombre ?? 'Borrador';
   const [borrador, setBorrador] = useState<Borrador>(() => vacio(hoy, estadoInicial));
   const [busqueda, setBusqueda] = useState('');
@@ -114,6 +116,14 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     setAvisos([]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Depende solo del token, a proposito: aplica el pedido una vez, no en cada render
+  // (y solo si la cotizacion pedida ya esta en la lista cargada).
+  useEffect(() => {
+    if (pedidoEdicion === null || pedidoEdicion === undefined) return;
+    const c = datos.cotizaciones.find((x) => x.id === pedidoEdicion.id);
+    if (c !== undefined) editar(c);
+  }, [pedidoEdicion?.token]);
 
   const guardar = async (): Promise<void> => {
     const locales: string[] = [];
