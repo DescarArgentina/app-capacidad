@@ -14,9 +14,15 @@
  */
 
 import { diferenciaEnDias, sumarDias, trimestreDe } from './calendario';
-import { partesDeClavePool, type ResultadoItem, type ResultadoMotor, type SemanaDeItem } from './motor';
+import {
+  partesDeClavePool,
+  type ResultadoColaborador,
+  type ResultadoItem,
+  type ResultadoMotor,
+  type SemanaDeItem,
+} from './motor';
 import type { FactorEstacional } from './estacional';
-import type { Asignacion, DatosModelo, ISODate, SemanaISO } from './tipos';
+import type { Asignacion, Cotizacion, DatosModelo, ISODate, SemanaISO } from './tipos';
 
 /** Estado de un item a los efectos de los filtros de la sección 20.1. */
 export type EstadoItemVista = 'en curso' | 'terminado' | 'cotizacion';
@@ -627,4 +633,171 @@ export function filasGantt(
   return filas.sort(
     (a, b) => a.colaborador.localeCompare(b.colaborador, 'es') || a.fechaInicio.localeCompare(b.fechaInicio),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard de Cotizaciones (secciones 11, 12, 14, 15, 16 y 20.3)
+//
+// Pestaña separada del Tablero: nunca afecta el cálculo de los proyectos reales
+// (esa vista siempre se pide con `cotizacionesIncluidas: []`). Lo que hace acá es
+// comparar dos resultados ya calculados por el motor — el real y el que incorpora
+// las cotizaciones tildadas por el usuario — usando siempre los proyectos reales
+// como base de capacidad disponible: la cotización compite por lo que sobra, igual
+// que competiría un proyecto nuevo (secciones 4, 8 y 8.1). No hay probabilidad de
+// ingreso ponderando nada: todas las cotizaciones se tratan por igual (a pedido del
+// usuario, revierte la sección 15 del documento original).
+// ---------------------------------------------------------------------------
+
+export interface FilaCotizacion {
+  id: string;
+  nombre: string;
+  cliente: string | null;
+  area: string;
+  subarea: string | null;
+  horasTotales: number;
+  fechaInicio: ISODate;
+  fechaDeadline: ISODate | null;
+  /** Estado de negocio cargado en el panel de datos (Cotizada, Aprobada, etc.). */
+  estado: string;
+  /** `true` si está tildada: incorporada al `resultado` recibido. */
+  seleccionada: boolean;
+  /**
+   * Los siguientes campos solo existen para una cotización seleccionada: son los que
+   * calculó el motor al incorporarla. Para una no seleccionada quedan en `null` en vez
+   * de inventarse un valor (sección 24.5): todavía no forma parte de ningún escenario.
+   */
+  horasAsignadas: number | null;
+  fechaFinEstimada: ISODate | null;
+  cumpleDeadline: boolean | null;
+  semanasAtraso: number | null;
+  horasFaltantesParaDeadline: number | null;
+}
+
+/**
+ * Cotizaciones disponibles para tildar e incorporar al escenario (sección 14). Las ya
+ * convertidas en proyecto (sección 13) no aparecen acá: pasaron a ser un proyecto real
+ * y ya se cuentan ahí, incluirlas de nuevo las contaría dos veces.
+ */
+export function filasCotizaciones(
+  datos: DatosModelo,
+  resultado: ResultadoMotor,
+  idsSeleccionadas: readonly string[],
+): FilaCotizacion[] {
+  const seleccionadas = new Set(idsSeleccionadas);
+  const itemsPorId = new Map(resultado.items.map((i) => [i.id, i]));
+  return (datos.cotizaciones as readonly Cotizacion[])
+    .filter((c) => c.proyectoConvertidoId === null)
+    .map((c) => {
+      const item = itemsPorId.get(c.id);
+      return {
+        id: c.id,
+        nombre: c.nombre,
+        cliente: c.cliente,
+        area: c.area,
+        subarea: c.subarea,
+        horasTotales: c.horasTotales,
+        fechaInicio: c.fechaInicio,
+        fechaDeadline: c.fechaDeadline,
+        estado: c.estado,
+        seleccionada: seleccionadas.has(c.id),
+        horasAsignadas: item?.horasAsignadas ?? null,
+        fechaFinEstimada: item?.fechaFinEstimada ?? null,
+        cumpleDeadline: item?.cumpleDeadline ?? null,
+        semanasAtraso: item?.semanasAtraso ?? null,
+        horasFaltantesParaDeadline: item?.horasFaltantesParaDeadline ?? null,
+      };
+    })
+    .sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio));
+}
+
+export interface FilaImpactoProyecto {
+  id: string;
+  nombre: string;
+  area: string;
+  subarea: string | null;
+  fechaFinEstimadaSinCotizaciones: ISODate | null;
+  fechaFinEstimadaConCotizaciones: ISODate | null;
+  /**
+   * Días de diferencia entre ambas fechas (positivo = se atrasa al incorporar las
+   * cotizaciones). `null` cuando no es comparable: alguna de las dos no llega dentro
+   * del horizonte calculado.
+   */
+  diasDeDiferencia: number | null;
+}
+
+/**
+ * Impacto de las cotizaciones seleccionadas en la fecha de fin de los proyectos reales
+ * todavía en curso (sección 11). Un proyecto ya cerrado (`fechaFinReal` cargada, D20)
+ * no puede verse afectado por una cotización nueva, así que no se incluye.
+ */
+export function impactoEnProyectosReales(
+  resultadoSinCotizaciones: ResultadoMotor,
+  resultadoConCotizaciones: ResultadoMotor,
+): FilaImpactoProyecto[] {
+  const conPorId = new Map(resultadoConCotizaciones.items.map((i) => [i.id, i]));
+  return resultadoSinCotizaciones.items
+    .filter((i) => i.tipo === 'proyecto' && i.fechaFinReal === null)
+    .map((sin) => {
+      const con = conPorId.get(sin.id);
+      const finSin = sin.fechaFinEstimada;
+      const finCon = con?.fechaFinEstimada ?? null;
+      return {
+        id: sin.id,
+        nombre: sin.nombre,
+        area: sin.area,
+        subarea: sin.subarea,
+        fechaFinEstimadaSinCotizaciones: finSin,
+        fechaFinEstimadaConCotizaciones: finCon,
+        diasDeDiferencia: finSin !== null && finCon !== null ? diferenciaEnDias(finSin, finCon) : null,
+      };
+    })
+    .sort((a, b) => (b.diasDeDiferencia ?? 0) - (a.diasDeDiferencia ?? 0));
+}
+
+export interface FilaImpactoColaborador {
+  colaboradorId: string;
+  nombre: string;
+  area: string;
+  subarea: string | null;
+  /** Ocupación pico (0..1+, D9: sin tope) en todo el horizonte calculado, sin cotizaciones. */
+  ocupacionPicoSinCotizaciones: number;
+  /** Ocupación pico con las cotizaciones seleccionadas incorporadas. */
+  ocupacionPicoConCotizaciones: number;
+  /** Semanas en las que incorporar las cotizaciones deja a la persona sobreasignada. */
+  semanasSobreasignado: number;
+}
+
+/**
+ * Impacto por colaborador de incorporar las cotizaciones seleccionadas (secciones 7.2
+ * y 12). Usa `demanda` (lo que piden las asignaciones directas, que puede pasar de 1)
+ * y no `ocupacion` (que el motor tapa en 1) para no esconder el exceso: la
+ * sobreasignación por cotizaciones nunca bloquea (D9), solo se muestra como alerta.
+ */
+export function impactoPorColaborador(
+  datos: DatosModelo,
+  resultadoSinCotizaciones: ResultadoMotor,
+  resultadoConCotizaciones: ResultadoMotor,
+): FilaImpactoColaborador[] {
+  const activos = new Set(
+    datos.colaboradores.filter((c) => c.fechaBaja === null).map((c) => c.id),
+  );
+  const pico = (colaborador: ResultadoColaborador): number =>
+    colaborador.porSemana.reduce((max, s) => Math.max(max, s.demanda), 0);
+  const sinPorId = new Map(resultadoSinCotizaciones.colaboradores.map((c) => [c.id, c]));
+
+  return resultadoConCotizaciones.colaboradores
+    .filter((c) => activos.has(c.id))
+    .map((con) => {
+      const sin = sinPorId.get(con.id);
+      return {
+        colaboradorId: con.id,
+        nombre: con.nombre,
+        area: con.area,
+        subarea: con.subarea,
+        ocupacionPicoSinCotizaciones: sin !== undefined ? pico(sin) : 0,
+        ocupacionPicoConCotizaciones: pico(con),
+        semanasSobreasignado: con.porSemana.filter((s) => s.sobreasignado).length,
+      };
+    })
+    .sort((a, b) => b.ocupacionPicoConCotizaciones - a.ocupacionPicoConCotizaciones);
 }

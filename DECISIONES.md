@@ -284,6 +284,25 @@ hacia atrás. Para que eso no oculte lo vigente, el scroll horizontal **arranca 
 semana actual** (no en el proyecto más viejo) cada vez que se carga o refiltra la vista; el
 usuario puede scrollear hacia atrás para ver el historial completo si lo necesita.
 
+## D29 — Módulo de Cotizaciones (secciones 11, 12, 13, 14, 16 y 20.3)
+
+- **Pestaña separada, aislada del cálculo real:** tildar/destildar cotizaciones en esta pestaña
+  nunca afecta el Tablero ni Colaboradores — esas vistas siempre piden el escenario con
+  `cotizacionesIncluidas: []`. La selección de cotizaciones vive solo en el estado local de esta
+  pantalla, nunca se comparte con el resto de la app.
+- **Base de capacidad:** cada cotización tildada se incorpora al mismo cálculo que usan los
+  proyectos reales (D9: compite por el pool proporcionalmente a su peso de prioridad, igual que
+  un proyecto nuevo). Así se ve, aproximadamente, cuándo terminaría si ingresara, usando la
+  capacidad real disponible como base.
+- **Sin probabilidad de ingreso ponderando nada** (revierte la sección 15 original, a pedido del
+  usuario): todas las cotizaciones cuentan por igual. El campo "Probabilidad de ingreso" sigue
+  existiendo en el panel de datos por si se usa para otra cosa a futuro, pero el dashboard no arma
+  ningún KPI de "horas esperadas" ponderado por él.
+- **Conversión a proyecto (sección 13):** crea un proyecto confirmado con los mismos datos y copia
+  tal cual las asignaciones potenciales de colaboradores que ya tenía cargadas la cotización, como
+  asignaciones confirmadas sobre el proyecto nuevo — el equipo sigue trabajando sin recargar nada a
+  mano. La cotización original no se borra: queda de historial, marcada como convertida.
+
 ---
 
 ## Pendientes de definir (NO decidir por cuenta propia)

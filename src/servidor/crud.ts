@@ -1225,6 +1225,138 @@ export function borrarCotizacion(ctx: Contexto, id: string): void {
   });
 }
 
+export interface ResultadoConversion {
+  proyectoId: string;
+  asignacionesCopiadas: number;
+}
+
+/**
+ * Convierte una cotización en un proyecto confirmado (sección 13): crea un proyecto
+ * nuevo con los mismos datos generales y copia tal cual sus asignaciones potenciales
+ * de colaboradores, ya como asignaciones confirmadas sobre el proyecto nuevo (a pedido
+ * del usuario: el equipo sigue trabajando sin recargar nada a mano). La cotización
+ * original no se borra — queda como historial, marcada como convertida.
+ */
+export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConversion {
+  const fila = ctx.db
+    .prepare<
+      [string],
+      {
+        proyecto_convertido_id: string | null;
+        nombre: string;
+        cliente: string | null;
+        area_id: string;
+        subarea_id: string | null;
+        horas_totales: number;
+        fecha_inicio: string;
+        fecha_deadline: string | null;
+        peso_prioridad: number | null;
+        observaciones: string | null;
+      }
+    >(
+      `SELECT proyecto_convertido_id, nombre, cliente, area_id, subarea_id, horas_totales,
+              fecha_inicio, fecha_deadline, peso_prioridad, observaciones
+         FROM cotizacion WHERE id = ?`,
+    )
+    .get(id);
+  if (fila === undefined) throw new ErrorDeValidacion(['La cotizacion no existe.']);
+  if (fila.proyecto_convertido_id !== null) {
+    throw new ErrorDeValidacion(['Esta cotizacion ya fue convertida en proyecto.']);
+  }
+
+  const asignacionesPotenciales = ctx.db
+    .prepare<
+      [string],
+      {
+        colaborador_id: string;
+        fecha_desde: string;
+        fecha_hasta: string | null;
+        modo: 'porcentaje' | 'horas';
+        peso_dedicacion: number | null;
+        horas_asignadas: number | null;
+      }
+    >(
+      `SELECT colaborador_id, fecha_desde, fecha_hasta, modo, peso_dedicacion, horas_asignadas
+         FROM asignacion WHERE cotizacion_id = ?`,
+    )
+    .all(id);
+
+  const proyectoId = nuevoId();
+  const momento = ahora();
+
+  ctx.db.transaction(() => {
+    ctx.db
+      .prepare(
+        `INSERT INTO proyecto
+           (id, nombre, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
+            fecha_fin_real, peso_prioridad, observaciones, creado_por, creado_en)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+      )
+      .run(
+        proyectoId,
+        fila.nombre,
+        fila.cliente,
+        fila.area_id,
+        fila.subarea_id,
+        fila.horas_totales,
+        fila.fecha_inicio,
+        fila.fecha_deadline,
+        fila.peso_prioridad,
+        fila.observaciones,
+        ctx.usuarioId,
+        momento,
+      );
+
+    for (const a of asignacionesPotenciales) {
+      ctx.db
+        .prepare(
+          `INSERT INTO asignacion
+             (id, colaborador_id, proyecto_id, cotizacion_id, fecha_desde, fecha_hasta, modo,
+              peso_dedicacion, horas_asignadas, fecha_derivada, creado_por, creado_en)
+           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 0, ?, ?)`,
+        )
+        .run(
+          nuevoId(),
+          a.colaborador_id,
+          proyectoId,
+          a.fecha_desde,
+          a.fecha_hasta,
+          a.modo,
+          a.peso_dedicacion,
+          a.horas_asignadas,
+          ctx.usuarioId,
+          momento,
+        );
+    }
+
+    ctx.db
+      .prepare(
+        `UPDATE cotizacion
+            SET estado = 'Convertida en proyecto', proyecto_convertido_id = ?,
+                modificado_por = ?, modificado_en = ?
+          WHERE id = ?`,
+      )
+      .run(proyectoId, ctx.usuarioId, momento, id);
+  })();
+
+  registrarAuditoria(ctx.db, {
+    entidad: 'proyecto',
+    entidadId: proyectoId,
+    accion: 'alta',
+    usuarioId: ctx.usuarioId,
+    detalle: `Convertido desde la cotizacion "${fila.nombre}" (${id})`,
+  });
+  registrarAuditoria(ctx.db, {
+    entidad: 'cotizacion',
+    entidadId: id,
+    accion: 'conversion',
+    usuarioId: ctx.usuarioId,
+    detalle: `Convertida en el proyecto ${proyectoId}`,
+  });
+
+  return { proyectoId, asignacionesCopiadas: asignacionesPotenciales.length };
+}
+
 // ---------------------------------------------------------------------------
 // Parámetros
 // ---------------------------------------------------------------------------

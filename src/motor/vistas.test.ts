@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
 import { calcularConCotizaciones, calcularModoReal } from './motor';
-import { PARAMETROS_INICIALES, type Asignacion, type Colaborador, type DatosModelo, type Proyecto } from './tipos';
+import {
+  PARAMETROS_INICIALES,
+  type Asignacion,
+  type Colaborador,
+  type Cotizacion,
+  type DatosModelo,
+  type Proyecto,
+} from './tipos';
 import {
   claveSubarea,
   detalleProyectos,
   estadoGantt,
   FILTRO_GANTT_VACIO,
   FILTRO_VACIO,
+  filasCotizaciones,
   filasGantt,
+  impactoEnProyectosReales,
+  impactoPorColaborador,
   opcionesDeFiltro,
   pivotFactorEstacionalPorArea,
   resumenSemanal,
@@ -57,6 +67,44 @@ function asignacion(id: string, colaboradorId: string, proyectoId: string, peso:
     colaboradorId,
     proyectoId,
     cotizacionId: null,
+    fechaDesde: W1,
+    fechaHasta: null,
+    modo: 'porcentaje',
+    pesoDedicacion: peso,
+    horasAsignadas: null,
+  };
+}
+
+function cotizacion(id: string, over: Partial<Cotizacion> = {}): Cotizacion {
+  return {
+    id,
+    nombre: id,
+    cliente: null,
+    area: 'Simulacion',
+    subarea: 'Procesos',
+    horasTotales: 4500,
+    fechaInicio: W1,
+    fechaDeadline: null,
+    pesoPrioridad: null,
+    probabilidadIngreso: null,
+    estado: 'Cotizada',
+    observaciones: null,
+    proyectoConvertidoId: null,
+    ...over,
+  };
+}
+
+function asignacionCotizacion(
+  id: string,
+  colaboradorId: string,
+  cotizacionId: string,
+  peso: number | null,
+): Asignacion {
+  return {
+    id,
+    colaboradorId,
+    proyectoId: null,
+    cotizacionId,
     fechaDesde: W1,
     fechaHasta: null,
     modo: 'porcentaje',
@@ -830,5 +878,134 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
     const r = calcularModoReal(d, OPCIONES);
     const filas = filasGantt(d, r, FILTRO_GANTT_VACIO);
     expect(filas.every((f) => /^\d{4}-\d{2}-\d{2}$/.test(f.fechaFin))).toBe(true);
+  });
+});
+
+// ===========================================================================
+// Dashboard de Cotizaciones (pestaña separada, secciones 11, 12, 14 y 20.3)
+// ===========================================================================
+
+describe('filasCotizaciones: cotizaciones disponibles para incorporar (seccion 14)', () => {
+  it('no incluye una cotizacion ya convertida en proyecto', () => {
+    const d = datos({ cotizaciones: [cotizacion('c1', { proyectoConvertidoId: 'p9' })] });
+    const r = calcularConCotizaciones(d, [], OPCIONES);
+    expect(filasCotizaciones(d, r, [])).toHaveLength(0);
+  });
+
+  it('una cotizacion no seleccionada no trae campos calculados: no forma parte de ningun escenario', () => {
+    const d = datos({ cotizaciones: [cotizacion('c1')] });
+    const r = calcularConCotizaciones(d, [], OPCIONES);
+    const [fila] = filasCotizaciones(d, r, []);
+    expect(fila!.seleccionada).toBe(false);
+    expect(fila!.fechaFinEstimada).toBeNull();
+    expect(fila!.horasAsignadas).toBeNull();
+    expect(fila!.cumpleDeadline).toBeNull();
+  });
+
+  it('una cotizacion seleccionada trae exactamente lo que calculo el motor al incorporarla', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      cotizaciones: [cotizacion('c1', { horasTotales: 100 })],
+    });
+    const r = calcularConCotizaciones(d, ['c1'], OPCIONES);
+    const [fila] = filasCotizaciones(d, r, ['c1']);
+    const item = r.items.find((i) => i.id === 'c1')!;
+    expect(fila!.seleccionada).toBe(true);
+    expect(fila!.horasAsignadas).toBe(item.horasAsignadas);
+    expect(fila!.fechaFinEstimada).toBe(item.fechaFinEstimada);
+  });
+
+  it('ordena por fecha de inicio', () => {
+    const d = datos({
+      cotizaciones: [cotizacion('tarde', { fechaInicio: '2026-03-01' }), cotizacion('temprano', { fechaInicio: W1 })],
+    });
+    const r = calcularConCotizaciones(d, [], OPCIONES);
+    expect(filasCotizaciones(d, r, []).map((f) => f.id)).toEqual(['temprano', 'tarde']);
+  });
+});
+
+describe('impactoEnProyectosReales: efecto de incorporar cotizaciones en la fecha de los proyectos (seccion 11)', () => {
+  it('un proyecto real se atrasa si una cotizacion nueva compite por el mismo pool', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      // 90 h a 45 h/semana sin competencia = 2 semanas; a la mitad del pool (con la
+      // cotizacion) = 4 semanas. Ambos casos caen dentro del horizonte de 6 semanas.
+      proyectos: [proyecto('p1', { horasTotales: 90 })], // sin asignacion directa: vive del pool
+      cotizaciones: [cotizacion('c1', { horasTotales: 90 })], // misma area/subarea, tambien del pool
+    });
+    const sinCotizaciones = calcularModoReal(d, OPCIONES);
+    const conCotizaciones = calcularConCotizaciones(d, ['c1'], OPCIONES);
+    const [fila] = impactoEnProyectosReales(sinCotizaciones, conCotizaciones);
+
+    expect(fila!.id).toBe('p1');
+    expect(fila!.diasDeDiferencia).not.toBeNull();
+    expect(fila!.diasDeDiferencia!).toBeGreaterThan(0);
+  });
+
+  it('no incluye proyectos ya terminados: no pueden verse afectados por una cotizacion nueva (D20)', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('term', { fechaFinReal: '2026-01-09' })],
+      cotizaciones: [cotizacion('c1')],
+    });
+    const sinCotizaciones = calcularModoReal(d, OPCIONES);
+    const conCotizaciones = calcularConCotizaciones(d, ['c1'], OPCIONES);
+    expect(impactoEnProyectosReales(sinCotizaciones, conCotizaciones)).toHaveLength(0);
+  });
+
+  it('la diferencia en dias es null cuando alguna de las dos fechas no llega dentro del horizonte', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1', { horasTotales: 999_999 })], // nunca termina en el horizonte calculado
+      cotizaciones: [cotizacion('c1')],
+    });
+    const sinCotizaciones = calcularModoReal(d, OPCIONES);
+    const conCotizaciones = calcularConCotizaciones(d, ['c1'], OPCIONES);
+    const [fila] = impactoEnProyectosReales(sinCotizaciones, conCotizaciones);
+    expect(fila!.fechaFinEstimadaSinCotizaciones).toBeNull();
+    expect(fila!.diasDeDiferencia).toBeNull();
+  });
+});
+
+describe('impactoPorColaborador: efecto de incorporar cotizaciones en la ocupacion de cada persona (secciones 7.2 y 12)', () => {
+  it('la ocupacion pico sube si la cotizacion la asigna directamente', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      cotizaciones: [cotizacion('c1')],
+      asignacionesCotizacion: [asignacionCotizacion('ac1', 'juan', 'c1', 0.5)],
+    });
+    const sinCotizaciones = calcularModoReal(d, OPCIONES);
+    const conCotizaciones = calcularConCotizaciones(d, ['c1'], OPCIONES);
+    const [fila] = impactoPorColaborador(d, sinCotizaciones, conCotizaciones);
+    expect(fila!.ocupacionPicoSinCotizaciones).toBe(0);
+    expect(fila!.ocupacionPicoConCotizaciones).toBeCloseTo(0.5, 9);
+  });
+
+  it('cuenta las semanas en que la cotizacion deja a la persona sobreasignada, sin bloquear nada (D9)', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('real')],
+      // Peso explicito (no exclusivo): D18 no le cede el remanente a nadie, asi que su
+      // 100% se suma directo al 50% de la cotizacion sin que el motor los reparta entre si.
+      asignaciones: [asignacion('a1', 'juan', 'real', 1)],
+      cotizaciones: [cotizacion('c1')],
+      asignacionesCotizacion: [asignacionCotizacion('ac1', 'juan', 'c1', 0.5)],
+    });
+    const sinCotizaciones = calcularModoReal(d, OPCIONES);
+    const conCotizaciones = calcularConCotizaciones(d, ['c1'], OPCIONES);
+    const [fila] = impactoPorColaborador(d, sinCotizaciones, conCotizaciones);
+    expect(fila!.ocupacionPicoSinCotizaciones).toBeCloseTo(1, 9);
+    expect(fila!.ocupacionPicoConCotizaciones).toBeCloseTo(1.5, 9);
+    expect(fila!.semanasSobreasignado).toBeGreaterThan(0);
+  });
+
+  it('no incluye colaboradores dados de baja', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan', { fechaBaja: '2025-06-01' })],
+      cotizaciones: [cotizacion('c1')],
+    });
+    const sinCotizaciones = calcularModoReal(d, OPCIONES);
+    const conCotizaciones = calcularConCotizaciones(d, ['c1'], OPCIONES);
+    expect(impactoPorColaborador(d, sinCotizaciones, conCotizaciones)).toHaveLength(0);
   });
 });

@@ -16,7 +16,10 @@ import {
   detalleProyectos,
   FILTRO_GANTT_VACIO,
   FILTRO_VACIO,
+  filasCotizaciones,
   filasGantt,
+  impactoEnProyectosReales,
+  impactoPorColaborador,
   opcionesDeFiltro,
   pivotFactorEstacionalPorArea,
   resumenSemanal,
@@ -236,6 +239,44 @@ app.post('/api/vista/gantt', (req, res) => {
   res.json({
     semanaActual: r.semanaActual,
     filas: filasGantt(datos, r, filtro),
+  });
+});
+
+const esquemaVistaCotizaciones = z.object({
+  filtro: esquemaFiltro.optional(),
+  cotizacionesSeleccionadas: z.array(z.string()).default([]),
+  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+/**
+ * Pestaña de Cotizaciones (secciones 11, 12, 14, 16 y 20.3): pestaña aparte, nunca
+ * afecta el cálculo de los proyectos reales (el resto de las vistas siempre piden el
+ * escenario con `cotizacionesIncluidas: []`). Compara el escenario real contra el que
+ * incorpora, sobre esa misma base de capacidad, las cotizaciones tildadas por el
+ * usuario. Sin ponderación por probabilidad de ingreso: todas se tratan por igual.
+ */
+app.post('/api/vista/cotizaciones', (req, res) => {
+  const parseado = esquemaVistaCotizaciones.safeParse(req.body);
+  if (!parseado.success) {
+    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    return;
+  }
+  const { cotizacionesSeleccionadas } = parseado.data;
+  const hoy = parseado.data.hoy ?? hoyPorOmision();
+  const filtro: FiltroVista = { ...FILTRO_VACIO, ...(parseado.data.filtro ?? {}) };
+
+  const datos = datosVigentes();
+  const sinCotizaciones = resultado(hoy, []);
+  const conCotizaciones = resultado(hoy, cotizacionesSeleccionadas);
+  const objetivo = datos.parametros.objetivoHorasSemana;
+
+  res.json({
+    semanaActual: conCotizaciones.semanaActual,
+    cotizaciones: filasCotizaciones(datos, conCotizaciones, cotizacionesSeleccionadas),
+    semanal: resumenSemanal(conCotizaciones, filtro, objetivo),
+    impactoProyectos: impactoEnProyectosReales(sinCotizaciones, conCotizaciones),
+    impactoColaboradores: impactoPorColaborador(datos, sinCotizaciones, conCotizaciones),
+    alertasSobreasignacion: conCotizaciones.alertasSobreasignacion,
   });
 });
 
@@ -498,6 +539,11 @@ app.put('/api/datos/cotizaciones/:id', (req, res) => {
 
 app.delete('/api/datos/cotizaciones/:id', (req, res) => {
   escribir(res, () => crud.borrarCotizacion(ctx(), req.params.id));
+});
+
+/** Convierte una cotizacion en proyecto confirmado, copiando sus datos (seccion 13). */
+app.post('/api/datos/cotizaciones/:id/convertir', (req, res) => {
+  escribir(res, () => crud.convertirCotizacion(ctx(), req.params.id));
 });
 
 // -------------------------------------------------------------- parametros

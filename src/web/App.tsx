@@ -3,9 +3,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { traerContexto, type Contexto } from './api';
 import logoDescar from './assets/logo-descar.png';
 import { VistaDatos } from './datos/VistaDatos';
+import { VistaCotizaciones } from './VistaCotizaciones';
 import { VistaDetalleProyectos } from './VistaDetalleProyectos';
 import { VistaGantt } from './VistaGantt';
-import { Pendiente } from './Pendiente';
 import { VistaSemanal } from './VistaSemanal';
 import { VistaTrimestral } from './VistaTrimestral';
 
@@ -120,20 +120,7 @@ export function App() {
         )}
 
         {contexto !== null && pestana === 'cotizaciones' && (
-          <Pendiente
-            titulo="Cotizaciones"
-            seccion="Secciones 13 a 17 y 20.3"
-            descripcion="El modulo de proyectos potenciales completo"
-            contenido={[
-              'Lista de cotizaciones con casillas para tildar una o varias e incorporarlas al calculo; todo se recalcula solo al cambiar la seleccion (seccion 14).',
-              'Vista comparativa capacidad actual vs. capacidad con las cotizaciones incorporadas, con las horas de cotizacion diferenciadas visualmente (secciones 16 y 20.3).',
-              'Deficit potencial, cotizaciones con riesgo, fecha estimada de fin de cada una y si se cumpliria la fecha pedida por el cliente.',
-              'Impacto por colaborador: ocupacion actual vs. proyectada, exacta por persona, con alerta de sobreasignacion (secciones 7.2 y 12).',
-              'Impacto en las fechas de los proyectos reales: fecha de fin sin la cotizacion y con la cotizacion incorporada (seccion 11).',
-              'Horas potenciales separadas de las horas esperadas ponderadas por probabilidad (seccion 15).',
-              'Conversion de cotizacion a proyecto confirmado, copiando los datos ya cargados (seccion 13).',
-            ]}
-          />
+          <VistaCotizaciones contexto={contexto} onDatosCambiados={() => void cargar()} />
         )}
 
         {contexto !== null && pestana === 'colaboradores' && <VistaGantt contexto={contexto} />}

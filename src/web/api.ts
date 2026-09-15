@@ -3,10 +3,14 @@
  * cálculo la interfaz no compila hasta adaptarse: no hay contratos duplicados.
  */
 
+import type { AlertaSobreasignacion } from '../motor/motor';
 import type { Parametros } from '../motor/tipos';
 import type {
+  FilaCotizacion,
   FilaDetalleProyecto,
   FilaGantt,
+  FilaImpactoColaborador,
+  FilaImpactoProyecto,
   FilaPivotFactor,
   FiltroGantt,
   FiltroVista,
@@ -138,4 +142,28 @@ export function traerVistaGantt(args: { filtro: FiltroGantt; hoy?: string }): Pr
     method: 'POST',
     body: JSON.stringify(args),
   });
+}
+
+export interface RespuestaCotizaciones {
+  semanaActual: string;
+  cotizaciones: FilaCotizacion[];
+  semanal: ResumenSemanal;
+  impactoProyectos: FilaImpactoProyecto[];
+  impactoColaboradores: FilaImpactoColaborador[];
+  alertasSobreasignacion: AlertaSobreasignacion[];
+}
+
+export function traerVistaCotizaciones(args: {
+  filtro?: FiltroVista;
+  cotizacionesSeleccionadas: string[];
+  hoy?: string;
+}): Promise<RespuestaCotizaciones> {
+  return pedir<RespuestaCotizaciones>('/api/vista/cotizaciones', {
+    method: 'POST',
+    body: JSON.stringify(args),
+  });
+}
+
+export function convertirCotizacion(id: string): Promise<{ proyectoId: string; asignacionesCopiadas: number }> {
+  return pedir(`/api/datos/cotizaciones/${id}/convertir`, { method: 'POST' });
 }
