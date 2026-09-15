@@ -34,18 +34,17 @@ function formatoFactor(v: number | null | undefined): string {
 
 interface Props {
   contexto: Contexto;
+  /**
+   * Compartido con Resumen semanal y Detalle por proyecto (a pedido del usuario), pero
+   * solo para Area/Subarea/Periodo: esta vista no tiene selector de Estado ni de
+   * Proyecto, asi que itemIds/estados se ignoran aca aunque vengan seteados desde otra
+   * pestana (decision del usuario, para que el filtro nunca actue "invisible").
+   */
+  filtro: FiltroVista;
+  onCambiarFiltro: (actualizar: (previo: FiltroVista) => FiltroVista) => void;
 }
 
-export function VistaTrimestral({ contexto }: Props) {
-  const [filtro, setFiltro] = useState<FiltroVista>(() => ({
-    areas: [],
-    subareas: [],
-    itemIds: [],
-    estados: [],
-    desde: sumarSemanas(contexto.semanaActual, -52),
-    hasta: sumarSemanas(contexto.semanaActual, 52),
-  }));
-
+export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
   const [datos, setDatos] = useState<RespuestaTrimestral | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -56,7 +55,8 @@ export function VistaTrimestral({ contexto }: Props) {
     const propia = ++peticion.current;
     setCargando(true);
     try {
-      const respuesta = await traerVistaTrimestral({ filtro, cotizacionesIncluidas: [], hoy: contexto.hoy });
+      const filtroEfectivo: FiltroVista = { ...filtro, itemIds: [], estados: [] };
+      const respuesta = await traerVistaTrimestral({ filtro: filtroEfectivo, cotizacionesIncluidas: [], hoy: contexto.hoy });
       if (propia !== peticion.current) return;
       setDatos(respuesta);
       setError(null);
@@ -88,13 +88,13 @@ export function VistaTrimestral({ contexto }: Props) {
             etiqueta="Area"
             opciones={contexto.opciones.areas}
             seleccion={filtro.areas}
-            onCambio={(areas) => setFiltro((f) => ({ ...f, areas }))}
+            onCambio={(areas) => onCambiarFiltro((f) => ({ ...f, areas }))}
           />
           <SelectorMultiple
             etiqueta="Subarea"
             opciones={contexto.opciones.subareas}
             seleccion={filtro.subareas}
-            onCambio={(subareas) => setFiltro((f) => ({ ...f, subareas }))}
+            onCambio={(subareas) => onCambiarFiltro((f) => ({ ...f, subareas }))}
             anchoMinimo={230}
           />
           <SelectorMultiple
@@ -111,7 +111,7 @@ export function VistaTrimestral({ contexto }: Props) {
               id="desde-tri"
               type="date"
               value={filtro.desde ?? ''}
-              onChange={(e) => setFiltro((f) => ({ ...f, desde: e.target.value || null }))}
+              onChange={(e) => onCambiarFiltro((f) => ({ ...f, desde: e.target.value || null }))}
             />
           </div>
           <div className="campo" style={{ minWidth: 145 }}>
@@ -120,21 +120,20 @@ export function VistaTrimestral({ contexto }: Props) {
               id="hasta-tri"
               type="date"
               value={filtro.hasta ?? ''}
-              onChange={(e) => setFiltro((f) => ({ ...f, hasta: e.target.value || null }))}
+              onChange={(e) => onCambiarFiltro((f) => ({ ...f, hasta: e.target.value || null }))}
             />
           </div>
           <button
             type="button"
             className="enlace-tenue"
             onClick={() => {
-              setFiltro({
+              onCambiarFiltro((f) => ({
+                ...f,
                 areas: [],
                 subareas: [],
-                itemIds: [],
-                estados: [],
                 desde: sumarSemanas(contexto.semanaActual, -52),
                 hasta: sumarSemanas(contexto.semanaActual, 52),
-              });
+              }));
               setTrimestresElegidos([]);
             }}
           >

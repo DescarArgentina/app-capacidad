@@ -82,20 +82,12 @@ function sumarSemanas(semana: string, cantidad: number): string {
 interface Props {
   contexto: Contexto;
   onParametrosCambiados: (porcentaje: number) => void;
+  /** Compartido con Detalle por proyecto y Resumen trimestral (a pedido del usuario). */
+  filtro: FiltroVista;
+  onCambiarFiltro: (actualizar: (previo: FiltroVista) => FiltroVista) => void;
 }
 
-export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
-  // Rango inicial: unas semanas de historia y medio año hacia adelante, para que el
-  // gráfico se lea. El usuario lo amplía con los campos de período.
-  const [filtro, setFiltro] = useState<FiltroVista>(() => ({
-    areas: [],
-    subareas: [],
-    itemIds: [],
-    estados: [],
-    desde: sumarSemanas(contexto.semanaActual, -8),
-    hasta: sumarSemanas(contexto.semanaActual, 25),
-  }));
-
+export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambiarFiltro }: Props) {
   const guardado = contexto.parametros.objetivoHorasSemana;
   const [objetivo, setObjetivo] = useState<number>(guardado);
   const [texto, setTexto] = useState<string>(String(guardado));
@@ -186,20 +178,20 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
             etiqueta="Area"
             opciones={contexto.opciones.areas}
             seleccion={filtro.areas}
-            onCambio={(areas) => setFiltro((f) => ({ ...f, areas }))}
+            onCambio={(areas) => onCambiarFiltro((f) => ({ ...f, areas }))}
           />
           <SelectorMultiple
             etiqueta="Subarea"
             opciones={contexto.opciones.subareas}
             seleccion={filtro.subareas}
-            onCambio={(subareas) => setFiltro((f) => ({ ...f, subareas }))}
+            onCambio={(subareas) => onCambiarFiltro((f) => ({ ...f, subareas }))}
             anchoMinimo={230}
           />
           <SelectorMultiple
             etiqueta="Estado del proyecto"
             opciones={ESTADOS.map((e) => ({ valor: e.valor, etiqueta: e.etiqueta }))}
             seleccion={filtro.estados}
-            onCambio={(estados) => setFiltro((f) => ({ ...f, estados: estados as EstadoItemVista[] }))}
+            onCambio={(estados) => onCambiarFiltro((f) => ({ ...f, estados: estados as EstadoItemVista[] }))}
             textoVacio="Todos"
             anchoMinimo={170}
           />
@@ -207,7 +199,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
             etiqueta="Proyecto"
             opciones={contexto.opciones.items}
             seleccion={filtro.itemIds}
-            onCambio={(itemIds) => setFiltro((f) => ({ ...f, itemIds }))}
+            onCambio={(itemIds) => onCambiarFiltro((f) => ({ ...f, itemIds }))}
             textoVacio="Todos"
             anchoMinimo={230}
           />
@@ -218,7 +210,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
               id="desde"
               type="date"
               value={filtro.desde ?? ''}
-              onChange={(e) => setFiltro((f) => ({ ...f, desde: e.target.value || null }))}
+              onChange={(e) => onCambiarFiltro((f) => ({ ...f, desde: e.target.value || null }))}
             />
           </div>
           <div className="campo" style={{ minWidth: 145 }}>
@@ -227,7 +219,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
               id="hasta"
               type="date"
               value={filtro.hasta ?? ''}
-              onChange={(e) => setFiltro((f) => ({ ...f, hasta: e.target.value || null }))}
+              onChange={(e) => onCambiarFiltro((f) => ({ ...f, hasta: e.target.value || null }))}
             />
           </div>
 
@@ -279,14 +271,14 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
             type="button"
             className="enlace-tenue"
             onClick={() =>
-              setFiltro({
+              onCambiarFiltro(() => ({
                 areas: [],
                 subareas: [],
                 itemIds: [],
                 estados: [],
-                desde: sumarSemanas(contexto.semanaActual, -8),
-                hasta: sumarSemanas(contexto.semanaActual, 25),
-              })
+                desde: sumarSemanas(contexto.semanaActual, -26),
+                hasta: sumarSemanas(contexto.semanaActual, 52),
+              }))
             }
           >
             Restablecer filtros

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
+import type { FiltroVista } from '../motor/vistas';
 import { traerContexto, type Contexto } from './api';
 import logoDescar from './assets/logo-descar.png';
 import { VistaDatos } from './datos/VistaDatos';
@@ -8,6 +9,23 @@ import { VistaDetalleProyectos } from './VistaDetalleProyectos';
 import { VistaGantt } from './VistaGantt';
 import { VistaSemanal } from './VistaSemanal';
 import { VistaTrimestral } from './VistaTrimestral';
+
+function sumarSemanas(semana: string, cantidad: number): string {
+  const d = new Date(`${semana}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + cantidad * 7);
+  return d.toISOString().slice(0, 10);
+}
+
+function filtroTableroInicial(semanaActual: string): FiltroVista {
+  return {
+    areas: [],
+    subareas: [],
+    itemIds: [],
+    estados: [],
+    desde: sumarSemanas(semanaActual, -26),
+    hasta: sumarSemanas(semanaActual, 52),
+  };
+}
 
 /** Pestañas de primer nivel (D25). */
 type Pestana = 'tablero' | 'cotizaciones' | 'colaboradores' | 'datos';
@@ -40,6 +58,11 @@ export function App() {
   const [pestana, setPestana] = useState<Pestana>('tablero');
   const [vista, setVista] = useState<VistaTablero>('semanal');
   const [pedidoEdicionCotizacion, setPedidoEdicionCotizacion] = useState<PedidoEdicionCotizacion | null>(null);
+  // Compartido entre las 3 vistas del Tablero (Resumen semanal, Detalle por proyecto y
+  // Resumen trimestral), a pedido del usuario: cambiar el filtro en una se ve reflejado
+  // en las otras. Arranca en null y se inicializa una sola vez, apenas llega el contexto
+  // (necesita `semanaActual` para calcular el rango de fechas por omision).
+  const [filtroTablero, setFiltroTablero] = useState<FiltroVista | null>(null);
 
   const cargar = useCallback(async () => {
     try {
@@ -53,6 +76,16 @@ export function App() {
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  useEffect(() => {
+    if (contexto !== null && filtroTablero === null) {
+      setFiltroTablero(filtroTableroInicial(contexto.semanaActual));
+    }
+  }, [contexto, filtroTablero]);
+
+  const actualizarFiltroTablero = useCallback((actualizar: (previo: FiltroVista) => FiltroVista) => {
+    setFiltroTablero((previo) => (previo === null ? previo : actualizar(previo)));
+  }, []);
 
   const alCambiarParametros = useCallback((objetivoHorasSemana: number) => {
     setContexto((previo) =>
@@ -96,7 +129,7 @@ export function App() {
 
         {contexto === null && error === null && <div className="cargando">Cargando el modelo...</div>}
 
-        {contexto !== null && pestana === 'tablero' && (
+        {contexto !== null && pestana === 'tablero' && filtroTablero !== null && (
           <>
             <section className="panel">
               <div className="cuerpo barra-vista">
@@ -119,10 +152,27 @@ export function App() {
             </section>
 
             {vista === 'semanal' && (
-              <VistaSemanal contexto={contexto} onParametrosCambiados={alCambiarParametros} />
+              <VistaSemanal
+                contexto={contexto}
+                onParametrosCambiados={alCambiarParametros}
+                filtro={filtroTablero}
+                onCambiarFiltro={actualizarFiltroTablero}
+              />
             )}
-            {vista === 'proyectos' && <VistaDetalleProyectos contexto={contexto} />}
-            {vista === 'trimestral' && <VistaTrimestral contexto={contexto} />}
+            {vista === 'proyectos' && (
+              <VistaDetalleProyectos
+                contexto={contexto}
+                filtro={filtroTablero}
+                onCambiarFiltro={actualizarFiltroTablero}
+              />
+            )}
+            {vista === 'trimestral' && (
+              <VistaTrimestral
+                contexto={contexto}
+                filtro={filtroTablero}
+                onCambiarFiltro={actualizarFiltroTablero}
+              />
+            )}
           </>
         )}
 
