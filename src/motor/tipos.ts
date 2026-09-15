@@ -56,6 +56,8 @@ export interface ExcepcionSemanal {
 export interface Proyecto {
   id: string;
   nombre: string;
+  /** Numero de presupuesto interno. Opcional: puede cargarse mas adelante sin que deje de ser el mismo proyecto. */
+  numeroPresupuesto: string | null;
   cliente: string | null;
   area: string;
   subarea: string | null;
@@ -83,6 +85,8 @@ export type EstadoCotizacion =
 export interface Cotizacion {
   id: string;
   nombre: string;
+  /** Numero de presupuesto interno. Opcional: puede cargarse mas adelante sin que deje de ser la misma cotizacion. */
+  numeroPresupuesto: string | null;
   cliente: string | null;
   area: string;
   subarea: string | null;

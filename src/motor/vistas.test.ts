@@ -49,6 +49,7 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
   return {
     id,
     nombre: id,
+    numeroPresupuesto: null,
     cliente: null,
     area: 'Simulacion',
     subarea: 'Procesos',
@@ -79,6 +80,7 @@ function cotizacion(id: string, over: Partial<Cotizacion> = {}): Cotizacion {
   return {
     id,
     nombre: id,
+    numeroPresupuesto: null,
     cliente: null,
     area: 'Simulacion',
     subarea: 'Procesos',
@@ -464,7 +466,7 @@ describe('separacion de horas de cotizacion (vista 20.3)', () => {
       proyectos: [proyecto('p1')],
       cotizaciones: [
         {
-          id: 'c1', nombre: 'Cot', cliente: null, area: 'Simulacion', subarea: 'Procesos',
+          id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
           probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },
@@ -557,7 +559,7 @@ describe('detalleProyectos: traduce sin recalcular (seccion 24.5)', () => {
       ...d,
       cotizaciones: [
         {
-          id: 'c1', nombre: 'Cot', cliente: null, area: 'Simulacion', subarea: 'Procesos',
+          id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 100, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
           probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },
@@ -840,7 +842,7 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
       proyectos: [proyecto('p1')],
       cotizaciones: [
         {
-          id: 'c1', nombre: 'Cot', cliente: null, area: 'Simulacion', subarea: 'Procesos',
+          id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 100, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
           probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },

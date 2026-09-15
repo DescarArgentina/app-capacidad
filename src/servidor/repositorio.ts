@@ -93,6 +93,7 @@ export function cargarExcepciones(db: BaseDatos): ExcepcionSemanal[] {
 interface FilaProyecto {
   id: string;
   nombre: string;
+  numero_presupuesto: string | null;
   cliente: string | null;
   area: string;
   subarea: string | null;
@@ -106,7 +107,7 @@ interface FilaProyecto {
 export function cargarProyectos(db: BaseDatos): Proyecto[] {
   return db
     .prepare<[], FilaProyecto>(
-      `SELECT p.id, p.nombre, p.cliente, a.nombre AS area, s.nombre AS subarea,
+      `SELECT p.id, p.nombre, p.numero_presupuesto, p.cliente, a.nombre AS area, s.nombre AS subarea,
               p.horas_totales, p.fecha_inicio, p.fecha_deadline, p.fecha_fin_real, p.peso_prioridad
          FROM proyecto p
          JOIN area a ON a.id = p.area_id
@@ -117,6 +118,7 @@ export function cargarProyectos(db: BaseDatos): Proyecto[] {
     .map((f) => ({
       id: f.id,
       nombre: f.nombre,
+      numeroPresupuesto: f.numero_presupuesto,
       cliente: f.cliente,
       area: f.area,
       subarea: f.subarea,
@@ -131,6 +133,7 @@ export function cargarProyectos(db: BaseDatos): Proyecto[] {
 interface FilaCotizacion {
   id: string;
   nombre: string;
+  numero_presupuesto: string | null;
   cliente: string | null;
   area: string;
   subarea: string | null;
@@ -147,7 +150,7 @@ interface FilaCotizacion {
 export function cargarCotizaciones(db: BaseDatos): Cotizacion[] {
   return db
     .prepare<[], FilaCotizacion>(
-      `SELECT c.id, c.nombre, c.cliente, a.nombre AS area, s.nombre AS subarea,
+      `SELECT c.id, c.nombre, c.numero_presupuesto, c.cliente, a.nombre AS area, s.nombre AS subarea,
               c.horas_totales, c.fecha_inicio, c.fecha_deadline, c.peso_prioridad,
               c.probabilidad_ingreso, c.estado, c.observaciones, c.proyecto_convertido_id
          FROM cotizacion c
@@ -159,6 +162,7 @@ export function cargarCotizaciones(db: BaseDatos): Cotizacion[] {
     .map((f) => ({
       id: f.id,
       nombre: f.nombre,
+      numeroPresupuesto: f.numero_presupuesto,
       cliente: f.cliente,
       area: f.area,
       subarea: f.subarea,

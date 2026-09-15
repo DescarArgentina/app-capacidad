@@ -610,6 +610,7 @@ export function borrarExcepcion(ctx: Contexto, id: string): void {
 export interface ProyectoListado {
   id: string;
   nombre: string;
+  numeroPresupuesto: string | null;
   cliente: string | null;
   areaId: string;
   area: string;
@@ -631,6 +632,7 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
       {
         id: string;
         nombre: string;
+        numero_presupuesto: string | null;
         cliente: string | null;
         area_id: string;
         area: string;
@@ -645,7 +647,7 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
         asignaciones: number;
       }
     >(
-      `SELECT p.id, p.nombre, p.cliente, p.area_id, a.nombre AS area, p.subarea_id, s.nombre AS subarea,
+      `SELECT p.id, p.nombre, p.numero_presupuesto, p.cliente, p.area_id, a.nombre AS area, p.subarea_id, s.nombre AS subarea,
               p.horas_totales, p.fecha_inicio, p.fecha_deadline, p.fecha_fin_real, p.peso_prioridad,
               p.observaciones,
               (SELECT COUNT(*) FROM asignacion x WHERE x.proyecto_id = p.id) AS asignaciones
@@ -658,6 +660,7 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
     .map((f) => ({
       id: f.id,
       nombre: f.nombre,
+      numeroPresupuesto: f.numero_presupuesto,
       cliente: f.cliente,
       areaId: f.area_id,
       area: f.area,
@@ -675,6 +678,7 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
 
 export interface EntradaProyecto {
   nombre: string;
+  numeroPresupuesto: string | null;
   cliente: string | null;
   areaId: string;
   subareaId: string | null;
@@ -726,13 +730,14 @@ export function crearProyecto(ctx: Contexto, entrada: EntradaProyecto): { id: st
   ctx.db
     .prepare(
       `INSERT INTO proyecto
-         (id, nombre, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
+         (id, nombre, numero_presupuesto, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
           fecha_fin_real, peso_prioridad, observaciones, creado_por, creado_en)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
       entrada.nombre.trim(),
+      entrada.numeroPresupuesto,
       entrada.cliente,
       entrada.areaId,
       entrada.subareaId,
@@ -760,13 +765,14 @@ export function actualizarProyecto(ctx: Contexto, id: string, entrada: EntradaPr
   const resultado = ctx.db
     .prepare(
       `UPDATE proyecto
-          SET nombre = ?, cliente = ?, area_id = ?, subarea_id = ?, horas_totales = ?, fecha_inicio = ?,
-              fecha_deadline = ?, fecha_fin_real = ?, peso_prioridad = ?, observaciones = ?,
+          SET nombre = ?, numero_presupuesto = ?, cliente = ?, area_id = ?, subarea_id = ?, horas_totales = ?,
+              fecha_inicio = ?, fecha_deadline = ?, fecha_fin_real = ?, peso_prioridad = ?, observaciones = ?,
               modificado_por = ?, modificado_en = ?
         WHERE id = ?`,
     )
     .run(
       entrada.nombre.trim(),
+      entrada.numeroPresupuesto,
       entrada.cliente,
       entrada.areaId,
       entrada.subareaId,
@@ -1007,6 +1013,7 @@ export function borrarAsignacion(ctx: Contexto, id: string): void {
 export interface CotizacionListada {
   id: string;
   nombre: string;
+  numeroPresupuesto: string | null;
   cliente: string | null;
   areaId: string;
   area: string;
@@ -1030,6 +1037,7 @@ export function listarCotizaciones(db: BaseDatos): CotizacionListada[] {
       {
         id: string;
         nombre: string;
+        numero_presupuesto: string | null;
         cliente: string | null;
         area_id: string;
         area: string;
@@ -1046,7 +1054,7 @@ export function listarCotizaciones(db: BaseDatos): CotizacionListada[] {
         asignaciones: number;
       }
     >(
-      `SELECT q.id, q.nombre, q.cliente, q.area_id, a.nombre AS area, q.subarea_id, s.nombre AS subarea,
+      `SELECT q.id, q.nombre, q.numero_presupuesto, q.cliente, q.area_id, a.nombre AS area, q.subarea_id, s.nombre AS subarea,
               q.horas_totales, q.fecha_inicio, q.fecha_deadline, q.peso_prioridad,
               q.probabilidad_ingreso, q.estado, q.observaciones, q.proyecto_convertido_id,
               (SELECT COUNT(*) FROM asignacion x WHERE x.cotizacion_id = q.id) AS asignaciones
@@ -1059,6 +1067,7 @@ export function listarCotizaciones(db: BaseDatos): CotizacionListada[] {
     .map((f) => ({
       id: f.id,
       nombre: f.nombre,
+      numeroPresupuesto: f.numero_presupuesto,
       cliente: f.cliente,
       areaId: f.area_id,
       area: f.area,
@@ -1087,6 +1096,7 @@ export function listarEstadosCotizacion(db: BaseDatos): Array<{ nombre: string; 
 
 export interface EntradaCotizacion {
   nombre: string;
+  numeroPresupuesto: string | null;
   cliente: string | null;
   areaId: string;
   subareaId: string | null;
@@ -1134,14 +1144,15 @@ export function crearCotizacion(ctx: Contexto, entrada: EntradaCotizacion): { id
   ctx.db
     .prepare(
       `INSERT INTO cotizacion
-         (id, nombre, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
+         (id, nombre, numero_presupuesto, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
           peso_prioridad, probabilidad_ingreso, estado, observaciones, proyecto_convertido_id,
           creado_por, creado_en)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     )
     .run(
       id,
       entrada.nombre.trim(),
+      entrada.numeroPresupuesto,
       entrada.cliente,
       entrada.areaId,
       entrada.subareaId,
@@ -1170,13 +1181,14 @@ export function actualizarCotizacion(ctx: Contexto, id: string, entrada: Entrada
   const resultado = ctx.db
     .prepare(
       `UPDATE cotizacion
-          SET nombre = ?, cliente = ?, area_id = ?, subarea_id = ?, horas_totales = ?, fecha_inicio = ?,
-              fecha_deadline = ?, peso_prioridad = ?, probabilidad_ingreso = ?, estado = ?,
+          SET nombre = ?, numero_presupuesto = ?, cliente = ?, area_id = ?, subarea_id = ?, horas_totales = ?,
+              fecha_inicio = ?, fecha_deadline = ?, peso_prioridad = ?, probabilidad_ingreso = ?, estado = ?,
               observaciones = ?, modificado_por = ?, modificado_en = ?
         WHERE id = ?`,
     )
     .run(
       entrada.nombre.trim(),
+      entrada.numeroPresupuesto,
       entrada.cliente,
       entrada.areaId,
       entrada.subareaId,
@@ -1244,6 +1256,7 @@ export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConvers
       {
         proyecto_convertido_id: string | null;
         nombre: string;
+        numero_presupuesto: string | null;
         cliente: string | null;
         area_id: string;
         subarea_id: string | null;
@@ -1254,7 +1267,7 @@ export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConvers
         observaciones: string | null;
       }
     >(
-      `SELECT proyecto_convertido_id, nombre, cliente, area_id, subarea_id, horas_totales,
+      `SELECT proyecto_convertido_id, nombre, numero_presupuesto, cliente, area_id, subarea_id, horas_totales,
               fecha_inicio, fecha_deadline, peso_prioridad, observaciones
          FROM cotizacion WHERE id = ?`,
     )
@@ -1288,13 +1301,14 @@ export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConvers
     ctx.db
       .prepare(
         `INSERT INTO proyecto
-           (id, nombre, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
+           (id, nombre, numero_presupuesto, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
             fecha_fin_real, peso_prioridad, observaciones, creado_por, creado_en)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
       )
       .run(
         proyectoId,
         fila.nombre,
+        fila.numero_presupuesto,
         fila.cliente,
         fila.area_id,
         fila.subarea_id,

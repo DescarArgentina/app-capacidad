@@ -37,6 +37,7 @@ interface Props {
 interface Borrador {
   id: string | null;
   nombre: string;
+  numeroPresupuesto: string;
   cliente: string;
   areaId: string | null;
   subareaId: string | null;
@@ -53,6 +54,7 @@ function vacio(hoy: string, estadoInicial: string): Borrador {
   return {
     id: null,
     nombre: '',
+    numeroPresupuesto: '',
     cliente: '',
     areaId: null,
     subareaId: null,
@@ -84,7 +86,9 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
     return datos.cotizaciones.filter(
-      (c) => texto === '' || `${c.nombre} ${c.cliente ?? ''} ${c.area}`.toLowerCase().includes(texto),
+      (c) =>
+        texto === '' ||
+        `${c.numeroPresupuesto ?? ''} ${c.nombre} ${c.cliente ?? ''} ${c.area}`.toLowerCase().includes(texto),
     );
   }, [datos.cotizaciones, busqueda]);
 
@@ -94,6 +98,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     setBorrador({
       id: c.id,
       nombre: c.nombre,
+      numeroPresupuesto: c.numeroPresupuesto ?? '',
       cliente: c.cliente ?? '',
       areaId: c.areaId,
       subareaId: c.subareaId,
@@ -129,6 +134,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     try {
       const entrada = {
         nombre: borrador.nombre,
+        numeroPresupuesto: borrador.numeroPresupuesto.trim() === '' ? null : borrador.numeroPresupuesto,
         cliente: borrador.cliente.trim() === '' ? null : borrador.cliente,
         areaId: borrador.areaId!,
         subareaId: borrador.subareaId,
@@ -196,6 +202,12 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
               requerido
               valor={borrador.nombre}
               onCambio={(nombre) => setBorrador((b) => ({ ...b, nombre }))}
+            />
+            <CampoTexto
+              etiqueta="Numero de presupuesto"
+              valor={borrador.numeroPresupuesto}
+              onCambio={(numeroPresupuesto) => setBorrador((b) => ({ ...b, numeroPresupuesto }))}
+              ayuda="Opcional: normalmente todavia no tiene, se puede completar mas adelante."
             />
             <CampoTexto
               etiqueta="Cliente"
@@ -284,12 +296,13 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       <section className="panel">
         <h2>Cotizaciones ({visibles.length} de {datos.cotizaciones.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
-          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Nombre, cliente o area" />
+          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Numero, nombre, cliente o area" />
         </div>
         <div className="tabla-envoltorio" style={{ maxHeight: 480 }}>
           <table className="datos">
             <thead>
               <tr>
+                {encabezado('numeroPresupuesto', 'N° presupuesto')}
                 {encabezado('nombre', 'Nombre')}
                 {encabezado('area', 'Area')}
                 {encabezado('horasTotales', 'Horas')}
@@ -302,6 +315,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
             <tbody>
               {ordenadas.map((c) => (
                 <tr key={c.id}>
+                  <td style={{ textAlign: 'left' }}>{c.numeroPresupuesto ?? '—'}</td>
                   <td style={{ textAlign: 'left' }}>{c.nombre}</td>
                   <td>{c.area}{c.subarea ? ` / ${c.subarea}` : ''}</td>
                   <td>{c.horasTotales}</td>
@@ -320,7 +334,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar }: Props
               ))}
               {ordenadas.length === 0 && (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
                     Ninguna cotizacion coincide con el filtro.
                   </td>
                 </tr>

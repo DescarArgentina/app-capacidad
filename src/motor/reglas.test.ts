@@ -37,6 +37,7 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
   return {
     id,
     nombre: id,
+    numeroPresupuesto: null,
     cliente: null,
     area: 'Simulacion',
     subarea: 'Procesos',
@@ -53,6 +54,7 @@ function cotizacion(id: string): Cotizacion {
   return {
     id,
     nombre: id,
+    numeroPresupuesto: null,
     cliente: null,
     area: 'Simulacion',
     subarea: 'Procesos',

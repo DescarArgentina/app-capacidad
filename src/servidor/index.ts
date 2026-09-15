@@ -453,6 +453,7 @@ app.delete('/api/datos/excepciones/:id', (req, res) => {
 // -------------------------------------------------------------- proyectos
 const esquemaProyecto = z.object({
   nombre: z.string(),
+  numeroPresupuesto: textoOpcional,
   cliente: textoOpcional,
   areaId: z.string(),
   subareaId: z.string().nullable().default(null),
@@ -515,6 +516,7 @@ app.delete('/api/datos/asignaciones/:id', (req, res) => {
 // ------------------------------------------------------------ cotizaciones
 const esquemaCotizacion = z.object({
   nombre: z.string(),
+  numeroPresupuesto: textoOpcional,
   cliente: textoOpcional,
   areaId: z.string(),
   subareaId: z.string().nullable().default(null),

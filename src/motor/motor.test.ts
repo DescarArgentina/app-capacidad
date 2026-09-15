@@ -42,6 +42,7 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
   return {
     id,
     nombre: id,
+    numeroPresupuesto: null,
     cliente: null,
     area: 'Simulacion',
     subarea: 'Procesos',
@@ -112,6 +113,7 @@ describe('prueba de consistencia obligatoria (secciones 4 y 24.3)', () => {
       {
         id: 'c1',
         nombre: 'Cotizacion nueva',
+        numeroPresupuesto: null,
         cliente: null,
         area: 'Simulacion',
         subarea: 'Procesos',
@@ -316,7 +318,7 @@ describe('sobreasignacion en un escenario con cotizacion (seccion 7.2)', () => {
       asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.7 })],
       cotizaciones: [
         {
-          id: 'c1', nombre: 'Cotizacion', cliente: null, area: 'Simulacion', subarea: 'Procesos',
+          id: 'c1', nombre: 'Cotizacion', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
           probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },
@@ -717,7 +719,7 @@ describe('agregado semanal', () => {
       asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.5 })],
       cotizaciones: [
         {
-          id: 'c1', nombre: 'Cotizacion', cliente: null, area: 'Simulacion', subarea: 'Procesos',
+          id: 'c1', nombre: 'Cotizacion', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
           probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },

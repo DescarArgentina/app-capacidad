@@ -34,6 +34,7 @@ interface Props {
 interface Borrador {
   id: string | null;
   nombre: string;
+  numeroPresupuesto: string;
   cliente: string;
   areaId: string | null;
   subareaId: string | null;
@@ -49,6 +50,7 @@ function vacio(hoy: string): Borrador {
   return {
     id: null,
     nombre: '',
+    numeroPresupuesto: '',
     cliente: '',
     areaId: null,
     subareaId: null,
@@ -82,7 +84,12 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       if (filtroArea !== null && p.areaId !== filtroArea) return false;
       if (filtroEstado === 'curso' && p.fechaFinReal !== null) return false;
       if (filtroEstado === 'terminado' && p.fechaFinReal === null) return false;
-      if (texto !== '' && !`${p.nombre} ${p.cliente ?? ''} ${p.area}`.toLowerCase().includes(texto)) return false;
+      if (
+        texto !== '' &&
+        !`${p.numeroPresupuesto ?? ''} ${p.nombre} ${p.cliente ?? ''} ${p.area}`.toLowerCase().includes(texto)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [datos.proyectos, busqueda, filtroArea, filtroEstado]);
@@ -93,6 +100,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
     setBorrador({
       id: p.id,
       nombre: p.nombre,
+      numeroPresupuesto: p.numeroPresupuesto ?? '',
       cliente: p.cliente ?? '',
       areaId: p.areaId,
       subareaId: p.subareaId,
@@ -127,6 +135,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
     try {
       const entrada = {
         nombre: borrador.nombre,
+        numeroPresupuesto: borrador.numeroPresupuesto.trim() === '' ? null : borrador.numeroPresupuesto,
         cliente: borrador.cliente.trim() === '' ? null : borrador.cliente,
         areaId: borrador.areaId!,
         subareaId: borrador.subareaId,
@@ -207,6 +216,12 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
               onCambio={(nombre) => setBorrador((b) => ({ ...b, nombre }))}
             />
             <CampoTexto
+              etiqueta="Numero de presupuesto"
+              valor={borrador.numeroPresupuesto}
+              onCambio={(numeroPresupuesto) => setBorrador((b) => ({ ...b, numeroPresupuesto }))}
+              ayuda="Opcional: puede completarse mas adelante sin que deje de ser el mismo proyecto."
+            />
+            <CampoTexto
               etiqueta="Cliente"
               valor={borrador.cliente}
               onCambio={(cliente) => setBorrador((b) => ({ ...b, cliente }))}
@@ -281,7 +296,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       <section className="panel">
         <h2>Proyectos ({visibles.length} de {datos.proyectos.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
-          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Nombre, cliente o area" />
+          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Numero, nombre, cliente o area" />
           <CampoSelect
             etiqueta="Area"
             valor={filtroArea}
@@ -304,6 +319,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
           <table className="datos">
             <thead>
               <tr>
+                {encabezado('numeroPresupuesto', 'N° presupuesto')}
                 {encabezado('nombre', 'Nombre')}
                 {encabezado('area', 'Area')}
                 {encabezado('horasTotales', 'Horas')}
@@ -317,6 +333,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
             <tbody>
               {ordenadas.map((p) => (
                 <tr key={p.id}>
+                  <td style={{ textAlign: 'left' }}>{p.numeroPresupuesto ?? '—'}</td>
                   <td style={{ textAlign: 'left' }}>{p.nombre}</td>
                   <td>{p.area}{p.subarea ? ` / ${p.subarea}` : ''}</td>
                   <td>{p.horasTotales}</td>
@@ -341,7 +358,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
               ))}
               {ordenadas.length === 0 && (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
                     Ningun proyecto coincide con el filtro.
                   </td>
                 </tr>

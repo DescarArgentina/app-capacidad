@@ -75,8 +75,26 @@ export function abrirBase(opciones: OpcionesApertura = {}): BaseDatos {
   const esquema = readFileSync(resolve(AQUI, 'esquema.sql'), 'utf8');
   db.exec(esquema);
 
+  migrarColumnasNuevas(db);
   sembrarCatalogos(db);
   return db;
+}
+
+/**
+ * `CREATE TABLE IF NOT EXISTS` no agrega columnas a una tabla que ya existe: una base
+ * creada antes de que esquema.sql sumara una columna se queda sin ella para siempre si
+ * no se hace algo. Esto agrega, de forma idempotente, las columnas que se fueron
+ * sumando despues de la primera version del esquema.
+ */
+function migrarColumnasNuevas(db: BaseDatos): void {
+  agregarColumnaSiFalta(db, 'proyecto', 'numero_presupuesto', 'TEXT');
+  agregarColumnaSiFalta(db, 'cotizacion', 'numero_presupuesto', 'TEXT');
+}
+
+function agregarColumnaSiFalta(db: BaseDatos, tabla: string, columna: string, tipoSql: string): void {
+  const columnas = db.prepare(`PRAGMA table_info(${tabla})`).all() as Array<{ name: string }>;
+  if (columnas.some((c) => c.name === columna)) return;
+  db.exec(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${tipoSql}`);
 }
 
 function sembrarCatalogos(db: BaseDatos): void {

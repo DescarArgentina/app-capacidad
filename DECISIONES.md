@@ -325,6 +325,24 @@ usuario puede scrollear hacia atrás para ver el historial completo si lo necesi
   asignaciones confirmadas sobre el proyecto nuevo — el equipo sigue trabajando sin recargar nada a
   mano. La cotización original no se borra: queda de historial, marcada como convertida.
 
+## D30 — Número de presupuesto, separado del nombre (sección 21)
+
+El usuario encontró que el campo "Nombre" de Proyectos/Cotizaciones traía todo tipeado junto
+("1595- Modificacion Taros II - Aumento velocidad PC4 RIGO" = número de presupuesto + nombre +
+cliente), heredado del Excel de origen (una sola columna `Nombre_Proyecto`). El campo "Cliente" ya
+existía en el modelo pero nunca se completaba por el mismo motivo.
+
+- Se agregó **Número de presupuesto** como campo propio, opcional, en Proyectos y Cotizaciones (la
+  cotización lo pasa a su proyecto si se convierte — sección 13). Puede quedar vacío al cargar y
+  completarse más adelante sin que eso cree un proyecto nuevo ni cambie su identidad.
+- **Alcance, a pedido explícito del usuario:** el campo separado aplica *de ahora en adelante*,
+  para lo que se carga desde el panel. Los ~27 proyectos ya importados **no se migran
+  automáticamente** — el usuario los va a separar a mano cuando corresponda, porque el formato del
+  Excel no es 100 % consistente (algunos nombres tienen más de un guion) y separarlos en automático
+  arriesgaba partir mal el nombre real.
+- El importador de Excel (`Nombre_Proyecto`) no cambia: sigue trayendo todo en un solo campo
+  `Nombre`, porque el Excel de origen no tiene una columna separada para esto todavía.
+
 ---
 
 ## Pendientes de definir (NO decidir por cuenta propia)
