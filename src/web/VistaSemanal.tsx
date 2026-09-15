@@ -315,16 +315,14 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
               nota={`${datos.kpis.semanasConsideradas} semanas`}
             />
             <Tarjeta
-              etiqueta="Semanas bajo el objetivo"
-              valor={datos.kpis.semanasBajoObjetivo}
-              unidad={`de ${datos.kpis.semanasConsideradas}`}
+              etiqueta="Horas p/ vender y llegar al objetivo"
+              valor={datos.kpis.horasFaltantesParaObjetivo}
               nota={
                 datos.kpis.semanasBajoObjetivo > 0
-                  ? `Faltan ${horas.format(datos.kpis.horasFaltantesParaObjetivo)} h en total`
+                  ? `${datos.kpis.semanasBajoObjetivo} de ${datos.kpis.semanasConsideradas} semanas bajo el objetivo`
                   : 'Todas las semanas alcanzan el objetivo'
               }
-              aviso={datos.kpis.semanasBajoObjetivo > 0}
-              enteroSinUnidad
+              aviso={datos.kpis.horasFaltantesParaObjetivo > 0}
             />
           </div>
 
@@ -513,73 +511,6 @@ export function VistaSemanal({ contexto, onParametrosCambiados }: Props) {
             </div>
           </section>
 
-          <section className="panel">
-            <h2>Detalle semanal</h2>
-            <div className="tabla-envoltorio" style={{ maxHeight: 420 }}>
-              <table className="datos">
-                <thead>
-                  <tr>
-                    <th>Semana</th>
-                    <th>Capacidad (h)</th>
-                    <th>Ocupadas (h)</th>
-                    <th>Libres (h)</th>
-                    <th>% ocupacion</th>
-                    <th>Objetivo (h)</th>
-                    <th>Falta p/ objetivo (h)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filas.map((f) => (
-                    <tr
-                      key={f.semana}
-                      className={f.esSemanaActual ? 'actual' : !f.esFutura ? 'pasada' : undefined}
-                    >
-                      <td>
-                        {formatearFecha(f.semana)}
-                        {f.esSemanaActual && ' · en curso'}
-                      </td>
-                      <td>{horas.format(f.capacidadTotal)}</td>
-                      <td>{horas.format(f.horasOcupadas)}</td>
-                      <td>{horas.format(f.horasLibres)}</td>
-                      <td>
-                        {f.capacidadTotal <= 0
-                          ? '—'
-                          : `${horasFinas.format((f.horasOcupadas / f.capacidadTotal) * 100)} %`}
-                      </td>
-                      <td>{horas.format(f.objetivoHoras)}</td>
-                      <td className={f.bajoObjetivo ? 'bajo' : undefined}>
-                        {f.bajoObjetivo ? horas.format(f.horasFaltantesParaObjetivo) : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                  {filas.length === 0 && (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                        {cargando ? 'Calculando...' : 'El filtro no deja ninguna semana.'}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-                {filas.length > 0 && (
-                  <tfoot>
-                    <tr className="fila-total">
-                      <td>Total del periodo filtrado</td>
-                      <td>{horas.format(datos.kpis.capacidadTotal)}</td>
-                      <td>{horas.format(datos.kpis.horasOcupadas)}</td>
-                      <td>{horas.format(datos.kpis.horasPorVender)}</td>
-                      <td>
-                        {datos.kpis.capacidadTotal <= 0
-                          ? '—'
-                          : `${horasFinas.format(datos.kpis.porcentajeOcupacion)} %`}
-                      </td>
-                      <td>{horas.format(datos.kpis.objetivoHoras)}</td>
-                      <td>{horas.format(datos.kpis.horasFaltantesParaObjetivo)}</td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
-          </section>
         </>
       )}
 
