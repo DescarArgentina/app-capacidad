@@ -183,6 +183,16 @@ esto, y que resuelve la tensión entre las secciones 6 y 8 (el pendiente P3):
    pasar en cotizaciones (7.2), donde se muestra el exceso como alerta.
 4. Lo que la persona no reservó por asignación directa alimenta el **pool** de su área (D12).
 
+**Corrección de datos aplicada (2026-09-15):** el caso real de Alejandro Carreras (0,01 en
+Shapecorp + 0,99 en PRODISMO) quedaba con Shapecorp permanentemente hambreado, porque PRODISMO
+reservaba el 99 % de forma abierta (sin `fecha_hasta`) aunque sus 34 h ya estaban agotadas (fecha
+estimada de fin: 2026-08-25). Intención confirmada por el usuario: *"mientras comparta con otro
+proyecto sea de prioridad muy baja, pero después cuando deja de compartir puede consumir las horas
+normalmente"*. Se aplicó cortando ambas asignaciones el 2026-08-25 y creando una asignación nueva de
+Shapecorp desde el 2026-08-26 sin peso (dedicación exclusiva). Verificado en vivo: Shapecorp pasó de
+17 h ocupadas / "no llega en el horizonte" a 50 h ocupadas / fin estimado 16/09/2026, coincidiendo
+exacto con la captura de Power BI de referencia del usuario.
+
 **Confirmado por el usuario:**
 
 - Sin peso significa 1 (dedicación exclusiva). Si esa persona está asignada a más de un proyecto sin
