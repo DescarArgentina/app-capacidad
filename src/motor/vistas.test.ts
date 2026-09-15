@@ -881,6 +881,30 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
     const filas = filasGantt(d, r, FILTRO_GANTT_VACIO);
     expect(filas.every((f) => /^\d{4}-\d{2}-\d{2}$/.test(f.fechaFin))).toBe(true);
   });
+
+  it('respeta la fecha_hasta propia de la asignacion, aunque el proyecto siga despues con otra (D18)', () => {
+    // Bug real encontrado en validacion: una persona puede tener dos asignaciones al
+    // mismo proyecto en momentos distintos (una fase de baja prioridad, cortada, y
+    // despues una exclusiva). Cada tramo tiene que cerrar donde realmente cerro esa
+    // asignacion, no donde el motor estima que termina el proyecto en general.
+    const conDosTramos = datos({
+      colaboradores: [colaborador('juan')],
+      // Nunca agota sus horas en el horizonte: fechaFinReal y fechaFinEstimada quedan
+      // null, para forzar que la fecha de fin de cada tramo salga de otro lado.
+      proyectos: [proyecto('p1', { horasTotales: 999_999, fechaDeadline: '2026-06-01' })],
+      asignaciones: [
+        { ...asignacion('a1', 'juan', 'p1', 0.01), fechaHasta: '2026-02-02' },
+        { ...asignacion('a2', 'juan', 'p1', null), fechaDesde: '2026-02-09' },
+      ],
+    });
+    const r = calcularModoReal(conDosTramos, { hoy: W1, horizonteSemanas: 26 });
+    const filas = filasGantt(conDosTramos, r, FILTRO_GANTT_VACIO).sort((a, b) =>
+      a.fechaInicio.localeCompare(b.fechaInicio),
+    );
+    expect(filas).toHaveLength(2);
+    expect(filas[0]!.fechaFin).toBe('2026-02-02'); // el corte propio del primer tramo
+    expect(filas[1]!.fechaFin).toBe('2026-06-01'); // sin corte propio: cae al deadline del item
+  });
 });
 
 // ===========================================================================

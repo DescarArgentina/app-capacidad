@@ -609,9 +609,14 @@ export function filasGantt(
     const fechaInicio =
       diferenciaEnDias(asignacion.fechaDesde, item.fechaInicio) > 0 ? asignacion.fechaDesde : item.fechaInicio;
     const fechaFin =
+      // La fecha de corte de ESTA asignación (cuando está cargada) es el dato mas
+      // especifico: una persona puede tener varias asignaciones al mismo proyecto en
+      // el tiempo (por ejemplo, una fase de baja prioridad seguida de una exclusiva,
+      // D18), y cada tramo tiene que cerrar donde realmente cerro, no donde termina
+      // el proyecto en general.
+      asignacion.fechaHasta ??
       item.fechaFinReal ??
       item.fechaFinEstimada ??
-      asignacion.fechaHasta ??
       item.fechaDeadline ??
       // Ultimo respaldo: una semana de barra visible, para no dejar una fecha de fin
       // sin ningun dato con que calcularla (evita una barra de ancho cero o invalida).
