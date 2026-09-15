@@ -915,18 +915,31 @@ function armarResultadoItem(estado: EstadoItem): ResultadoItem {
   let horasFaltantesParaDeadline = 0;
 
   if (item.fechaDeadline !== null) {
-    horasFaltantesParaDeadline = Math.max(
-      0,
-      item.horasTotales - acumuladoHasta(estado, item.fechaDeadline),
-    );
-    if (estado.fechaFinEstimada === null) {
-      // Sin fecha de fin dentro del horizonte, no llega: no se disimula (sección 19).
-      cumpleDeadline = false;
-      semanasAtraso = null;
-    } else {
-      const diasAtraso = diferenciaEnDias(item.fechaDeadline, estado.fechaFinEstimada);
+    if (item.fechaFinReal !== null) {
+      // D20: un proyecto terminado ya tiene una fecha de cierre real y conocida. Si
+      // cerró sin agotar sus horas presupuestadas (el caso normal), el motor nunca le
+      // calcula una `fechaFinEstimada` (esa cuenta es solo para items que sí las agotan),
+      // así que el cumplimiento se mide contra la fecha real, no contra una estimación
+      // que nunca vino. No hay "horas extra necesarias" que calcular: ya no hay nada
+      // pendiente de hacer.
+      horasFaltantesParaDeadline = 0;
+      const diasAtraso = diferenciaEnDias(item.fechaDeadline, item.fechaFinReal);
       cumpleDeadline = diasAtraso <= 0;
       semanasAtraso = diasAtraso <= 0 ? 0 : Math.ceil(diasAtraso / 7);
+    } else {
+      horasFaltantesParaDeadline = Math.max(
+        0,
+        item.horasTotales - acumuladoHasta(estado, item.fechaDeadline),
+      );
+      if (estado.fechaFinEstimada === null) {
+        // Sin fecha de fin dentro del horizonte, no llega: no se disimula (sección 19).
+        cumpleDeadline = false;
+        semanasAtraso = null;
+      } else {
+        const diasAtraso = diferenciaEnDias(item.fechaDeadline, estado.fechaFinEstimada);
+        cumpleDeadline = diasAtraso <= 0;
+        semanasAtraso = diasAtraso <= 0 ? 0 : Math.ceil(diasAtraso / 7);
+      }
     }
   }
 

@@ -623,6 +623,41 @@ describe('proyectos terminados (D20)', () => {
     const r = calcularModoReal(d, OPCIONES);
     expect(semanaDeItem(r, 'p1', W1)!.horasTotales).toBeCloseTo(27, 9); // 3 dias x 9 h
   });
+
+  it('cumple la fecha limite midiendo contra el cierre real, aunque cerro sin agotar sus horas', () => {
+    // Bug real encontrado en validacion: cuando el proyecto termina sin agotar el
+    // presupuesto (el caso normal, D20), `fechaFinEstimada` nunca se calcula (esa
+    // cuenta es solo para items que si agotan sus horas) y el motor confundia "no hay
+    // estimacion" con "no llega": marcaba incumplido a un proyecto que en realidad ya
+    // habia cerrado a tiempo.
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', { horasTotales: 4500, fechaFinReal: '2026-01-09', fechaDeadline: '2026-01-16' }),
+      ],
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+    const p1 = calcularModoReal(d, OPCIONES).items[0]!;
+    expect(p1.fechaFinEstimada).toBeNull(); // nunca agoto el presupuesto: no hay estimacion
+    expect(p1.cumpleDeadline).toBe(true); // pero cerro (real) antes del deadline
+    expect(p1.semanasAtraso).toBe(0);
+    expect(p1.horasFaltantesParaDeadline).toBe(0); // ya termino: no hay nada mas que hacer
+  });
+
+  it('no cumple la fecha limite si el cierre real quedo despues del deadline', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', { horasTotales: 4500, fechaFinReal: '2026-01-16', fechaDeadline: '2026-01-09' }),
+      ],
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+    const p1 = calcularModoReal(d, OPCIONES).items[0]!;
+    expect(p1.cumpleDeadline).toBe(false);
+    expect(p1.semanasAtraso).toBeGreaterThan(0);
+    // Ya cerro: no hay "horas extra" retroactivas que calcular, es un hecho consumado.
+    expect(p1.horasFaltantesParaDeadline).toBe(0);
+  });
 });
 
 // ===========================================================================
