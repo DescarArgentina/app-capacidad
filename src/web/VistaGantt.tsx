@@ -126,6 +126,21 @@ export function VistaGantt({ contexto }: Props) {
     el.scrollLeft = Math.max(0, xHoy - el.clientWidth / 3);
   }, [datos, xDe, contexto.semanaActual]);
 
+  // La barra de scroll horizontal nativa de gantt-pistas le come altura propia (varia
+  // segun SO/navegador: 0 con scrollbars superpuestas, ~15px con las clasicas de
+  // Windows). Como gantt-pistas ya no puede scrollear verticalmente por su cuenta
+  // (tiene que pasar siempre por gantt-envoltorio), gantt-nombres y gantt-pistas
+  // reciben la MISMA altura explicita (en vez de depender del stretch de flexbox, que
+  // con overflow-y:hidden en un lado y overflow:visible en el otro daba alturas
+  // distintas y recortaba la ultima fila).
+  const [altoScrollbarHorizontal, setAltoScrollbarHorizontal] = useState(0);
+  useLayoutEffect(() => {
+    const el = pistasRef.current;
+    if (el === null) return;
+    setAltoScrollbarHorizontal(el.offsetHeight - el.clientHeight);
+  }, [datos]);
+  const alturaColumnas = ALTO_ENCABEZADO + Math.max(1, filas.length) * ALTO_FILA + altoScrollbarHorizontal;
+
   return (
     <>
       <section className="panel">
@@ -168,7 +183,7 @@ export function VistaGantt({ contexto }: Props) {
         <section className="panel">
           <h2>Proyectos por colaborador ({filas.length})</h2>
           <div className="gantt-envoltorio">
-            <div className="gantt-nombres">
+            <div className="gantt-nombres" style={{ height: alturaColumnas }}>
               <div className="gantt-espaciador" style={{ height: ALTO_ENCABEZADO }} />
               {filas.map((f, i) => (
                 <div
@@ -187,7 +202,7 @@ export function VistaGantt({ contexto }: Props) {
               )}
             </div>
 
-            <div className="gantt-pistas" ref={pistasRef}>
+            <div className="gantt-pistas" ref={pistasRef} style={{ height: alturaColumnas }}>
               <div style={{ width: anchoTotal, position: 'relative' }}>
                 <div className="gantt-ticks" style={{ height: ALTO_ENCABEZADO }}>
                   {ticks.map((t) => (
