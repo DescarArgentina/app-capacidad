@@ -904,6 +904,13 @@ table.datos .fila-total td {
 
 .gantt-pistas {
   overflow-x: auto;
+  /* Sin esto, el navegador infiere "overflow-y: auto" (la especificacion CSS obliga a
+     que el otro eje deje de ser "visible" apenas uno de los dos no lo es) y este panel
+     termina con su PROPIO scroll vertical, independiente del de gantt-nombres: al
+     scrollear con la rueda sobre las barras, los nombres quedan fijos y las barras se
+     desalinean fila por fila. El scroll vertical tiene que pasar siempre por
+     gantt-envoltorio (el contenedor de los dos), nunca por este. */
+  overflow-y: hidden;
   flex: 1;
 }
 
