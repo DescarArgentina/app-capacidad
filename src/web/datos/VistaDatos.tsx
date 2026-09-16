@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { traerTodo, type TodoLosDatos } from './api';
+import { useAutoRefresh } from '../useAutoRefresh';
 import { PanelAsignaciones } from './PanelAsignaciones';
 import { PanelAusencias } from './PanelAusencias';
 import { PanelColaboradores } from './PanelColaboradores';
@@ -52,6 +53,10 @@ export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion }: P
   useEffect(() => {
     void cargar();
   }, [cargar]);
+  // Sección 23: refresca solo en segundo plano (nunca pisa un formulario abierto, que
+  // vive en un estado separado del "borrador" de cada panel) para poder avisar si
+  // alguien más cambió el registro que se está editando en este momento.
+  useAutoRefresh(cargar);
 
   // Depende solo del token, a proposito: dispara la sub-pestaña una vez por pedido,
   // no en cada render (el objeto pedidoEdicionCotizacion cambia de referencia seguido).

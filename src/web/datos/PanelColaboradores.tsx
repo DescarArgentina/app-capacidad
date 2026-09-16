@@ -74,6 +74,12 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
     return (area?.subareas ?? []).map((s) => ({ valor: s.id, etiqueta: s.nombre }));
   }, [datos.areas, borrador.areaId]);
 
+  const conflicto = useMemo(() => {
+    if (borrador.id === null) return false;
+    const actual = datos.colaboradores.find((c) => c.id === borrador.id);
+    return actual !== undefined && actual.modificadoEn !== borrador.modificadoEn;
+  }, [datos.colaboradores, borrador.id, borrador.modificadoEn]);
+
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
     return datos.colaboradores.filter((c) => {
@@ -150,14 +156,15 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
   const pedirBaja = (c: ColaboradorListado): void => {
     onConfirmar({
       titulo: `Dar de baja a ${c.nombre}`,
-      mensaje: `Se va a completar su fecha de baja con ${formatearFecha(hoy)}. El registro NO se borra: se conserva junto con sus ${c.asignaciones} asignacion(es) y su historial de ausencias.`,
-      detalle: 'Despues de la baja, no va a aportar capacidad en las semanas posteriores a esa fecha.',
+      mensaje: `El registro NO se borra: se conserva junto con sus ${c.asignaciones} asignacion(es) y su historial de ausencias.`,
+      detalle: 'Despues de la fecha de baja, no va a aportar capacidad en las semanas posteriores a esa fecha.',
       textoConfirmar: 'Dar de baja',
-      alConfirmar: async () => {
+      campoFecha: { etiqueta: 'Fecha de baja', valorInicial: hoy },
+      alConfirmar: async (fechaBaja) => {
         try {
-          await darDeBajaColaborador(c.id, hoy);
+          await darDeBajaColaborador(c.id, fechaBaja!);
           await onRecargar();
-          setAvisos([`${c.nombre} quedo con fecha de baja ${formatearFecha(hoy)}.`]);
+          setAvisos([`${c.nombre} quedo con fecha de baja ${formatearFecha(fechaBaja!)}.`]);
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -182,6 +189,12 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
       <section className="panel">
         <h2>{borrador.id === null ? 'Nuevo colaborador' : `Editando: ${borrador.nombre}`}</h2>
         <div className="cuerpo">
+          {conflicto && (
+            <div className="mensaje advertencia" style={{ marginBottom: 12 }}>
+              Alguien más modificó este colaborador mientras lo editabas. Si guardás ahora, el
+              cambio no se va a aplicar — recargá la página para ver la versión más reciente.
+            </div>
+          )}
           <Mensajes errores={errores} avisos={avisos} />
 
           <div className="formulario">

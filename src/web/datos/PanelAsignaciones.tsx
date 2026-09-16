@@ -7,7 +7,7 @@
  * detalle de cuánta capacidad libre le queda y por cuánto se excede.
  */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import {
   actualizarAsignacion,
@@ -79,6 +79,12 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     valor: p.id,
     etiqueta: `${p.nombre}${p.fechaFinReal !== null ? ' (terminado)' : ''}`,
   }));
+
+  const conflicto = useMemo(() => {
+    if (borrador.id === null) return false;
+    const actual = datos.asignaciones.find((a) => a.id === borrador.id);
+    return actual !== undefined && actual.modificadoEn !== borrador.modificadoEn;
+  }, [datos.asignaciones, borrador.id, borrador.modificadoEn]);
 
   const asignacionesDeProyectos = datos.asignaciones.filter((a) => a.tipoDestino === 'proyecto');
 
@@ -183,6 +189,12 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       <section className="panel">
         <h2>{borrador.id === null ? 'Nueva asignacion' : 'Editando asignacion'}</h2>
         <div className="cuerpo">
+          {conflicto && (
+            <div className="mensaje advertencia" style={{ marginBottom: 12 }}>
+              Alguien más modificó esta asignación mientras la editabas. Si guardás ahora, el
+              cambio no se va a aplicar — recargá la página para ver la versión más reciente.
+            </div>
+          )}
           <Mensajes errores={errores} avisos={avisos} />
           <div className="formulario">
             <CampoSelect

@@ -81,6 +81,15 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
     return (area?.subareas ?? []).map((s) => ({ valor: s.id, etiqueta: s.nombre }));
   }, [datos.areas, borrador.areaId]);
 
+  // Sección 23: si el auto-refresh de fondo trae una version distinta a la que se esta
+  // editando, avisa en vez de pisarla en silencio al guardar (eso ya lo bloquea el
+  // servidor con 409, pero conviene que se entere antes de terminar de escribir).
+  const conflicto = useMemo(() => {
+    if (borrador.id === null) return false;
+    const actual = datos.proyectos.find((p) => p.id === borrador.id);
+    return actual !== undefined && actual.modificadoEn !== borrador.modificadoEn;
+  }, [datos.proyectos, borrador.id, borrador.modificadoEn]);
+
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
     return datos.proyectos.filter((p) => {
@@ -170,13 +179,14 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
   const pedirCierre = (p: ProyectoListado): void => {
     onConfirmar({
       titulo: `Cerrar "${p.nombre}"`,
-      mensaje: `Se va a completar su fecha de fin real con ${formatearFecha(hoy)}. Despues de esa fecha, el proyecto no consume mas capacidad (D20).`,
+      mensaje: 'Despues de la fecha de fin real, el proyecto no consume mas capacidad (D20).',
       textoConfirmar: 'Cerrar proyecto',
-      alConfirmar: async () => {
+      campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: hoy },
+      alConfirmar: async (fechaFinReal) => {
         try {
-          await cerrarProyecto(p.id, hoy);
+          await cerrarProyecto(p.id, fechaFinReal!);
           await onRecargar();
-          setAvisos([`"${p.nombre}" cerrado el ${formatearFecha(hoy)}.`]);
+          setAvisos([`"${p.nombre}" cerrado el ${formatearFecha(fechaFinReal!)}.`]);
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -211,6 +221,12 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       <section className="panel">
         <h2>{borrador.id === null ? 'Nuevo proyecto' : `Editando: ${borrador.nombre}`}</h2>
         <div className="cuerpo">
+          {conflicto && (
+            <div className="mensaje advertencia" style={{ marginBottom: 12 }}>
+              Alguien más modificó este proyecto mientras lo editabas. Si guardás ahora, el cambio
+              no se va a aplicar — recargá la página para ver la versión más reciente.
+            </div>
+          )}
           <Mensajes errores={errores} avisos={avisos} />
           <div className="formulario">
             <CampoTexto

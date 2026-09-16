@@ -1,6 +1,6 @@
 /** Edición de los parámetros generales del modelo (sección 21). */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { actualizarParametro, ErrorServidor, type ParametroListado, type TodoLosDatos } from './api';
 
@@ -26,18 +26,46 @@ function Fila({
   const [texto, setTexto] = useState(String(parametro.valor));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conflictoValor, setConflictoValor] = useState(false);
+  const valorMostrado = useRef(parametro.valor);
+  const ignorarProximoValor = useRef(false);
 
   const [editandoDescripcion, setEditandoDescripcion] = useState(false);
   const [textoDescripcion, setTextoDescripcion] = useState(parametro.descripcion ?? '');
   const [guardandoDescripcion, setGuardandoDescripcion] = useState(false);
+  const [conflictoDescripcion, setConflictoDescripcion] = useState(false);
+  const descripcionMostrada = useRef(parametro.descripcion);
+  const ignorarProximaDescripcion = useRef(false);
+
+  // Sección 23: si el auto-refresh de fondo trae un valor distinto al que se ve en
+  // pantalla, y hay un cambio sin guardar, no lo pisa en silencio — avisa. Si no habia
+  // ningun cambio propio, sincroniza sin problema (es lo que ya hacia antes). El propio
+  // guardado de esta fila tambien cambia `parametro.valor` al recargar: se ignora esa
+  // vuelta puntual (ver `ignorarProximoValor`) para no marcarse conflicto a si misma.
+  useEffect(() => {
+    if (parametro.valor === valorMostrado.current) return;
+    if (ignorarProximoValor.current) {
+      ignorarProximoValor.current = false;
+    } else {
+      const numeroTexto = Number(texto.replace(',', '.'));
+      const hayEdicionPropia = Number.isFinite(numeroTexto) && numeroTexto !== valorMostrado.current;
+      if (hayEdicionPropia) setConflictoValor(true);
+      else setTexto(String(parametro.valor));
+    }
+    valorMostrado.current = parametro.valor;
+  }, [parametro.valor, texto]);
 
   useEffect(() => {
-    setTexto(String(parametro.valor));
-  }, [parametro.valor]);
-
-  useEffect(() => {
-    setTextoDescripcion(parametro.descripcion ?? '');
-  }, [parametro.descripcion]);
+    if (parametro.descripcion === descripcionMostrada.current) return;
+    if (ignorarProximaDescripcion.current) {
+      ignorarProximaDescripcion.current = false;
+    } else if (editandoDescripcion) {
+      setConflictoDescripcion(true);
+    } else {
+      setTextoDescripcion(parametro.descripcion ?? '');
+    }
+    descripcionMostrada.current = parametro.descripcion;
+  }, [parametro.descripcion, editandoDescripcion]);
 
   const cambio = Number(texto.replace(',', '.')) !== parametro.valor;
 
@@ -51,6 +79,8 @@ function Fila({
     setError(null);
     try {
       await actualizarParametro(parametro.clave, { valor, modificadoEn: parametro.modificadoEn });
+      ignorarProximoValor.current = true;
+      setConflictoValor(false);
       await onGuardado();
     } catch (e) {
       setError((e as ErrorServidor).message);
@@ -64,6 +94,8 @@ function Fila({
     setError(null);
     try {
       await actualizarParametro(parametro.clave, { descripcion: textoDescripcion, modificadoEn: parametro.modificadoEn });
+      ignorarProximaDescripcion.current = true;
+      setConflictoDescripcion(false);
       await onGuardado();
       setEditandoDescripcion(false);
     } catch (e) {
@@ -76,6 +108,7 @@ function Fila({
   const cancelarDescripcion = (): void => {
     setTextoDescripcion(parametro.descripcion ?? '');
     setEditandoDescripcion(false);
+    setConflictoDescripcion(false);
   };
 
   return (
@@ -106,6 +139,12 @@ function Fila({
                 Cancelar
               </button>
             </div>
+            {conflictoDescripcion && (
+              <div style={{ color: '#9a5b12', fontSize: 11.5 }}>
+                Alguien más cambió esta aclaración mientras la editabas. Si guardás ahora, va a
+                fallar — cancelá y volvé a abrirla para ver la versión más reciente.
+              </div>
+            )}
           </div>
         ) : (
           <div
@@ -127,6 +166,11 @@ function Fila({
           onChange={(e) => setTexto(e.target.value)}
           style={{ width: 110, textAlign: 'right' }}
         />
+        {conflictoValor && (
+          <div style={{ color: '#9a5b12', fontSize: 11, marginTop: 3 }}>
+            Alguien más cambió este valor mientras lo editabas. Guardar va a fallar.
+          </div>
+        )}
       </td>
       <td>
         <button

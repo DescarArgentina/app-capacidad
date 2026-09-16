@@ -87,6 +87,12 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
   }, [datos.areas, borrador.areaId]);
   const opcionesEstado: Opcion[] = datos.estadosCotizacion.map((e) => ({ valor: e.nombre, etiqueta: e.nombre }));
 
+  const conflicto = useMemo(() => {
+    if (borrador.id === null) return false;
+    const actual = datos.cotizaciones.find((c) => c.id === borrador.id);
+    return actual !== undefined && actual.modificadoEn !== borrador.modificadoEn;
+  }, [datos.cotizaciones, borrador.id, borrador.modificadoEn]);
+
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
     return datos.cotizaciones.filter(
@@ -208,6 +214,12 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
       <section className="panel">
         <h2>{borrador.id === null ? 'Nueva cotizacion' : `Editando: ${borrador.nombre}`}</h2>
         <div className="cuerpo">
+          {conflicto && (
+            <div className="mensaje advertencia" style={{ marginBottom: 12 }}>
+              Alguien más modificó esta cotización mientras la editabas. Si guardás ahora, el
+              cambio no se va a aplicar — recargá la página para ver la versión más reciente.
+            </div>
+          )}
           <Mensajes errores={errores} avisos={avisos} />
           <div className="formulario">
             <CampoTexto

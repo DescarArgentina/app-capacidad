@@ -64,6 +64,12 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
     .map((c) => ({ valor: c.id, etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})` }));
   const opcionesArea: Opcion[] = datos.areas.map((a) => ({ valor: a.id, etiqueta: a.nombre }));
 
+  const conflicto = useMemo(() => {
+    if (editandoId === null) return false;
+    const actual = datos.ausencias.find((a) => a.id === editandoId);
+    return actual !== undefined && actual.modificadoEn !== modificadoEnEditando;
+  }, [datos.ausencias, editandoId, modificadoEnEditando]);
+
   const limpiarFormulario = (): void => {
     setEditandoId(null);
     setModificadoEnEditando(null);
@@ -203,6 +209,12 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
       <section className="panel">
         <h2>{editandoId === null ? 'Nueva ausencia' : 'Editando ausencia'}</h2>
         <div className="cuerpo">
+          {conflicto && (
+            <div className="mensaje advertencia" style={{ marginBottom: 12 }}>
+              Alguien más modificó esta ausencia mientras la editabas. Si guardás ahora, el
+              cambio no se va a aplicar — recargá la página para ver la versión más reciente.
+            </div>
+          )}
           <Mensajes errores={errores} avisos={avisos} />
 
           {editandoId === null && (

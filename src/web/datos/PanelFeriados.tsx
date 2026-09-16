@@ -1,6 +1,6 @@
 /** Alta y edición de feriados / excepciones semanales (sección 21). Aplican a todos los colaboradores activos. */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import {
   actualizarExcepcion,
@@ -36,6 +36,12 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
   const [guardando, setGuardando] = useState(false);
 
   const { ordenadas, encabezado } = useOrden<ExcepcionListada>(datos.excepciones, 'semana');
+
+  const conflicto = useMemo(() => {
+    if (borrador.id === null) return false;
+    const actual = datos.excepciones.find((e) => e.id === borrador.id);
+    return actual !== undefined && actual.modificadoEn !== borrador.modificadoEn;
+  }, [datos.excepciones, borrador.id, borrador.modificadoEn]);
 
   const editar = (e: ExcepcionListada): void => {
     setBorrador({
@@ -111,6 +117,12 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
       <section className="panel">
         <h2>{borrador.id === null ? 'Nuevo feriado / excepcion semanal' : 'Editando feriado'}</h2>
         <div className="cuerpo">
+          {conflicto && (
+            <div className="mensaje advertencia" style={{ marginBottom: 12 }}>
+              Alguien más modificó este feriado mientras lo editabas. Si guardás ahora, el cambio
+              no se va a aplicar — recargá la página para ver la versión más reciente.
+            </div>
+          )}
           <Mensajes errores={errores} avisos={avisos} />
           <div className="formulario">
             <CampoFecha
