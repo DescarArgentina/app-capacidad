@@ -46,6 +46,7 @@ function horasVacias(datos: TodoLosDatos): Record<string, number | null> {
 export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
   const [modo, setModo] = useState<ModoCarga>('individual');
   const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [modificadoEnEditando, setModificadoEnEditando] = useState<string | null>(null);
   const [colaboradorId, setColaboradorId] = useState<string | null>(null);
   const [colaboradorIds, setColaboradorIds] = useState<string[]>([]);
   const [fecha, setFecha] = useState<string | null>(null);
@@ -65,6 +66,7 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
 
   const limpiarFormulario = (): void => {
     setEditandoId(null);
+    setModificadoEnEditando(null);
     setColaboradorId(null);
     setColaboradorIds([]);
     setFecha(null);
@@ -75,6 +77,7 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
   const editar = (a: AusenciaListada): void => {
     setModo('individual');
     setEditandoId(a.id);
+    setModificadoEnEditando(a.modificadoEn);
     setColaboradorId(a.colaboradorId);
     setFecha(a.semana);
     setHoras({ ...horasVacias(datos), ...a.horasPorTipo });
@@ -115,7 +118,7 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
         await crearAusencia(entrada);
         setAvisos(['Ausencia cargada.']);
       } else {
-        await actualizarAusencia(editandoId, entrada);
+        await actualizarAusencia(editandoId, { ...entrada, modificadoEn: modificadoEnEditando });
         setAvisos(['Ausencia actualizada.']);
       }
       limpiarFormulario();

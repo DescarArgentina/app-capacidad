@@ -47,6 +47,7 @@ interface Borrador {
   modo: Modo;
   porcentaje: number | null; // en pantalla, escala 0-100; se convierte a 0-1 al guardar
   horas: number | null;
+  modificadoEn: string | null;
 }
 
 function vacio(hoy: string): Borrador {
@@ -59,6 +60,7 @@ function vacio(hoy: string): Borrador {
     modo: 'porcentaje',
     porcentaje: null,
     horas: null,
+    modificadoEn: null,
   };
 }
 
@@ -90,6 +92,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       modo: a.modo,
       porcentaje: a.pesoDedicacion !== null ? a.pesoDedicacion * 100 : null,
       horas: a.horasAsignadas,
+      modificadoEn: a.modificadoEn,
     });
     setErrores([]);
     setAvisos([]);
@@ -131,7 +134,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       const resultado =
         borrador.id === null
           ? await crearAsignacion(entrada)
-          : await actualizarAsignacion(borrador.id, entrada);
+          : await actualizarAsignacion(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
       setAvisos(
         resultado.avisos.length > 0
           ? resultado.avisos

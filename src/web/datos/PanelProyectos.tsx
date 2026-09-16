@@ -44,6 +44,8 @@ interface Borrador {
   fechaFinReal: string | null;
   pesoPrioridad: number | null;
   observaciones: string;
+  /** Sección 23: lo que vio esta pantalla al cargar, para detectar si alguien más lo cambió. */
+  modificadoEn: string | null;
 }
 
 function vacio(hoy: string): Borrador {
@@ -60,6 +62,7 @@ function vacio(hoy: string): Borrador {
     fechaFinReal: null,
     pesoPrioridad: null,
     observaciones: '',
+    modificadoEn: null,
   };
 }
 
@@ -110,6 +113,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       fechaFinReal: p.fechaFinReal,
       pesoPrioridad: p.pesoPrioridad,
       observaciones: p.observaciones ?? '',
+      modificadoEn: p.modificadoEn,
     });
     setErrores([]);
     setAvisos([]);
@@ -150,7 +154,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
         await crearProyecto(entrada);
         setAvisos([`Proyecto "${entrada.nombre}" dado de alta.`]);
       } else {
-        await actualizarProyecto(borrador.id, entrada);
+        await actualizarProyecto(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
         setAvisos(['Cambios guardados.']);
       }
       setBorrador(vacio(hoy));

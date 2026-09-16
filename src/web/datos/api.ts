@@ -75,8 +75,10 @@ export const crearSubarea = (areaId: string, nombre: string) =>
 // ---------------------------------------------------------- colaboradores
 export const crearColaborador = (entrada: EntradaColaborador) =>
   enviar<{ id: string }>('/api/datos/colaboradores', 'POST', entrada);
-export const actualizarColaborador = (id: string, entrada: EntradaColaborador) =>
-  enviar<unknown>(`/api/datos/colaboradores/${id}`, 'PUT', entrada);
+export const actualizarColaborador = (
+  id: string,
+  entrada: EntradaColaborador & { modificadoEn?: string | null },
+) => enviar<unknown>(`/api/datos/colaboradores/${id}`, 'PUT', entrada);
 export const darDeBajaColaborador = (id: string, fechaBaja: string) =>
   enviar<unknown>(`/api/datos/colaboradores/${id}/baja`, 'POST', { fechaBaja });
 export const reactivarColaborador = (id: string) =>
@@ -85,8 +87,10 @@ export const reactivarColaborador = (id: string) =>
 // -------------------------------------------------------------- ausencias
 export const crearAusencia = (entrada: EntradaAusencia) =>
   enviar<{ id: string }>('/api/datos/ausencias', 'POST', entrada);
-export const actualizarAusencia = (id: string, entrada: EntradaAusencia) =>
-  enviar<unknown>(`/api/datos/ausencias/${id}`, 'PUT', entrada);
+export const actualizarAusencia = (
+  id: string,
+  entrada: EntradaAusencia & { modificadoEn?: string | null },
+) => enviar<unknown>(`/api/datos/ausencias/${id}`, 'PUT', entrada);
 export const crearAusenciasEnLote = (entrada: {
   colaboradorIds: string[];
   fecha: string;
@@ -98,15 +102,19 @@ export const borrarAusencia = (id: string) => enviar<unknown>(`/api/datos/ausenc
 // ------------------------------------------------------------ excepciones
 export const crearExcepcion = (entrada: EntradaExcepcion) =>
   enviar<{ id: string }>('/api/datos/excepciones', 'POST', entrada);
-export const actualizarExcepcion = (id: string, entrada: EntradaExcepcion) =>
-  enviar<unknown>(`/api/datos/excepciones/${id}`, 'PUT', entrada);
+export const actualizarExcepcion = (
+  id: string,
+  entrada: EntradaExcepcion & { modificadoEn?: string | null },
+) => enviar<unknown>(`/api/datos/excepciones/${id}`, 'PUT', entrada);
 export const borrarExcepcion = (id: string) => enviar<unknown>(`/api/datos/excepciones/${id}`, 'DELETE');
 
 // -------------------------------------------------------------- proyectos
 export const crearProyecto = (entrada: EntradaProyecto) =>
   enviar<{ id: string }>('/api/datos/proyectos', 'POST', entrada);
-export const actualizarProyecto = (id: string, entrada: EntradaProyecto) =>
-  enviar<unknown>(`/api/datos/proyectos/${id}`, 'PUT', entrada);
+export const actualizarProyecto = (
+  id: string,
+  entrada: EntradaProyecto & { modificadoEn?: string | null },
+) => enviar<unknown>(`/api/datos/proyectos/${id}`, 'PUT', entrada);
 export const cerrarProyecto = (id: string, fechaFinReal: string) =>
   enviar<unknown>(`/api/datos/proyectos/${id}/cerrar`, 'POST', { fechaFinReal });
 export const borrarProyecto = (id: string) => enviar<unknown>(`/api/datos/proyectos/${id}`, 'DELETE');
@@ -114,22 +122,28 @@ export const borrarProyecto = (id: string) => enviar<unknown>(`/api/datos/proyec
 // ------------------------------------------------------------ asignaciones
 export const crearAsignacion = (entrada: EntradaAsignacion & { hoy?: string }) =>
   enviar<{ id: string; avisos: string[] }>('/api/datos/asignaciones', 'POST', entrada);
-export const actualizarAsignacion = (id: string, entrada: EntradaAsignacion & { hoy?: string }) =>
-  enviar<{ id: string; avisos: string[] }>(`/api/datos/asignaciones/${id}`, 'PUT', entrada);
+export const actualizarAsignacion = (
+  id: string,
+  entrada: EntradaAsignacion & { hoy?: string; modificadoEn?: string | null },
+) => enviar<{ id: string; avisos: string[] }>(`/api/datos/asignaciones/${id}`, 'PUT', entrada);
 export const borrarAsignacion = (id: string) =>
   enviar<unknown>(`/api/datos/asignaciones/${id}`, 'DELETE');
 
 // ------------------------------------------------------------ cotizaciones
 export const crearCotizacion = (entrada: EntradaCotizacion) =>
   enviar<{ id: string }>('/api/datos/cotizaciones', 'POST', entrada);
-export const actualizarCotizacion = (id: string, entrada: EntradaCotizacion) =>
-  enviar<unknown>(`/api/datos/cotizaciones/${id}`, 'PUT', entrada);
+export const actualizarCotizacion = (
+  id: string,
+  entrada: EntradaCotizacion & { modificadoEn?: string | null },
+) => enviar<unknown>(`/api/datos/cotizaciones/${id}`, 'PUT', entrada);
 export const borrarCotizacion = (id: string) =>
   enviar<unknown>(`/api/datos/cotizaciones/${id}`, 'DELETE');
 
 // ---------------------------------------------------------------- parametros
-export const actualizarParametro = (clave: string, cambios: { valor?: number; descripcion?: string | null }) =>
-  enviar<unknown>(`/api/datos/parametros/${clave}`, 'PUT', cambios);
+export const actualizarParametro = (
+  clave: string,
+  cambios: { valor?: number; descripcion?: string | null; modificadoEn?: string | null },
+) => enviar<unknown>(`/api/datos/parametros/${clave}`, 'PUT', cambios);
 
 export type {
   AreaListada,

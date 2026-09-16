@@ -328,6 +328,10 @@ function escribir(res: express.Response, accion: () => unknown): void {
       res.status(422).json({ error: error.errores.join(' '), errores: error.errores });
       return;
     }
+    if (error instanceof crud.ErrorDeConflicto) {
+      res.status(409).json({ error: error.message });
+      return;
+    }
     res.status(500).json({ error: (error as Error).message });
   }
 }
@@ -343,6 +347,12 @@ function leer<T>(res: express.Response, accion: () => T): void {
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const fechaOpcional = fecha.nullable().default(null);
 const textoOpcional = z.string().trim().min(1).nullable().default(null);
+/**
+ * Sección 23: el `modificado_en` que el cliente vio al abrir el formulario. Si vino,
+ * el UPDATE exige que la fila siga en ese estado; si no vino (undefined), no se
+ * controla nada (compatibilidad con quien todavía no lo manda).
+ */
+const modificadoEnCampo = z.string().nullable().optional();
 
 /** Todo lo que el panel necesita para armar los desplegables y los listados. */
 app.get('/api/datos/todo', (_req, res) => {
@@ -399,6 +409,7 @@ const esquemaColaborador = z.object({
   horasPorSemana: z.number(),
   fechaAlta: fecha,
   fechaBaja: fechaOpcional,
+  modificadoEn: modificadoEnCampo,
 });
 
 app.post('/api/datos/colaboradores', (req, res) => {
@@ -408,7 +419,7 @@ app.post('/api/datos/colaboradores', (req, res) => {
 
 app.put('/api/datos/colaboradores/:id', (req, res) => {
   const entrada = esquemaColaborador.parse(req.body);
-  escribir(res, () => crud.actualizarColaborador(ctx(req), req.params.id, entrada));
+  escribir(res, () => crud.actualizarColaborador(ctx(req), req.params.id, entrada, entrada.modificadoEn));
 });
 
 app.post('/api/datos/colaboradores/:id/baja', (req, res) => {
@@ -426,6 +437,7 @@ const esquemaAusencia = z.object({
   fecha,
   horasPorTipo: z.record(z.string(), z.number()).default({}),
   horasExtra: z.number().default(0),
+  modificadoEn: modificadoEnCampo,
 });
 
 app.post('/api/datos/ausencias', (req, res) => {
@@ -435,7 +447,7 @@ app.post('/api/datos/ausencias', (req, res) => {
 
 app.put('/api/datos/ausencias/:id', (req, res) => {
   const entrada = esquemaAusencia.parse(req.body);
-  escribir(res, () => crud.actualizarAusencia(ctx(req), req.params.id, entrada));
+  escribir(res, () => crud.actualizarAusencia(ctx(req), req.params.id, entrada, entrada.modificadoEn));
 });
 
 app.post('/api/datos/ausencias/lote', (req, res) => {
@@ -459,6 +471,7 @@ const esquemaExcepcion = z.object({
   fecha,
   motivo: z.string(),
   horasADescontar: z.number(),
+  modificadoEn: modificadoEnCampo,
 });
 
 app.post('/api/datos/excepciones', (req, res) => {
@@ -466,7 +479,8 @@ app.post('/api/datos/excepciones', (req, res) => {
 });
 
 app.put('/api/datos/excepciones/:id', (req, res) => {
-  escribir(res, () => crud.actualizarExcepcion(ctx(req), req.params.id, esquemaExcepcion.parse(req.body)));
+  const entrada = esquemaExcepcion.parse(req.body);
+  escribir(res, () => crud.actualizarExcepcion(ctx(req), req.params.id, entrada, entrada.modificadoEn));
 });
 
 app.delete('/api/datos/excepciones/:id', (req, res) => {
@@ -486,6 +500,7 @@ const esquemaProyecto = z.object({
   fechaFinReal: fechaOpcional,
   pesoPrioridad: z.number().nullable().default(null),
   observaciones: textoOpcional,
+  modificadoEn: modificadoEnCampo,
 });
 
 app.post('/api/datos/proyectos', (req, res) => {
@@ -493,7 +508,8 @@ app.post('/api/datos/proyectos', (req, res) => {
 });
 
 app.put('/api/datos/proyectos/:id', (req, res) => {
-  escribir(res, () => crud.actualizarProyecto(ctx(req), req.params.id, esquemaProyecto.parse(req.body)));
+  const entrada = esquemaProyecto.parse(req.body);
+  escribir(res, () => crud.actualizarProyecto(ctx(req), req.params.id, entrada, entrada.modificadoEn));
 });
 
 app.post('/api/datos/proyectos/:id/cerrar', (req, res) => {
@@ -516,19 +532,27 @@ const esquemaAsignacion = z.object({
   pesoDedicacion: z.number().nullable().default(null),
   horasAsignadas: z.number().nullable().default(null),
   hoy: fecha.optional(),
+  modificadoEn: modificadoEnCampo,
 });
 
 app.post('/api/datos/asignaciones', (req, res) => {
-  const { hoy, ...entrada } = esquemaAsignacion.parse(req.body);
+  const { hoy, modificadoEn: _modificadoEn, ...entrada } = esquemaAsignacion.parse(req.body);
   escribir(res, () =>
     crud.guardarAsignacion(ctx(req), datosVigentes(), entrada, hoy ?? hoyPorOmision()),
   );
 });
 
 app.put('/api/datos/asignaciones/:id', (req, res) => {
-  const { hoy, ...entrada } = esquemaAsignacion.parse(req.body);
+  const { hoy, modificadoEn, ...entrada } = esquemaAsignacion.parse(req.body);
   escribir(res, () =>
-    crud.guardarAsignacion(ctx(req), datosVigentes(), entrada, hoy ?? hoyPorOmision(), req.params.id),
+    crud.guardarAsignacion(
+      ctx(req),
+      datosVigentes(),
+      entrada,
+      hoy ?? hoyPorOmision(),
+      req.params.id,
+      modificadoEn,
+    ),
   );
 });
 
@@ -550,6 +574,7 @@ const esquemaCotizacion = z.object({
   probabilidadIngreso: z.number().nullable().default(null),
   estado: z.string(),
   observaciones: textoOpcional,
+  modificadoEn: modificadoEnCampo,
 });
 
 app.post('/api/datos/cotizaciones', (req, res) => {
@@ -557,8 +582,9 @@ app.post('/api/datos/cotizaciones', (req, res) => {
 });
 
 app.put('/api/datos/cotizaciones/:id', (req, res) => {
+  const entrada = esquemaCotizacion.parse(req.body);
   escribir(res, () =>
-    crud.actualizarCotizacion(ctx(req), req.params.id, esquemaCotizacion.parse(req.body)),
+    crud.actualizarCotizacion(ctx(req), req.params.id, entrada, entrada.modificadoEn),
   );
 });
 
@@ -574,9 +600,15 @@ app.post('/api/datos/cotizaciones/:id/convertir', (req, res) => {
 // -------------------------------------------------------------- parametros
 app.put('/api/datos/parametros/:clave', (req, res) => {
   const cuerpo = z
-    .object({ valor: z.number().optional(), descripcion: z.string().nullable().optional() })
+    .object({
+      valor: z.number().optional(),
+      descripcion: z.string().nullable().optional(),
+      modificadoEn: modificadoEnCampo,
+    })
     .parse(req.body);
-  escribir(res, () => crud.actualizarParametro(ctx(req), req.params.clave, cuerpo));
+  escribir(res, () =>
+    crud.actualizarParametro(ctx(req), req.params.clave, cuerpo, cuerpo.modificadoEn),
+  );
 });
 
 // Traduce los errores de validacion de entrada de zod en respuestas legibles.

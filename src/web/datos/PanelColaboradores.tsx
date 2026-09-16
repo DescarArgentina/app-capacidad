@@ -41,6 +41,7 @@ interface Borrador {
   horasPorSemana: number | null;
   fechaAlta: string | null;
   fechaBaja: string | null;
+  modificadoEn: string | null;
 }
 
 function borradorVacio(hoy: string): Borrador {
@@ -52,6 +53,7 @@ function borradorVacio(hoy: string): Borrador {
     horasPorSemana: 45,
     fechaAlta: hoy,
     fechaBaja: null,
+    modificadoEn: null,
   };
 }
 
@@ -96,6 +98,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
       horasPorSemana: c.horasPorSemana,
       fechaAlta: c.fechaAlta,
       fechaBaja: c.fechaBaja,
+      modificadoEn: c.modificadoEn,
     });
     setErrores([]);
     setAvisos([]);
@@ -131,7 +134,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
         await crearColaborador(entrada);
         setAvisos([`Se dio de alta a ${entrada.nombre}.`]);
       } else {
-        await actualizarColaborador(borrador.id, entrada);
+        await actualizarColaborador(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
         setAvisos([`Se guardaron los cambios de ${entrada.nombre}.`]);
       }
       setBorrador(borradorVacio(hoy));

@@ -50,7 +50,7 @@ function Fila({
     setGuardando(true);
     setError(null);
     try {
-      await actualizarParametro(parametro.clave, { valor });
+      await actualizarParametro(parametro.clave, { valor, modificadoEn: parametro.modificadoEn });
       await onGuardado();
     } catch (e) {
       setError((e as ErrorServidor).message);
@@ -63,7 +63,7 @@ function Fila({
     setGuardandoDescripcion(true);
     setError(null);
     try {
-      await actualizarParametro(parametro.clave, { descripcion: textoDescripcion });
+      await actualizarParametro(parametro.clave, { descripcion: textoDescripcion, modificadoEn: parametro.modificadoEn });
       await onGuardado();
       setEditandoDescripcion(false);
     } catch (e) {

@@ -50,6 +50,7 @@ interface Borrador {
   probabilidadIngreso: number | null;
   estado: string;
   observaciones: string;
+  modificadoEn: string | null;
 }
 
 function vacio(hoy: string, estadoInicial: string): Borrador {
@@ -67,6 +68,7 @@ function vacio(hoy: string, estadoInicial: string): Borrador {
     probabilidadIngreso: null,
     estado: estadoInicial,
     observaciones: '',
+    modificadoEn: null,
   };
 }
 
@@ -111,6 +113,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
       probabilidadIngreso: c.probabilidadIngreso,
       estado: c.estado,
       observaciones: c.observaciones ?? '',
+      modificadoEn: c.modificadoEn,
     });
     setErrores([]);
     setAvisos([]);
@@ -160,7 +163,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
         await crearCotizacion(entrada);
         setAvisos([`Cotizacion "${entrada.nombre}" cargada.`]);
       } else {
-        await actualizarCotizacion(borrador.id, entrada);
+        await actualizarCotizacion(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
         setAvisos(['Cambios guardados.']);
       }
       setBorrador(vacio(hoy, estadoInicial));

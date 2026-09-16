@@ -24,9 +24,10 @@ interface Borrador {
   fecha: string | null;
   motivo: string;
   horasADescontar: number | null;
+  modificadoEn: string | null;
 }
 
-const VACIO: Borrador = { id: null, fecha: null, motivo: '', horasADescontar: 9 };
+const VACIO: Borrador = { id: null, fecha: null, motivo: '', horasADescontar: 9, modificadoEn: null };
 
 export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
   const [borrador, setBorrador] = useState<Borrador>(VACIO);
@@ -37,7 +38,13 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
   const { ordenadas, encabezado } = useOrden<ExcepcionListada>(datos.excepciones, 'semana');
 
   const editar = (e: ExcepcionListada): void => {
-    setBorrador({ id: e.id, fecha: e.semana, motivo: e.motivo, horasADescontar: e.horasADescontar });
+    setBorrador({
+      id: e.id,
+      fecha: e.semana,
+      motivo: e.motivo,
+      horasADescontar: e.horasADescontar,
+      modificadoEn: e.modificadoEn,
+    });
     setErrores([]);
     setAvisos([]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -68,7 +75,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
         await crearExcepcion(entrada);
         setAvisos(['Feriado cargado. Se aplica a todos los colaboradores activos esa semana.']);
       } else {
-        await actualizarExcepcion(borrador.id, entrada);
+        await actualizarExcepcion(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
         setAvisos(['Feriado actualizado.']);
       }
       setBorrador(VACIO);
