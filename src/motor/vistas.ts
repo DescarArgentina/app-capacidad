@@ -16,7 +16,6 @@
 import { diferenciaEnDias, sumarDias, trimestreDe } from './calendario';
 import {
   partesDeClavePool,
-  type ResultadoColaborador,
   type ResultadoItem,
   type ResultadoMotor,
   type SemanaDeItem,
@@ -772,50 +771,3 @@ export function impactoEnProyectosReales(
     .sort((a, b) => (b.diasDeDiferencia ?? 0) - (a.diasDeDiferencia ?? 0));
 }
 
-export interface FilaImpactoColaborador {
-  colaboradorId: string;
-  nombre: string;
-  area: string;
-  subarea: string | null;
-  /** Ocupación pico (0..1+, D9: sin tope) en todo el horizonte calculado, sin cotizaciones. */
-  ocupacionPicoSinCotizaciones: number;
-  /** Ocupación pico con las cotizaciones seleccionadas incorporadas. */
-  ocupacionPicoConCotizaciones: number;
-  /** Semanas en las que incorporar las cotizaciones deja a la persona sobreasignada. */
-  semanasSobreasignado: number;
-}
-
-/**
- * Impacto por colaborador de incorporar las cotizaciones seleccionadas (secciones 7.2
- * y 12). Usa `demanda` (lo que piden las asignaciones directas, que puede pasar de 1)
- * y no `ocupacion` (que el motor tapa en 1) para no esconder el exceso: la
- * sobreasignación por cotizaciones nunca bloquea (D9), solo se muestra como alerta.
- */
-export function impactoPorColaborador(
-  datos: DatosModelo,
-  resultadoSinCotizaciones: ResultadoMotor,
-  resultadoConCotizaciones: ResultadoMotor,
-): FilaImpactoColaborador[] {
-  const activos = new Set(
-    datos.colaboradores.filter((c) => c.fechaBaja === null).map((c) => c.id),
-  );
-  const pico = (colaborador: ResultadoColaborador): number =>
-    colaborador.porSemana.reduce((max, s) => Math.max(max, s.demanda), 0);
-  const sinPorId = new Map(resultadoSinCotizaciones.colaboradores.map((c) => [c.id, c]));
-
-  return resultadoConCotizaciones.colaboradores
-    .filter((c) => activos.has(c.id))
-    .map((con) => {
-      const sin = sinPorId.get(con.id);
-      return {
-        colaboradorId: con.id,
-        nombre: con.nombre,
-        area: con.area,
-        subarea: con.subarea,
-        ocupacionPicoSinCotizaciones: sin !== undefined ? pico(sin) : 0,
-        ocupacionPicoConCotizaciones: pico(con),
-        semanasSobreasignado: con.porSemana.filter((s) => s.sobreasignado).length,
-      };
-    })
-    .sort((a, b) => b.ocupacionPicoConCotizaciones - a.ocupacionPicoConCotizaciones);
-}

@@ -9,7 +9,6 @@ import type {
   FilaCotizacion,
   FilaDetalleProyecto,
   FilaGantt,
-  FilaImpactoColaborador,
   FilaImpactoProyecto,
   FilaPivotFactor,
   FiltroGantt,
@@ -149,7 +148,6 @@ export interface RespuestaCotizaciones {
   cotizaciones: FilaCotizacion[];
   semanal: ResumenSemanal;
   impactoProyectos: FilaImpactoProyecto[];
-  impactoColaboradores: FilaImpactoColaborador[];
   alertasSobreasignacion: AlertaSobreasignacion[];
 }
 

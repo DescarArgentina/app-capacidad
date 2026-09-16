@@ -19,7 +19,6 @@ import {
   filasCotizaciones,
   filasGantt,
   impactoEnProyectosReales,
-  impactoPorColaborador,
   opcionesDeFiltro,
   pivotFactorEstacionalPorArea,
   resumenSemanal,
@@ -275,7 +274,6 @@ app.post('/api/vista/cotizaciones', (req, res) => {
     cotizaciones: filasCotizaciones(datos, conCotizaciones, cotizacionesSeleccionadas),
     semanal: resumenSemanal(conCotizaciones, filtro, objetivo),
     impactoProyectos: impactoEnProyectosReales(sinCotizaciones, conCotizaciones),
-    impactoColaboradores: impactoPorColaborador(datos, sinCotizaciones, conCotizaciones),
     alertasSobreasignacion: conCotizaciones.alertasSobreasignacion,
   });
 });

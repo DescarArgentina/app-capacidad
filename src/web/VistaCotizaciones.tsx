@@ -37,10 +37,6 @@ function sumarSemanas(semana: string, cantidad: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function formatoOcupacion(v: number): string {
-  return `${(v * 100).toFixed(0)} %`;
-}
-
 function filtroInicial(semanaActual: string): FiltroVista {
   return {
     areas: [],
@@ -164,8 +160,6 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
     if (p.fechaFinEstimadaSinCotizaciones === null && p.fechaFinEstimadaConCotizaciones === null) return false;
     return true;
   });
-  const impactoColaboradores = datos?.impactoColaboradores ?? [];
-
   return (
     <>
       <Confirmacion pedido={confirmacion} onCerrar={() => setConfirmacion(null)} />
@@ -437,54 +431,6 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
                         {seleccionadas.length === 0
                           ? 'Tilda una cotizacion para ver el impacto.'
                           : 'Ningun proyecto real cambia de fecha con la seleccion actual.'}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="panel">
-            <h2>Impacto por colaborador ({impactoColaboradores.length})</h2>
-            <div className="tabla-envoltorio" style={{ maxHeight: 360 }}>
-              <table className="datos">
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left' }}>Colaborador</th>
-                    <th style={{ textAlign: 'left' }}>Area</th>
-                    <th>Ocupacion pico sin cotizaciones</th>
-                    <th>Ocupacion pico con cotizaciones</th>
-                    <th>Alerta</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {impactoColaboradores.map((c) => (
-                    <tr key={c.colaboradorId}>
-                      <td style={{ textAlign: 'left' }}>{c.nombre}</td>
-                      <td style={{ textAlign: 'left' }}>
-                        {c.area}
-                        {c.subarea ? ` - ${c.subarea}` : ''}
-                      </td>
-                      <td>{formatoOcupacion(c.ocupacionPicoSinCotizaciones)}</td>
-                      <td className={c.semanasSobreasignado > 0 ? 'bajo' : undefined}>
-                        {formatoOcupacion(c.ocupacionPicoConCotizaciones)}
-                      </td>
-                      <td>
-                        {c.semanasSobreasignado > 0 ? (
-                          <span className="marca-estado revisar">
-                            Sobreasignado {c.semanasSobreasignado} sem.
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {impactoColaboradores.length === 0 && (
-                    <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                        {cargando ? 'Calculando...' : 'No hay colaboradores activos en el filtro.'}
                       </td>
                     </tr>
                   )}
