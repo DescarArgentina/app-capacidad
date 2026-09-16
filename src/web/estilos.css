@@ -74,6 +74,24 @@ body {
   white-space: nowrap;
 }
 
+.usuario-activo {
+  margin-left: auto;
+  background: var(--fondo);
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--texto-suave);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.usuario-activo:hover {
+  border-color: var(--borde-fuerte);
+  color: var(--texto);
+}
+
 /* -------------------------------------------------------------- navegacion */
 
 .navegacion {

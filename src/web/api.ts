@@ -5,6 +5,7 @@
 
 import type { AlertaSobreasignacion } from '../motor/motor';
 import type { Parametros } from '../motor/tipos';
+import { encabezadoUsuario } from './usuario';
 import type {
   FilaCotizacion,
   FilaDetalleProyecto,
@@ -59,7 +60,7 @@ export interface RespuestaSemanal extends ResumenSemanal {
 
 async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
   const respuesta = await fetch(ruta, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...encabezadoUsuario() },
     ...opciones,
   });
   if (!respuesta.ok) {
@@ -78,6 +79,19 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
 export function traerContexto(hoy?: string): Promise<Contexto> {
   const consulta = hoy === undefined ? '' : `?hoy=${encodeURIComponent(hoy)}`;
   return pedir<Contexto>(`/api/contexto${consulta}`);
+}
+
+export interface UsuarioListado {
+  id: string;
+  nombre: string;
+}
+
+export function listarUsuarios(): Promise<UsuarioListado[]> {
+  return pedir<UsuarioListado[]>('/api/usuarios');
+}
+
+export function crearUsuario(nombre: string): Promise<{ id: string }> {
+  return pedir<{ id: string }>('/api/usuarios', { method: 'POST', body: JSON.stringify({ nombre }) });
 }
 
 export function traerVistaSemanal(args: {

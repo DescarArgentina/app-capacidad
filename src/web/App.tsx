@@ -4,6 +4,8 @@ import type { FiltroVista } from '../motor/vistas';
 import { traerContexto, type Contexto } from './api';
 import logoDescar from './assets/logo-descar.png';
 import { VistaDatos } from './datos/VistaDatos';
+import { SelectorUsuario } from './SelectorUsuario';
+import { leerUsuarioActivo, type UsuarioActivo } from './usuario';
 import { VistaCotizaciones } from './VistaCotizaciones';
 import { VistaDetalleProyectos } from './VistaDetalleProyectos';
 import { VistaGantt } from './VistaGantt';
@@ -53,6 +55,12 @@ interface PedidoEdicionCotizacion {
 }
 
 export function App() {
+  // "Quien sos" (seccion 23): sin contraseña, solo para que los cambios queden
+  // identificados en un servidor compartido. Bloquea la app hasta elegir, y se puede
+  // volver a abrir en cualquier momento desde la cabecera para cambiar de usuario.
+  const [usuarioActivo, setUsuarioActivo] = useState<UsuarioActivo | null>(() => leerUsuarioActivo());
+  const [cambiandoUsuario, setCambiandoUsuario] = useState(false);
+
   const [contexto, setContexto] = useState<Contexto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pestana, setPestana] = useState<Pestana>('tablero');
@@ -95,6 +103,17 @@ export function App() {
     );
   }, []);
 
+  if (usuarioActivo === null || cambiandoUsuario) {
+    return (
+      <SelectorUsuario
+        onListo={(usuario) => {
+          setUsuarioActivo(usuario);
+          setCambiandoUsuario(false);
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <header className="cabecera">
@@ -102,6 +121,14 @@ export function App() {
           <img src={logoDescar} alt="DESCAR Argentina" className="marca-logo" />
           <span className="marca-nombre">Análisis de Capacidad</span>
         </div>
+        <button
+          type="button"
+          className="usuario-activo"
+          onClick={() => setCambiandoUsuario(true)}
+          title="Cambiar de usuario"
+        >
+          {usuarioActivo.nombre}
+        </button>
       </header>
 
       <nav className="navegacion" aria-label="Secciones">

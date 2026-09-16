@@ -27,7 +27,7 @@ import {
   type FiltroVista,
 } from '../motor/vistas';
 import * as crud from './crud';
-import { abrirBase, registrarAuditoria, USUARIO_SISTEMA, type BaseDatos } from './db';
+import { abrirBase, registrarAuditoria, type BaseDatos } from './db';
 import { cargarDatosModelo, cargarParametros, guardarParametro } from './repositorio';
 
 const PUERTO = Number(process.env['PUERTO'] ?? 3001);
@@ -286,12 +286,13 @@ app.put('/api/parametros', (req, res) => {
     return;
   }
   const objetivo = parseado.data.objetivoHorasSemana;
-  guardarParametro(db, 'objetivo_horas_semana', objetivo, USUARIO_SISTEMA);
+  const usuarioId = crud.resolverUsuario(db, req.header('x-usuario-id') ?? undefined);
+  guardarParametro(db, 'objetivo_horas_semana', objetivo, usuarioId);
   registrarAuditoria(db, {
     entidad: 'parametro',
     entidadId: 'objetivo_horas_semana',
     accion: 'edicion',
-    usuarioId: USUARIO_SISTEMA,
+    usuarioId,
     detalle: `Objetivo fijado en ${objetivo} h/semana.`,
   });
   invalidarCache();
@@ -306,7 +307,15 @@ app.get('/api/salud', (_req, res) => {
 // Panel de carga y edicion de datos (seccion 21)
 // ---------------------------------------------------------------------------
 
-const ctx = (): { db: BaseDatos; usuarioId: string } => ({ db, usuarioId: USUARIO_SISTEMA });
+/**
+ * El usuario activo viaja en el header `x-usuario-id` (sección 23): sin contraseña,
+ * solo para saber quien hizo cada cambio. Si no vino o ya no existe, se atribuye al
+ * usuario de sistema en vez de fallar la escritura.
+ */
+const ctx = (req: express.Request): { db: BaseDatos; usuarioId: string } => ({
+  db,
+  usuarioId: crud.resolverUsuario(db, req.header('x-usuario-id') ?? undefined),
+});
 
 /** Envuelve una escritura: valida, invalida el cache y traduce los errores. */
 function escribir(res: express.Response, accion: () => unknown): void {
@@ -355,15 +364,27 @@ app.get('/api/datos/todo', (_req, res) => {
   }));
 });
 
+// ---------------------------------------------------------------- usuarios
+// Sin contraseña (sección 23): solo sirve para que la auditoría y la deteccion de
+// conflictos sepan quien hizo cada cambio en un servidor compartido.
+app.get('/api/usuarios', (_req, res) => {
+  leer(res, () => crud.listarUsuarios(db));
+});
+
+app.post('/api/usuarios', (req, res) => {
+  const cuerpo = z.object({ nombre: z.string() }).parse(req.body);
+  escribir(res, () => crud.crearUsuario(db, cuerpo.nombre));
+});
+
 // ------------------------------------------------------------------ areas
 app.post('/api/datos/areas', (req, res) => {
   const cuerpo = z.object({ nombre: z.string() }).parse(req.body);
-  escribir(res, () => crud.crearArea(ctx(), cuerpo.nombre));
+  escribir(res, () => crud.crearArea(ctx(req), cuerpo.nombre));
 });
 
 app.post('/api/datos/subareas', (req, res) => {
   const cuerpo = z.object({ areaId: z.string(), nombre: z.string() }).parse(req.body);
-  escribir(res, () => crud.crearSubarea(ctx(), cuerpo.areaId, cuerpo.nombre));
+  escribir(res, () => crud.crearSubarea(ctx(req), cuerpo.areaId, cuerpo.nombre));
 });
 
 // ---------------------------------------------------------- colaboradores
@@ -378,21 +399,21 @@ const esquemaColaborador = z.object({
 
 app.post('/api/datos/colaboradores', (req, res) => {
   const entrada = esquemaColaborador.parse(req.body);
-  escribir(res, () => crud.crearColaborador(ctx(), entrada));
+  escribir(res, () => crud.crearColaborador(ctx(req), entrada));
 });
 
 app.put('/api/datos/colaboradores/:id', (req, res) => {
   const entrada = esquemaColaborador.parse(req.body);
-  escribir(res, () => crud.actualizarColaborador(ctx(), req.params.id, entrada));
+  escribir(res, () => crud.actualizarColaborador(ctx(req), req.params.id, entrada));
 });
 
 app.post('/api/datos/colaboradores/:id/baja', (req, res) => {
   const cuerpo = z.object({ fechaBaja: fecha }).parse(req.body);
-  escribir(res, () => crud.darDeBajaColaborador(ctx(), req.params.id, cuerpo.fechaBaja));
+  escribir(res, () => crud.darDeBajaColaborador(ctx(req), req.params.id, cuerpo.fechaBaja));
 });
 
 app.post('/api/datos/colaboradores/:id/reactivar', (req, res) => {
-  escribir(res, () => crud.reactivarColaborador(ctx(), req.params.id));
+  escribir(res, () => crud.reactivarColaborador(ctx(req), req.params.id));
 });
 
 // -------------------------------------------------------------- ausencias
@@ -405,12 +426,12 @@ const esquemaAusencia = z.object({
 
 app.post('/api/datos/ausencias', (req, res) => {
   const entrada = esquemaAusencia.parse(req.body);
-  escribir(res, () => crud.crearAusencia(ctx(), entrada));
+  escribir(res, () => crud.crearAusencia(ctx(req), entrada));
 });
 
 app.put('/api/datos/ausencias/:id', (req, res) => {
   const entrada = esquemaAusencia.parse(req.body);
-  escribir(res, () => crud.actualizarAusencia(ctx(), req.params.id, entrada));
+  escribir(res, () => crud.actualizarAusencia(ctx(req), req.params.id, entrada));
 });
 
 app.post('/api/datos/ausencias/lote', (req, res) => {
@@ -422,11 +443,11 @@ app.post('/api/datos/ausencias/lote', (req, res) => {
       horasExtra: z.number().default(0),
     })
     .parse(req.body);
-  escribir(res, () => crud.crearAusenciasEnLote(ctx(), entrada));
+  escribir(res, () => crud.crearAusenciasEnLote(ctx(req), entrada));
 });
 
 app.delete('/api/datos/ausencias/:id', (req, res) => {
-  escribir(res, () => crud.borrarAusencia(ctx(), req.params.id));
+  escribir(res, () => crud.borrarAusencia(ctx(req), req.params.id));
 });
 
 // ------------------------------------------------------------ excepciones
@@ -437,15 +458,15 @@ const esquemaExcepcion = z.object({
 });
 
 app.post('/api/datos/excepciones', (req, res) => {
-  escribir(res, () => crud.crearExcepcion(ctx(), esquemaExcepcion.parse(req.body)));
+  escribir(res, () => crud.crearExcepcion(ctx(req), esquemaExcepcion.parse(req.body)));
 });
 
 app.put('/api/datos/excepciones/:id', (req, res) => {
-  escribir(res, () => crud.actualizarExcepcion(ctx(), req.params.id, esquemaExcepcion.parse(req.body)));
+  escribir(res, () => crud.actualizarExcepcion(ctx(req), req.params.id, esquemaExcepcion.parse(req.body)));
 });
 
 app.delete('/api/datos/excepciones/:id', (req, res) => {
-  escribir(res, () => crud.borrarExcepcion(ctx(), req.params.id));
+  escribir(res, () => crud.borrarExcepcion(ctx(req), req.params.id));
 });
 
 // -------------------------------------------------------------- proyectos
@@ -464,20 +485,20 @@ const esquemaProyecto = z.object({
 });
 
 app.post('/api/datos/proyectos', (req, res) => {
-  escribir(res, () => crud.crearProyecto(ctx(), esquemaProyecto.parse(req.body)));
+  escribir(res, () => crud.crearProyecto(ctx(req), esquemaProyecto.parse(req.body)));
 });
 
 app.put('/api/datos/proyectos/:id', (req, res) => {
-  escribir(res, () => crud.actualizarProyecto(ctx(), req.params.id, esquemaProyecto.parse(req.body)));
+  escribir(res, () => crud.actualizarProyecto(ctx(req), req.params.id, esquemaProyecto.parse(req.body)));
 });
 
 app.post('/api/datos/proyectos/:id/cerrar', (req, res) => {
   const cuerpo = z.object({ fechaFinReal: fecha }).parse(req.body);
-  escribir(res, () => crud.cerrarProyecto(ctx(), req.params.id, cuerpo.fechaFinReal));
+  escribir(res, () => crud.cerrarProyecto(ctx(req), req.params.id, cuerpo.fechaFinReal));
 });
 
 app.delete('/api/datos/proyectos/:id', (req, res) => {
-  escribir(res, () => crud.borrarProyecto(ctx(), req.params.id));
+  escribir(res, () => crud.borrarProyecto(ctx(req), req.params.id));
 });
 
 // ------------------------------------------------------------ asignaciones
@@ -496,19 +517,19 @@ const esquemaAsignacion = z.object({
 app.post('/api/datos/asignaciones', (req, res) => {
   const { hoy, ...entrada } = esquemaAsignacion.parse(req.body);
   escribir(res, () =>
-    crud.guardarAsignacion(ctx(), datosVigentes(), entrada, hoy ?? hoyPorOmision()),
+    crud.guardarAsignacion(ctx(req), datosVigentes(), entrada, hoy ?? hoyPorOmision()),
   );
 });
 
 app.put('/api/datos/asignaciones/:id', (req, res) => {
   const { hoy, ...entrada } = esquemaAsignacion.parse(req.body);
   escribir(res, () =>
-    crud.guardarAsignacion(ctx(), datosVigentes(), entrada, hoy ?? hoyPorOmision(), req.params.id),
+    crud.guardarAsignacion(ctx(req), datosVigentes(), entrada, hoy ?? hoyPorOmision(), req.params.id),
   );
 });
 
 app.delete('/api/datos/asignaciones/:id', (req, res) => {
-  escribir(res, () => crud.borrarAsignacion(ctx(), req.params.id));
+  escribir(res, () => crud.borrarAsignacion(ctx(req), req.params.id));
 });
 
 // ------------------------------------------------------------ cotizaciones
@@ -528,22 +549,22 @@ const esquemaCotizacion = z.object({
 });
 
 app.post('/api/datos/cotizaciones', (req, res) => {
-  escribir(res, () => crud.crearCotizacion(ctx(), esquemaCotizacion.parse(req.body)));
+  escribir(res, () => crud.crearCotizacion(ctx(req), esquemaCotizacion.parse(req.body)));
 });
 
 app.put('/api/datos/cotizaciones/:id', (req, res) => {
   escribir(res, () =>
-    crud.actualizarCotizacion(ctx(), req.params.id, esquemaCotizacion.parse(req.body)),
+    crud.actualizarCotizacion(ctx(req), req.params.id, esquemaCotizacion.parse(req.body)),
   );
 });
 
 app.delete('/api/datos/cotizaciones/:id', (req, res) => {
-  escribir(res, () => crud.borrarCotizacion(ctx(), req.params.id));
+  escribir(res, () => crud.borrarCotizacion(ctx(req), req.params.id));
 });
 
 /** Convierte una cotizacion en proyecto confirmado, copiando sus datos (seccion 13). */
 app.post('/api/datos/cotizaciones/:id/convertir', (req, res) => {
-  escribir(res, () => crud.convertirCotizacion(ctx(), req.params.id));
+  escribir(res, () => crud.convertirCotizacion(ctx(req), req.params.id));
 });
 
 // -------------------------------------------------------------- parametros
@@ -551,7 +572,7 @@ app.put('/api/datos/parametros/:clave', (req, res) => {
   const cuerpo = z
     .object({ valor: z.number().optional(), descripcion: z.string().nullable().optional() })
     .parse(req.body);
-  escribir(res, () => crud.actualizarParametro(ctx(), req.params.clave, cuerpo));
+  escribir(res, () => crud.actualizarParametro(ctx(req), req.params.clave, cuerpo));
 });
 
 // Traduce los errores de validacion de entrada de zod en respuestas legibles.

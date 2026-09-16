@@ -15,7 +15,7 @@ import {
 } from '../motor/reglas';
 import { lunesDe } from '../motor/calendario';
 import type { DatosModelo, ISODate } from '../motor/tipos';
-import { ahora, nuevoId, registrarAuditoria, type BaseDatos } from './db';
+import { ahora, nuevoId, registrarAuditoria, USUARIO_IMPORTACION, USUARIO_SISTEMA, type BaseDatos } from './db';
 
 export class ErrorDeValidacion extends Error {
   constructor(
@@ -34,6 +34,52 @@ function exigir(errores: string[]): void {
 interface Contexto {
   db: BaseDatos;
   usuarioId: string;
+}
+
+// ---------------------------------------------------------------------------
+// Usuarios (sección 23): identificación sin contraseña, para que la auditoría y
+// la detección de conflictos sepan quién hizo cada cambio en un servidor
+// compartido. No es autenticación real: cualquiera puede elegir cualquier nombre.
+// ---------------------------------------------------------------------------
+
+export interface UsuarioListado {
+  id: string;
+  nombre: string;
+}
+
+/** Los usuarios de sistema no son personas: no se ofrecen en el selector. */
+const USUARIOS_OCULTOS = new Set([USUARIO_SISTEMA, USUARIO_IMPORTACION]);
+
+export function listarUsuarios(db: BaseDatos): UsuarioListado[] {
+  return db
+    .prepare<[], UsuarioListado>('SELECT id, nombre FROM usuario WHERE activo = 1 ORDER BY nombre')
+    .all()
+    .filter((u) => !USUARIOS_OCULTOS.has(u.id));
+}
+
+/** Crea un usuario nuevo, o devuelve el existente si ya hay uno con ese nombre. */
+export function crearUsuario(db: BaseDatos, nombre: string): { id: string } {
+  const limpio = nombre.trim();
+  exigir(limpio === '' ? ['El nombre no puede estar vacio.'] : []);
+  const existente = db
+    .prepare<[string], { id: string }>('SELECT id FROM usuario WHERE nombre = ? AND activo = 1')
+    .get(limpio);
+  if (existente !== undefined) return { id: existente.id };
+
+  const id = nuevoId();
+  db.prepare('INSERT INTO usuario (id, nombre, email, activo, creado_en) VALUES (?, ?, NULL, 1, ?)').run(
+    id,
+    limpio,
+    ahora(),
+  );
+  return { id };
+}
+
+/** Resuelve el usuario que llego en el pedido: si no vino o ya no existe, cae al de sistema. */
+export function resolverUsuario(db: BaseDatos, usuarioId: string | undefined): string {
+  if (usuarioId === undefined || usuarioId.trim() === '') return USUARIO_SISTEMA;
+  const fila = db.prepare<[string], { id: string }>('SELECT id FROM usuario WHERE id = ? AND activo = 1').get(usuarioId);
+  return fila?.id ?? USUARIO_SISTEMA;
 }
 
 // ---------------------------------------------------------------------------

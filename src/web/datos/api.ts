@@ -1,5 +1,6 @@
 /** Cliente del panel de carga y edición (sección 21). */
 
+import { encabezadoUsuario } from '../usuario';
 import type {
   AreaListada,
   AsignacionListada,
@@ -43,7 +44,7 @@ export class ErrorServidor extends Error {
 
 async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
   const respuesta = await fetch(ruta, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...encabezadoUsuario() },
     ...opciones,
   });
   if (!respuesta.ok) {
