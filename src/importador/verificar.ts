@@ -125,7 +125,7 @@ try {
     const etiqueta = `Proyecto "${esperado.nombre}"`;
     comparar(`${etiqueta}.area`, esperado.area, obtenido.area);
     comparar(`${etiqueta}.subarea`, esperado.subarea, obtenido.subarea);
-    compararNumero(`${etiqueta}.horasTotales`, esperado.horasTotales, obtenido.horasTotales);
+    compararNumero(`${etiqueta}.horasTotales`, esperado.horasTotales, obtenido.horasPresupuestadas);
     comparar(`${etiqueta}.fechaInicio`, esperado.fechaInicio, obtenido.fechaInicio);
     comparar(`${etiqueta}.fechaDeadline`, esperado.fechaDeadline, obtenido.fechaDeadline);
     comparar(`${etiqueta}.fechaFinReal`, esperado.fechaFinReal, obtenido.fechaFinReal);

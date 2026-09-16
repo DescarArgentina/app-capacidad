@@ -102,13 +102,16 @@ interface FilaProyecto {
   fecha_deadline: string | null;
   fecha_fin_real: string | null;
   peso_prioridad: number | null;
+  porcentaje_avance: number | null;
+  horas_consumidas: number | null;
 }
 
 export function cargarProyectos(db: BaseDatos): Proyecto[] {
   return db
     .prepare<[], FilaProyecto>(
       `SELECT p.id, p.nombre, p.numero_presupuesto, p.cliente, a.nombre AS area, s.nombre AS subarea,
-              p.horas_totales, p.fecha_inicio, p.fecha_deadline, p.fecha_fin_real, p.peso_prioridad
+              p.horas_totales, p.fecha_inicio, p.fecha_deadline, p.fecha_fin_real, p.peso_prioridad,
+              p.porcentaje_avance, p.horas_consumidas
          FROM proyecto p
          JOIN area a ON a.id = p.area_id
          LEFT JOIN subarea s ON s.id = p.subarea_id
@@ -122,11 +125,16 @@ export function cargarProyectos(db: BaseDatos): Proyecto[] {
       cliente: f.cliente,
       area: f.area,
       subarea: f.subarea,
-      horasTotales: f.horas_totales,
+      // Sigue siendo la misma columna de siempre (horas_totales): solo cambio de
+      // nombre en el codigo, para que quede claro que es el presupuesto fijo, no lo
+      // que usa el motor para repartir capacidad (ver itemDeProyecto en escenario.ts).
+      horasPresupuestadas: f.horas_totales,
       fechaInicio: f.fecha_inicio,
       fechaDeadline: f.fecha_deadline,
       fechaFinReal: f.fecha_fin_real,
       pesoPrioridad: f.peso_prioridad,
+      porcentajeAvance: f.porcentaje_avance,
+      horasConsumidas: f.horas_consumidas,
     }));
 }
 

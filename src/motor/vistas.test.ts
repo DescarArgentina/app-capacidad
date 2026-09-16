@@ -12,11 +12,13 @@ import {
 import {
   claveSubarea,
   detalleProyectos,
+  eficienciaProyecto,
   estadoGantt,
   FILTRO_GANTT_VACIO,
   FILTRO_VACIO,
   filasCotizaciones,
   filasGantt,
+  horasFinalesEstimadas,
   impactoEnProyectosReales,
   opcionesDeFiltro,
   pivotFactorEstacionalPorArea,
@@ -52,11 +54,13 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
     cliente: null,
     area: 'Simulacion',
     subarea: 'Procesos',
-    horasTotales: 4500,
+    horasPresupuestadas: 4500,
     fechaInicio: W1,
     fechaDeadline: null,
     fechaFinReal: null,
     pesoPrioridad: null,
+    porcentajeAvance: null,
+    horasConsumidas: null,
     ...over,
   };
 }
@@ -153,7 +157,7 @@ describe('coherencia con el agregado del motor', () => {
       'con un proyecto que se completa a mitad de semana',
       datos({
         colaboradores: [colaborador('juan'), colaborador('pedro')],
-        proyectos: [proyecto('chico', { horasTotales: 20 }), proyecto('pool')],
+        proyectos: [proyecto('chico', { horasPresupuestadas: 20 }), proyecto('pool')],
         asignaciones: [
           asignacion('a1', 'juan', 'chico', null),
           asignacion('a2', 'pedro', 'chico', null),
@@ -426,7 +430,7 @@ describe('KPIs de la vista 20.1', () => {
   it('las horas por vender son la capacidad no ocupada del periodo', () => {
     const d = datos({
       colaboradores: [colaborador('juan'), colaborador('pedro')],
-      proyectos: [proyecto('p1', { horasTotales: 45 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45 })],
       asignaciones: [asignacion('a1', 'juan', 'p1', null)],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -440,7 +444,7 @@ describe('KPIs de la vista 20.1', () => {
   it('cuenta las semanas por debajo del objetivo', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 45 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45 })],
       asignaciones: [asignacion('a1', 'juan', 'p1', null)],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -455,6 +459,41 @@ describe('KPIs de la vista 20.1', () => {
     const { kpis } = resumenSemanal(r, FILTRO_VACIO, 80);
     expect(kpis.porcentajeOcupacion).toBe(0);
     expect(kpis.horasPorVender).toBe(0);
+  });
+
+  describe('eficiencia del proyecto: solo cuando el filtro deja un unico proyecto', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', { horasPresupuestadas: 1000, porcentajeAvance: 50, horasConsumidas: 450 }),
+        proyecto('p2', { horasPresupuestadas: 800 }), // sin avance cargado todavia
+      ],
+      asignaciones: [
+        asignacion('a1', 'juan', 'p1', null),
+        asignacion('a2', 'juan', 'p2', null),
+      ],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+
+    it('es null sin filtro de proyecto (varios items)', () => {
+      const { kpis } = resumenSemanal(r, FILTRO_VACIO, OBJETIVO);
+      expect(kpis.eficienciaProyecto).toBeNull();
+    });
+
+    it('es null si el filtro deja mas de un proyecto', () => {
+      const { kpis } = resumenSemanal(r, filtro({ itemIds: ['p1', 'p2'] }), OBJETIVO);
+      expect(kpis.eficienciaProyecto).toBeNull();
+    });
+
+    it('trae el valor cuando el filtro deja un unico proyecto con avance cargado', () => {
+      const { kpis } = resumenSemanal(r, filtro({ itemIds: ['p1'] }), OBJETIVO);
+      expect(kpis.eficienciaProyecto).toBeCloseTo((1000 / 900) * 100);
+    });
+
+    it('es null si el unico proyecto filtrado todavia no tiene avance cargado', () => {
+      const { kpis } = resumenSemanal(r, filtro({ itemIds: ['p2'] }), OBJETIVO);
+      expect(kpis.eficienciaProyecto).toBeNull();
+    });
   });
 });
 
@@ -507,9 +546,9 @@ describe('detalleProyectos: traduce sin recalcular (seccion 24.5)', () => {
   const d = datos({
     colaboradores: [colaborador('juan'), colaborador('ana', { area: 'Diseño', subarea: null })],
     proyectos: [
-      proyecto('p1', { horasTotales: 45, fechaDeadline: '2026-01-06' }), // martes: no llega
-      proyecto('term', { horasTotales: 45, fechaFinReal: '2026-01-09' }),
-      proyecto('deDiseño', { area: 'Diseño', subarea: null, horasTotales: 45 }),
+      proyecto('p1', { horasPresupuestadas: 45, fechaDeadline: '2026-01-06' }), // martes: no llega
+      proyecto('term', { horasPresupuestadas: 45, fechaFinReal: '2026-01-09' }),
+      proyecto('deDiseño', { area: 'Diseño', subarea: null, horasPresupuestadas: 45 }),
     ],
     asignaciones: [
       asignacion('a1', 'juan', 'p1', null),
@@ -595,6 +634,69 @@ describe('detalleProyectos: traduce sin recalcular (seccion 24.5)', () => {
     const filas = detalleProyectos(calcularModoReal(conVarios, OPCIONES), FILTRO_VACIO);
     expect(filas.map((f) => f.id)).toEqual(['temprano', 'tarde']);
   });
+
+  it('expone horas presupuestadas/consumidas/avance y calcula finales estimadas y eficiencia', () => {
+    const conAvance = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', { horasPresupuestadas: 1000, porcentajeAvance: 50, horasConsumidas: 450 }),
+        proyecto('p2', { horasPresupuestadas: 800 }), // sin avance cargado todavia
+      ],
+    });
+    const filas = detalleProyectos(calcularModoReal(conAvance, OPCIONES), FILTRO_VACIO);
+
+    const f1 = filas.find((f) => f.id === 'p1')!;
+    expect(f1.horasPresupuestadas).toBe(1000);
+    expect(f1.porcentajeAvance).toBe(50);
+    expect(f1.horasConsumidas).toBe(450);
+    expect(f1.horasFinalesEstimadas).toBe(900); // 450 * 100 / 50
+    expect(f1.eficiencia).toBeCloseTo((1000 / 900) * 100);
+
+    const f2 = filas.find((f) => f.id === 'p2')!;
+    expect(f2.horasPresupuestadas).toBe(800);
+    expect(f2.porcentajeAvance).toBeNull();
+    expect(f2.horasConsumidas).toBeNull();
+    expect(f2.horasFinalesEstimadas).toBeNull();
+    expect(f2.eficiencia).toBeNull();
+  });
+});
+
+describe('horasFinalesEstimadas: hs consumidas * 100 / % avance', () => {
+  it('calcula el proyectado cuando hay avance y consumo cargados', () => {
+    expect(horasFinalesEstimadas({ horasConsumidas: 450, porcentajeAvance: 50 })).toBe(900);
+  });
+
+  it('devuelve null si falta el porcentaje de avance', () => {
+    expect(horasFinalesEstimadas({ horasConsumidas: 450, porcentajeAvance: null })).toBeNull();
+  });
+
+  it('devuelve null si faltan las horas consumidas', () => {
+    expect(horasFinalesEstimadas({ horasConsumidas: null, porcentajeAvance: 50 })).toBeNull();
+  });
+
+  it('devuelve null si el porcentaje de avance es cero o negativo (evita dividir por cero)', () => {
+    expect(horasFinalesEstimadas({ horasConsumidas: 450, porcentajeAvance: 0 })).toBeNull();
+    expect(horasFinalesEstimadas({ horasConsumidas: 450, porcentajeAvance: -10 })).toBeNull();
+  });
+});
+
+describe('eficienciaProyecto: hs presupuestadas / hs finales estimadas * 100', () => {
+  it('calcula la eficiencia cuando hay presupuesto y avance cargados', () => {
+    const eficiencia = eficienciaProyecto({ horasPresupuestadas: 1000, horasConsumidas: 450, porcentajeAvance: 50 });
+    expect(eficiencia).toBeCloseTo((1000 / 900) * 100);
+  });
+
+  it('devuelve null si no hay horas presupuestadas', () => {
+    expect(
+      eficienciaProyecto({ horasPresupuestadas: null, horasConsumidas: 450, porcentajeAvance: 50 }),
+    ).toBeNull();
+  });
+
+  it('devuelve null si todavia no hay avance cargado (horas finales estimadas indefinidas)', () => {
+    expect(
+      eficienciaProyecto({ horasPresupuestadas: 1000, horasConsumidas: null, porcentajeAvance: null }),
+    ).toBeNull();
+  });
 });
 
 // ===========================================================================
@@ -657,7 +759,7 @@ describe('tablaFactoresEstacionales: expone lo que calculo el motor, filtrado', 
 describe('resumenTrimestral: agrupa por trimestre lo que ya calculo el motor', () => {
   const d = datos({
     colaboradores: [colaborador('juan')],
-    proyectos: [proyecto('p1', { horasTotales: 100000 })], // nunca se agota: siempre ocupa el pool
+    proyectos: [proyecto('p1', { horasPresupuestadas: 100000 })], // nunca se agota: siempre ocupa el pool
   });
   const OPCIONES_LARGAS = { hoy: W1, horizonteSemanas: 20 }; // cruza de T2 a T3 (fiscal)
 
@@ -892,7 +994,7 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
       colaboradores: [colaborador('juan')],
       // Nunca agota sus horas en el horizonte: fechaFinReal y fechaFinEstimada quedan
       // null, para forzar que la fecha de fin de cada tramo salga de otro lado.
-      proyectos: [proyecto('p1', { horasTotales: 999_999, fechaDeadline: '2026-06-01' })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 999_999, fechaDeadline: '2026-06-01' })],
       asignaciones: [
         { ...asignacion('a1', 'juan', 'p1', 0.01), fechaHasta: '2026-02-02' },
         { ...asignacion('a2', 'juan', 'p1', null), fechaDesde: '2026-02-09' },
@@ -957,7 +1059,7 @@ describe('impactoEnProyectosReales: efecto de incorporar cotizaciones en la fech
       colaboradores: [colaborador('juan')],
       // 90 h a 45 h/semana sin competencia = 2 semanas; a la mitad del pool (con la
       // cotizacion) = 4 semanas. Ambos casos caen dentro del horizonte de 6 semanas.
-      proyectos: [proyecto('p1', { horasTotales: 90 })], // sin asignacion directa: vive del pool
+      proyectos: [proyecto('p1', { horasPresupuestadas: 90 })], // sin asignacion directa: vive del pool
       cotizaciones: [cotizacion('c1', { horasTotales: 90 })], // misma area/subarea, tambien del pool
     });
     const sinCotizaciones = calcularModoReal(d, OPCIONES);
@@ -983,7 +1085,7 @@ describe('impactoEnProyectosReales: efecto de incorporar cotizaciones en la fech
   it('la diferencia en dias es null cuando alguna de las dos fechas no llega dentro del horizonte', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 999_999 })], // nunca termina en el horizonte calculado
+      proyectos: [proyecto('p1', { horasPresupuestadas: 999_999 })], // nunca termina en el horizonte calculado
       cotizaciones: [cotizacion('c1')],
     });
     const sinCotizaciones = calcularModoReal(d, OPCIONES);

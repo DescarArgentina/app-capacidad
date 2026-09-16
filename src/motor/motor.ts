@@ -109,6 +109,9 @@ export interface ResultadoItem {
   pesoPrioridad: number;
   pesoPrioridadNormalizada: boolean;
   porSemana: SemanaDeItem[];
+  horasPresupuestadas: number | null;
+  porcentajeAvance: number | null;
+  horasConsumidas: number | null;
 }
 
 export interface SemanaDeColaborador {
@@ -994,6 +997,9 @@ function armarResultadoItem(estado: EstadoItem): ResultadoItem {
     pesoPrioridad: item.pesoPrioridad,
     pesoPrioridadNormalizada: item.pesoPrioridadNormalizada,
     porSemana: estado.porSemana,
+    horasPresupuestadas: item.horasPresupuestadas,
+    porcentajeAvance: item.porcentajeAvance,
+    horasConsumidas: item.horasConsumidas,
   };
 }
 

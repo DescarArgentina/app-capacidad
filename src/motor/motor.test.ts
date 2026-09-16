@@ -46,11 +46,13 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
     cliente: null,
     area: 'Simulacion',
     subarea: 'Procesos',
-    horasTotales: 45,
+    horasPresupuestadas: 45,
     fechaInicio: W1,
     fechaDeadline: null,
     fechaFinReal: null,
     pesoPrioridad: null,
+    porcentajeAvance: null,
+    horasConsumidas: null,
     ...over,
   };
 }
@@ -105,8 +107,8 @@ describe('prueba de consistencia obligatoria (secciones 4 y 24.3)', () => {
   const base = datos({
     colaboradores: [colaborador('juan'), colaborador('pedro')],
     proyectos: [
-      proyecto('p1', { horasTotales: 200, pesoPrioridad: 60 }),
-      proyecto('p2', { horasTotales: 200, pesoPrioridad: 20 }),
+      proyecto('p1', { horasPresupuestadas: 200, pesoPrioridad: 60 }),
+      proyecto('p2', { horasPresupuestadas: 200, pesoPrioridad: 20 }),
     ],
     asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.5 })],
     cotizaciones: [
@@ -174,7 +176,7 @@ describe('asignacion sin peso = dedicacion exclusiva (D18)', () => {
   it('una sola asignacion sin peso se lleva el 100 % y no deja nada al pool', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 450 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 450 })],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -190,7 +192,7 @@ describe('asignacion sin peso = dedicacion exclusiva (D18)', () => {
   it('dos asignaciones sin peso se reparten en partes iguales', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 450 }), proyecto('p2', { horasTotales: 450 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 450 }), proyecto('p2', { horasPresupuestadas: 450 })],
       asignaciones: [asignacion('a1', 'juan', 'p1'), asignacion('a2', 'juan', 'p2')],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -204,9 +206,9 @@ describe('asignacion sin peso = dedicacion exclusiva (D18)', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [
-        proyecto('p1', { horasTotales: 450 }),
-        proyecto('p2', { horasTotales: 450 }),
-        proyecto('p3', { horasTotales: 450 }),
+        proyecto('p1', { horasPresupuestadas: 450 }),
+        proyecto('p2', { horasPresupuestadas: 450 }),
+        proyecto('p3', { horasPresupuestadas: 450 }),
       ],
       asignaciones: [
         asignacion('a1', 'juan', 'p1'),
@@ -225,7 +227,7 @@ describe('asignacion con peso explicito: el resto va al pool (D18)', () => {
   it('una sola asignacion al 50 % reserva la mitad y libera la otra mitad', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 450 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 450 })],
       asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.5 })],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -241,8 +243,8 @@ describe('asignacion con peso explicito: el resto va al pool (D18)', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [
-        proyecto('p1', { horasTotales: 450 }),
-        proyecto('pool', { horasTotales: 450 }), // sin asignacion directa
+        proyecto('p1', { horasPresupuestadas: 450 }),
+        proyecto('pool', { horasPresupuestadas: 450 }), // sin asignacion directa
       ],
       asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.5 })],
     });
@@ -255,7 +257,7 @@ describe('asignacion con peso explicito: el resto va al pool (D18)', () => {
   it('un peso explicito y uno sin peso: el vacio se lleva solo lo que sobro', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 450 }), proyecto('p2', { horasTotales: 450 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 450 }), proyecto('p2', { horasPresupuestadas: 450 })],
       asignaciones: [
         asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.3 }),
         asignacion('a2', 'juan', 'p2'),
@@ -271,7 +273,7 @@ describe('asignacion con peso explicito: el resto va al pool (D18)', () => {
   it('un peso chico que nunca compartio con nadie sigue liberando el resto al pool', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 4500 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500 })],
       asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.01 })],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -286,8 +288,8 @@ describe('la sobreviviente de un peso compartido se lleva todo cuando la otra co
     const d = datos({
       colaboradores: [colaborador('alejandro')],
       proyectos: [
-        proyecto('prodismo', { horasTotales: 20 }),
-        proyecto('shapecorp', { horasTotales: 4500 }),
+        proyecto('prodismo', { horasPresupuestadas: 20 }),
+        proyecto('shapecorp', { horasPresupuestadas: 4500 }),
       ],
       asignaciones: [
         asignacion('a1', 'alejandro', 'prodismo', { pesoDedicacion: 0.99 }),
@@ -315,8 +317,8 @@ describe('la sobreviviente de un peso compartido se lleva todo cuando la otra co
     const d = datos({
       colaboradores: [colaborador('alejandro')],
       proyectos: [
-        proyecto('prodismo', { horasTotales: 20 }),
-        proyecto('shapecorp', { horasTotales: 4500 }),
+        proyecto('prodismo', { horasPresupuestadas: 20 }),
+        proyecto('shapecorp', { horasPresupuestadas: 4500 }),
       ],
       asignaciones: [
         asignacion('a1', 'alejandro', 'prodismo', { pesoDedicacion: 0.99 }),
@@ -334,9 +336,9 @@ describe('la sobreviviente de un peso compartido se lleva todo cuando la otra co
     const d = datos({
       colaboradores: [colaborador('martina')],
       proyectos: [
-        proyecto('pA', { horasTotales: 10 }), // concluye rapido
-        proyecto('pB', { horasTotales: 4500 }),
-        proyecto('pC', { horasTotales: 4500 }),
+        proyecto('pA', { horasPresupuestadas: 10 }), // concluye rapido
+        proyecto('pB', { horasPresupuestadas: 4500 }),
+        proyecto('pC', { horasPresupuestadas: 4500 }),
       ],
       asignaciones: [
         asignacion('a1', 'martina', 'pA', { pesoDedicacion: 0.5 }),
@@ -367,7 +369,7 @@ describe('varias personas en un mismo proyecto NO es sobreasignacion (seccion 8.
   it('tres personas al 0,33 dan el 33 % de la capacidad de cada una, y a cada una le quedan 0,67', () => {
     const d = datos({
       colaboradores: [colaborador('juan'), colaborador('pedro'), colaborador('ana')],
-      proyectos: [proyecto('p1', { horasTotales: 4500 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500 })],
       asignaciones: [
         asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.33 }),
         asignacion('a2', 'pedro', 'p1', { pesoDedicacion: 0.33 }),
@@ -391,7 +393,7 @@ describe('varias personas en un mismo proyecto NO es sobreasignacion (seccion 8.
   it('la suma de los porcentajes de distintas personas puede pasar de 100 sin alertar', () => {
     const d = datos({
       colaboradores: [colaborador('juan'), colaborador('pedro')],
-      proyectos: [proyecto('p1', { horasTotales: 4500 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500 })],
       asignaciones: [
         asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.7 }),
         asignacion('a2', 'pedro', 'p1', { pesoDedicacion: 0.7 }),
@@ -408,7 +410,7 @@ describe('sobreasignacion en un escenario con cotizacion (seccion 7.2)', () => {
   it('muestra el exceso sin recortarlo, y reparte proporcionalmente las horas reales', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 4500 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500 })],
       asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.7 })],
       cotizaciones: [
         {
@@ -454,8 +456,8 @@ describe('reparto del pool por prioridad', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [
-        proyecto('p1', { horasTotales: 4500, pesoPrioridad: 60 }),
-        proyecto('p2', { horasTotales: 4500, pesoPrioridad: 20 }),
+        proyecto('p1', { horasPresupuestadas: 4500, pesoPrioridad: 60 }),
+        proyecto('p2', { horasPresupuestadas: 4500, pesoPrioridad: 20 }),
       ],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -467,7 +469,7 @@ describe('reparto del pool por prioridad', () => {
   it('sin peso de prioridad reparte en partes iguales (D11)', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 4500 }), proyecto('p2', { horasTotales: 4500 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500 }), proyecto('p2', { horasPresupuestadas: 4500 })],
     });
     const r = calcularModoReal(d, OPCIONES);
     expect(semanaDeItem(r, 'p1', W1)!.horasPool).toBeCloseTo(22.5, 9);
@@ -478,8 +480,8 @@ describe('reparto del pool por prioridad', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [
-        proyecto('chico', { horasTotales: 5, pesoPrioridad: 90 }),
-        proyecto('grande', { horasTotales: 4500, pesoPrioridad: 10 }),
+        proyecto('chico', { horasPresupuestadas: 5, pesoPrioridad: 90 }),
+        proyecto('grande', { horasPresupuestadas: 4500, pesoPrioridad: 10 }),
       ],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -493,8 +495,8 @@ describe('reparto del pool por prioridad', () => {
     const d = datos({
       colaboradores: [colaborador('juan', { subarea: 'Procesos' })],
       proyectos: [
-        proyecto('propio', { subarea: 'Procesos', horasTotales: 4500 }),
-        proyecto('ajeno', { subarea: 'Analisis Estructural', horasTotales: 4500 }),
+        proyecto('propio', { subarea: 'Procesos', horasPresupuestadas: 4500 }),
+        proyecto('ajeno', { subarea: 'Analisis Estructural', horasPresupuestadas: 4500 }),
       ],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -508,9 +510,9 @@ describe('reparto del pool por prioridad', () => {
       colaboradores: [colaborador('juan', { area: 'Diseño', subarea: null })],
       proyectos: [
         // Proyecto de otra area, con Juan asignado directamente.
-        proyecto('cruzado', { area: 'Simulacion', subarea: 'Procesos', horasTotales: 4500 }),
+        proyecto('cruzado', { area: 'Simulacion', subarea: 'Procesos', horasPresupuestadas: 4500 }),
         // Proyecto del area de Juan, sin asignacion directa.
-        proyecto('propio', { area: 'Diseño', subarea: null, horasTotales: 4500 }),
+        proyecto('propio', { area: 'Diseño', subarea: null, horasPresupuestadas: 4500 }),
       ],
       asignaciones: [asignacion('a1', 'juan', 'cruzado', { pesoDedicacion: 0.6 })],
     });
@@ -571,7 +573,7 @@ describe('fecha estimada de finalizacion, exacta al dia (seccion 10)', () => {
   it('27 h con 9 h por dia terminan el miercoles, no "esa semana"', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 27 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 27 })],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -584,7 +586,7 @@ describe('fecha estimada de finalizacion, exacta al dia (seccion 10)', () => {
   it('45 h con jornada completa terminan el viernes de la primera semana', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 45 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45 })],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -594,12 +596,12 @@ describe('fecha estimada de finalizacion, exacta al dia (seccion 10)', () => {
   it('un proyecto que arranca miercoles tiene menos dias esa semana y termina despues', () => {
     const arrancaLunes = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 45, fechaInicio: '2026-01-05' })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45, fechaInicio: '2026-01-05' })],
       asignaciones: [asignacion('a1', 'juan', 'p1', { fechaDesde: '2026-01-05' })],
     });
     const arrancaMiercoles = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 45, fechaInicio: '2026-01-07' })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45, fechaInicio: '2026-01-07' })],
       asignaciones: [asignacion('a1', 'juan', 'p1', { fechaDesde: '2026-01-07' })],
     });
 
@@ -614,7 +616,7 @@ describe('fecha estimada de finalizacion, exacta al dia (seccion 10)', () => {
   it('se extiende a varias semanas cuando la dedicacion es parcial', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 45 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45 })],
       asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.5 })],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -629,7 +631,7 @@ describe('cumplimiento de la fecha limite (secciones 10 y 20.2)', () => {
   it('un deadline que cae martes solo cuenta lo hecho hasta ese martes', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 45, fechaDeadline: '2026-01-06' })], // martes
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45, fechaDeadline: '2026-01-06' })], // martes
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -645,7 +647,7 @@ describe('cumplimiento de la fecha limite (secciones 10 y 20.2)', () => {
   it('marca que cumple cuando termina antes del deadline', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 18, fechaDeadline: '2026-01-09' })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 18, fechaDeadline: '2026-01-09' })],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const p1 = calcularModoReal(d, OPCIONES).items[0]!;
@@ -658,7 +660,7 @@ describe('cumplimiento de la fecha limite (secciones 10 y 20.2)', () => {
   it('sin deadline cargado no inventa un juicio de cumplimiento', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 18 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 18 })],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const p1 = calcularModoReal(d, OPCIONES).items[0]!;
@@ -669,7 +671,7 @@ describe('cumplimiento de la fecha limite (secciones 10 y 20.2)', () => {
   it('un proyecto que no llega a cubrirse en el horizonte se declara incumplido, no se disimula', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 100000, fechaDeadline: '2026-02-27' })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 100000, fechaDeadline: '2026-02-27' })],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const p1 = calcularModoReal(d, OPCIONES).items[0]!;
@@ -688,7 +690,7 @@ describe('proyectos terminados (D20)', () => {
   it('no consume capacidad despues de la fecha de fin real', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 4500, fechaFinReal: '2026-01-09' })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500, fechaFinReal: '2026-01-09' })],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -701,7 +703,7 @@ describe('proyectos terminados (D20)', () => {
   it('las horas que no llego a consumir simplemente no se consumen', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 4500, fechaFinReal: '2026-01-09' })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500, fechaFinReal: '2026-01-09' })],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const p1 = calcularModoReal(d, OPCIONES).items[0]!;
@@ -713,7 +715,7 @@ describe('proyectos terminados (D20)', () => {
   it('cierra a mitad de semana prorrateando por dias habiles', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 4500, fechaFinReal: '2026-01-07' })], // miercoles
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500, fechaFinReal: '2026-01-07' })], // miercoles
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
     const r = calcularModoReal(d, OPCIONES);
@@ -729,7 +731,7 @@ describe('proyectos terminados (D20)', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [
-        proyecto('p1', { horasTotales: 4500, fechaFinReal: '2026-01-09', fechaDeadline: '2026-01-16' }),
+        proyecto('p1', { horasPresupuestadas: 4500, fechaFinReal: '2026-01-09', fechaDeadline: '2026-01-16' }),
       ],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
@@ -744,7 +746,7 @@ describe('proyectos terminados (D20)', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [
-        proyecto('p1', { horasTotales: 4500, fechaFinReal: '2026-01-16', fechaDeadline: '2026-01-09' }),
+        proyecto('p1', { horasPresupuestadas: 4500, fechaFinReal: '2026-01-16', fechaDeadline: '2026-01-09' }),
       ],
       asignaciones: [asignacion('a1', 'juan', 'p1')],
     });
@@ -764,7 +766,7 @@ describe('dedicacion cargada en horas en lugar de porcentaje (seccion 6)', () =>
   it('cargar 22,5 h sobre una semana de 45 h equivale al 50 %', () => {
     const porHoras = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 450 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 450 })],
       asignaciones: [
         asignacion('a1', 'juan', 'p1', {
           modo: 'horas',
@@ -784,7 +786,7 @@ describe('dedicacion cargada en horas en lugar de porcentaje (seccion 6)', () =>
     const d = datos({
       colaboradores: [colaborador('juan')],
       ausencias: [{ colaboradorId: 'juan', semana: W1, horasPorTipo: { vacaciones: 15 }, horasExtra: 0 }],
-      proyectos: [proyecto('p1', { horasTotales: 450 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 450 })],
       asignaciones: [
         asignacion('a1', 'juan', 'p1', {
           modo: 'horas',
@@ -809,7 +811,7 @@ describe('agregado semanal', () => {
   it('separa horas de proyectos y de cotizaciones, y calcula las libres', () => {
     const d = datos({
       colaboradores: [colaborador('juan'), colaborador('pedro')],
-      proyectos: [proyecto('p1', { horasTotales: 4500 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 4500 })],
       asignaciones: [asignacion('a1', 'juan', 'p1', { pesoDedicacion: 0.5 })],
       cotizaciones: [
         {
@@ -845,7 +847,7 @@ describe('agregado semanal', () => {
   it('marca cuales semanas son futuras respecto de hoy', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
-      proyectos: [proyecto('p1', { horasTotales: 45 })],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45 })],
     });
     const r = calcularModoReal(d, OPCIONES);
     expect(r.agregadoPorSemana.find((a) => a.semana === W1)!.esFutura).toBe(false);

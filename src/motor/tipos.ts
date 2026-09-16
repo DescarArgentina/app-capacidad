@@ -61,13 +61,29 @@ export interface Proyecto {
   cliente: string | null;
   area: string;
   subarea: string | null;
-  horasTotales: number;
+  /**
+   * Presupuesto inicial en horas, tipeado al crear el proyecto (antes se llamaba
+   * "horas totales"). Es fijo: no cambia con el avance ni las horas consumidas — se
+   * usa tal cual para calcular la Eficiencia, y como presupuesto de trabajo del motor
+   * mientras no haya seguimiento de avance cargado (ver `itemDeProyecto` en escenario.ts).
+   */
+  horasPresupuestadas: number;
   fechaInicio: ISODate;
   fechaDeadline: ISODate | null;
   /** Si esta cargada, el proyecto esta cerrado y no consume capacidad despues de esa fecha. */
   fechaFinReal: ISODate | null;
   /** Vacio o cero se trata como 1 (peso neutro), ver D11. */
   pesoPrioridad: number | null;
+  /**
+   * Seguimiento manual de avance (independiente del reparto de capacidad por
+   * asignaciones, D18). Ninguno de los dos participa del calculo del motor
+   * directamente: alimentan "Hs Finales Estimadas" (horasConsumidas x100/porcentajeAvance),
+   * que SI reemplaza el presupuesto como base de calculo una vez que ambos estan
+   * cargados (ver `itemDeProyecto`). Opcionales: mientras falte alguno, se sigue
+   * usando `horasPresupuestadas`.
+   */
+  porcentajeAvance: number | null; // escala 0 a 100, no 0 a 1
+  horasConsumidas: number | null;
 }
 
 export type EstadoCotizacion =

@@ -41,11 +41,13 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
     cliente: null,
     area: 'Simulacion',
     subarea: 'Procesos',
-    horasTotales: 450,
+    horasPresupuestadas: 450,
     fechaInicio: W1,
     fechaDeadline: '2026-03-31',
     fechaFinReal: null,
     pesoPrioridad: null,
+    porcentajeAvance: null,
+    horasConsumidas: null,
     ...over,
   };
 }

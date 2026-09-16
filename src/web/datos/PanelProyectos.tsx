@@ -38,7 +38,7 @@ interface Borrador {
   cliente: string;
   areaId: string | null;
   subareaId: string | null;
-  horasTotales: number | null;
+  horasPresupuestadas: number | null;
   fechaInicio: string | null;
   fechaDeadline: string | null;
   fechaFinReal: string | null;
@@ -56,7 +56,7 @@ function vacio(hoy: string): Borrador {
     cliente: '',
     areaId: null,
     subareaId: null,
-    horasTotales: null,
+    horasPresupuestadas: null,
     fechaInicio: hoy,
     fechaDeadline: null,
     fechaFinReal: null,
@@ -116,7 +116,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       cliente: p.cliente ?? '',
       areaId: p.areaId,
       subareaId: p.subareaId,
-      horasTotales: p.horasTotales,
+      horasPresupuestadas: p.horasPresupuestadas,
       fechaInicio: p.fechaInicio,
       fechaDeadline: p.fechaDeadline,
       fechaFinReal: p.fechaFinReal,
@@ -133,8 +133,8 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
     const locales: string[] = [];
     if (borrador.nombre.trim() === '') locales.push('El nombre es obligatorio.');
     if (borrador.areaId === null) locales.push('Hay que elegir un area.');
-    if (borrador.horasTotales === null || borrador.horasTotales <= 0) {
-      locales.push('Las horas totales tienen que ser mayores que cero.');
+    if (borrador.horasPresupuestadas === null || borrador.horasPresupuestadas <= 0) {
+      locales.push('Las horas presupuestadas tienen que ser mayores que cero.');
     }
     if (borrador.fechaInicio === null) locales.push('La fecha de inicio es obligatoria.');
     if (locales.length > 0) {
@@ -152,7 +152,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
         cliente: borrador.cliente.trim() === '' ? null : borrador.cliente,
         areaId: borrador.areaId!,
         subareaId: borrador.subareaId,
-        horasTotales: borrador.horasTotales!,
+        horasPresupuestadas: borrador.horasPresupuestadas!,
         fechaInicio: borrador.fechaInicio!,
         fechaDeadline: borrador.fechaDeadline,
         fechaFinReal: borrador.fechaFinReal,
@@ -262,11 +262,11 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
               onCambio={(subareaId) => setBorrador((b) => ({ ...b, subareaId }))}
             />
             <CampoNumero
-              etiqueta="Horas totales"
+              etiqueta="Horas presupuestadas"
               requerido
               minimo={0}
-              valor={borrador.horasTotales}
-              onCambio={(horasTotales) => setBorrador((b) => ({ ...b, horasTotales }))}
+              valor={borrador.horasPresupuestadas}
+              onCambio={(horasPresupuestadas) => setBorrador((b) => ({ ...b, horasPresupuestadas }))}
             />
             <CampoNumero
               etiqueta="Peso de prioridad"
@@ -342,7 +342,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
                 {encabezado('numeroPresupuesto', 'N° presupuesto')}
                 {encabezado('nombre', 'Nombre')}
                 {encabezado('area', 'Area')}
-                {encabezado('horasTotales', 'Horas')}
+                {encabezado('horasPresupuestadas', 'Horas')}
                 {encabezado('fechaInicio', 'Inicio')}
                 {encabezado('fechaDeadline', 'Limite')}
                 {encabezado('fechaFinReal', 'Fin real')}
@@ -356,7 +356,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
                   <td style={{ textAlign: 'left' }}>{p.numeroPresupuesto ?? '—'}</td>
                   <td style={{ textAlign: 'left' }}>{p.nombre}</td>
                   <td>{p.area}{p.subarea ? ` / ${p.subarea}` : ''}</td>
-                  <td>{p.horasTotales}</td>
+                  <td>{p.horasPresupuestadas}</td>
                   <td>{formatearFecha(p.fechaInicio)}</td>
                   <td>{formatearFechaOSino(p.fechaDeadline)}</td>
                   <td>{formatearFechaOSino(p.fechaFinReal)}</td>

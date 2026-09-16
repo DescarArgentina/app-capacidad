@@ -372,6 +372,53 @@ existía en el modelo pero nunca se completaba por el mismo motivo.
 
 ---
 
+## D31 — Seguimiento de avance por proyecto y Eficiencia (sección 20.2, a pedido explícito del usuario, 2026-09-16)
+
+El usuario pidió, en la tabla Detalle por proyecto, poder cargar el avance real de cada proyecto y
+que el sistema calcule solo, en vez de tipear a mano, tanto las horas que ese avance proyecta como
+la eficiencia del proyecto. Como el pedido tocaba un campo que usa todo el motor (D12, D18, D20), se
+avanzó consultando al usuario en cada punto ambiguo en vez de asumir.
+
+- **`Proyecto.horasTotales` se renombra a `horasPresupuestadas`.** Es un cambio solo de nombre en el
+  código: la columna física de la base sigue siendo `horas_totales`, sin migración de datos, para no
+  arriesgar los ~27 proyectos reales ya cargados. El usuario aclaró explícitamente que este valor
+  **es fijo** — no cambia según avance ni horas consumidas — porque es el numerador estable de
+  Eficiencia. El importador de Excel no se tocó: sigue escribiendo `horas_totales` sin pasar por el
+  tipo `Proyecto` del motor (usa sus propios tipos y SQL posicional).
+- **Dos campos nuevos, en paralelo:** `porcentajeAvance` (0 a 100, no 0 a 1) y `horasConsumidas`,
+  ambos opcionales (`null` mientras no se cargue nada). El usuario los definió así explícitamente
+  ante la pregunta de si debían ser un dato nuevo en paralelo o reemplazar algo existente.
+- **Fórmulas** (`src/motor/vistas.ts`):
+  - `Horas finales estimadas = Horas consumidas × 100 / % de avance` (`null` si falta cualquiera de
+    los dos datos, o si `% de avance` es `<= 0`, para no dividir por cero).
+  - `Eficiencia = Horas presupuestadas / Horas finales estimadas × 100` (`null` si falta el
+    presupuesto o si las horas finales estimadas todavía no se pueden calcular).
+- **Decisión central, confirmada con el usuario:** el pedido original era que "hs ocupadas deje de
+  ser tipeable, que se calcule" — pero horas ocupadas (`horasAsignadas`) es un resultado del motor
+  (suma de asignaciones), no algo tipeable, así que no aplicaba. Tras una aclaración del usuario, lo
+  que en realidad debía dejar de ser un valor fijo tipeado era `Horas Totales` (ahora
+  `Horas Presupuestadas`), el dato que el motor usa para repartir el pool de horas del área/subárea,
+  proyectar fechas de fin y decidir el cierre D20. La solución, confirmada con el usuario
+  (pregunta: "¿qué pasa mientras un proyecto nuevo no tiene avance cargado todavía?"): el motor usa
+  **`Horas finales estimadas ?? Horas presupuestadas`** como su `horasTotales` interno
+  (`itemDeProyecto()` en `escenario.ts`) — es decir, apenas un proyecto tiene `% de avance` y
+  `horas consumidas` cargados, todo el motor (D12/D18/D20) pasa a usar esa proyección en vivo en vez
+  del presupuesto fijo; hasta entonces, sigue usando el presupuesto fijo como siempre. Esto preserva
+  el comportamiento actual de los 27 proyectos existentes (sin avance cargado) sin cambios.
+- **Edición:** `% de avance` y `horas consumidas` se editan con doble click desde la tabla Detalle
+  por proyecto (pensado para conectarse más adelante a un sistema de logueo interno, según el
+  usuario). **Horas presupuestadas NO se edita ahí** — el usuario, consultado explícitamente, prefirió
+  dejarlo solo en el formulario completo de Datos › Proyectos, porque es el presupuesto fijo del
+  proyecto y cambia con mucha menor frecuencia que el avance.
+- **Eficiencia también se muestra**: en la fila de Detalle por proyecto, y como KPI aparte en Resumen
+  Semanal (`kpis.eficienciaProyecto`) — pero *solo* cuando el filtro de Proyecto deja exactamente un
+  proyecto seleccionado (`null` sin filtro o con más de uno, a pedido del usuario: "que aparezca el
+  valor cuando filtre un proyecto").
+- Cotizaciones quedan fuera de este cambio: no tienen seguimiento de avance ni Eficiencia, y
+  conservan el nombre `horasTotales` sin cambios.
+
+---
+
 ## Pendientes de definir (NO decidir por cuenta propia)
 
 - ~~**P1** — Estructura real del Excel de origen.~~ **RESUELTO.** Archivo recibido y analizado:

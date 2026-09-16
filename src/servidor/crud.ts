@@ -815,7 +815,7 @@ export interface ProyectoListado {
   area: string;
   subareaId: string | null;
   subarea: string | null;
-  horasTotales: number;
+  horasPresupuestadas: number;
   fechaInicio: ISODate;
   fechaDeadline: ISODate | null;
   fechaFinReal: ISODate | null;
@@ -868,7 +868,7 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
       area: f.area,
       subareaId: f.subarea_id,
       subarea: f.subarea,
-      horasTotales: f.horas_totales,
+      horasPresupuestadas: f.horas_totales,
       fechaInicio: f.fecha_inicio,
       fechaDeadline: f.fecha_deadline,
       fechaFinReal: f.fecha_fin_real,
@@ -885,7 +885,7 @@ export interface EntradaProyecto {
   cliente: string | null;
   areaId: string;
   subareaId: string | null;
-  horasTotales: number;
+  horasPresupuestadas: number;
   fechaInicio: ISODate;
   fechaDeadline: ISODate | null;
   fechaFinReal: ISODate | null;
@@ -914,7 +914,7 @@ function validarProyecto(db: BaseDatos, entrada: EntradaProyecto, idExistente?: 
     if (sub === undefined) errores.push('La subarea indicada no existe en el maestro.');
     else if (sub.area_id !== entrada.areaId) errores.push('La subarea no pertenece al area elegida.');
   }
-  errores.push(...validarHorasPositivas(entrada.horasTotales, 'Horas totales', true));
+  errores.push(...validarHorasPositivas(entrada.horasPresupuestadas, 'Horas presupuestadas', true));
   errores.push(
     ...validarRangoDeFechas(entrada.fechaInicio, entrada.fechaDeadline, 'Fecha de inicio', 'Fecha limite'),
   );
@@ -944,7 +944,7 @@ export function crearProyecto(ctx: Contexto, entrada: EntradaProyecto): { id: st
       entrada.cliente,
       entrada.areaId,
       entrada.subareaId,
-      entrada.horasTotales,
+      entrada.horasPresupuestadas,
       entrada.fechaInicio,
       entrada.fechaDeadline,
       entrada.fechaFinReal,
@@ -984,7 +984,7 @@ export function actualizarProyecto(
       entrada.cliente,
       entrada.areaId,
       entrada.subareaId,
-      entrada.horasTotales,
+      entrada.horasPresupuestadas,
       entrada.fechaInicio,
       entrada.fechaDeadline,
       entrada.fechaFinReal,
@@ -1003,6 +1003,59 @@ export function actualizarProyecto(
     entidadId: id,
     accion: 'edicion',
     usuarioId: ctx.usuarioId,
+  });
+}
+
+export interface CambiosSeguimientoProyecto {
+  porcentajeAvance?: number | null;
+  horasConsumidas?: number | null;
+}
+
+/**
+ * Seguimiento manual de avance (independiente de las asignaciones, D18): edición
+ * puntual desde Detalle por proyecto (doble click), separada a propósito del
+ * formulario completo de `actualizarProyecto`. Horas presupuestadas queda afuera a
+ * propósito: es el presupuesto fijo del proyecto y sólo se edita desde el formulario
+ * de Datos › Proyectos (decisión del usuario, no default).
+ */
+export function actualizarSeguimientoProyecto(
+  ctx: Contexto,
+  id: string,
+  cambios: CambiosSeguimientoProyecto,
+): void {
+  const actual = ctx.db
+    .prepare<[string], { porcentaje_avance: number | null; horas_consumidas: number | null }>(
+      'SELECT porcentaje_avance, horas_consumidas FROM proyecto WHERE id = ?',
+    )
+    .get(id);
+  if (actual === undefined) throw new ErrorDeValidacion(['El proyecto no existe.']);
+
+  const porcentajeAvance =
+    cambios.porcentajeAvance !== undefined ? cambios.porcentajeAvance : actual.porcentaje_avance;
+  const horasConsumidas =
+    cambios.horasConsumidas !== undefined ? cambios.horasConsumidas : actual.horas_consumidas;
+
+  const errores = [...validarHorasPositivas(horasConsumidas, 'Horas consumidas', false)];
+  if (porcentajeAvance !== null && (porcentajeAvance < 0 || porcentajeAvance > 100)) {
+    errores.push('El porcentaje de avance va de 0 a 100.');
+  }
+  exigir(errores);
+
+  ctx.db
+    .prepare(
+      `UPDATE proyecto
+          SET porcentaje_avance = ?, horas_consumidas = ?,
+              modificado_por = ?, modificado_en = ?
+        WHERE id = ?`,
+    )
+    .run(porcentajeAvance, horasConsumidas, ctx.usuarioId, ahora(), id);
+
+  registrarAuditoria(ctx.db, {
+    entidad: 'proyecto',
+    entidadId: id,
+    accion: 'edicion',
+    usuarioId: ctx.usuarioId,
+    detalle: 'Seguimiento de avance actualizado.',
   });
 }
 

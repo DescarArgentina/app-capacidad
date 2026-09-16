@@ -88,6 +88,13 @@ export interface KpisResumen {
   semanasConsideradas: number;
   /** Horas que faltan, en todo el período, para alcanzar el objetivo semana a semana. */
   horasFaltantesParaObjetivo: number;
+  /**
+   * Eficiencia del proyecto filtrado (seguimiento manual de avance, ver
+   * `eficienciaProyecto`): solo tiene valor cuando el filtro de Proyecto deja
+   * exactamente un proyecto seleccionado. `null` en cualquier otro caso (ninguno,
+   * varios, o una cotización).
+   */
+  eficienciaProyecto: number | null;
 }
 
 export interface ResumenSemanal {
@@ -264,6 +271,14 @@ export function resumenSemanal(
   const capacidadTotal = suma((s) => s.capacidadTotal);
   const ocupadas = suma((s) => s.horasOcupadas);
 
+  // Eficiencia del proyecto (seccion 23): solo si el filtro deja exactamente un
+  // proyecto seleccionado. No se prorratea ni se promedia entre varios a proposito:
+  // con mas de uno seleccionado no hay "el proyecto" al que referirse.
+  const unicoProyectoFiltrado =
+    filtro.itemIds.length === 1 ? resultado.items.find((i) => i.id === filtro.itemIds[0]) : undefined;
+  const eficienciaDelFiltro =
+    unicoProyectoFiltrado !== undefined ? eficienciaProyecto(unicoProyectoFiltrado) : null;
+
   return {
     semanaActual: resultado.semanaActual,
     objetivoHorasSemana: objetivo,
@@ -278,6 +293,7 @@ export function resumenSemanal(
       semanasBajoObjetivo: filas.filter((s) => s.bajoObjetivo).length,
       semanasConsideradas: filas.length,
       horasFaltantesParaObjetivo: suma((s) => s.horasFaltantesParaObjetivo),
+      eficienciaProyecto: eficienciaDelFiltro,
     },
   };
 }
@@ -327,6 +343,34 @@ export function opcionesDeFiltro(resultado: ResultadoMotor): OpcionesDeFiltro {
 // Detalle por proyecto (vista 20.2)
 // ---------------------------------------------------------------------------
 
+/**
+ * Seguimiento manual de avance (independiente de las asignaciones, D18): una
+ * proyeccion simple tipo EVM a partir de horas cargadas a mano, no lo que calcula el
+ * motor a partir de quien esta realmente asignado. Ninguna de las dos funciones
+ * siguientes participa del calculo de capacidad: solo se usan para mostrar estas
+ * columnas informativas.
+ *
+ * Requiere horas consumidas Y porcentaje de avance (ambos opcionales, sección 23):
+ * si falta alguno, no hay con que estimar (`null`, no 0 ni una division por cero).
+ */
+export function horasFinalesEstimadas(
+  item: Pick<ResultadoItem, 'horasConsumidas' | 'porcentajeAvance'>,
+): number | null {
+  if (item.horasConsumidas === null || item.porcentajeAvance === null || item.porcentajeAvance <= 0) {
+    return null;
+  }
+  return (item.horasConsumidas * 100) / item.porcentajeAvance;
+}
+
+/** Eficiencia = horas presupuestadas / horas finales estimadas x 100. Requiere ambas. */
+export function eficienciaProyecto(
+  item: Pick<ResultadoItem, 'horasPresupuestadas' | 'horasConsumidas' | 'porcentajeAvance'>,
+): number | null {
+  const finales = horasFinalesEstimadas(item);
+  if (item.horasPresupuestadas === null || finales === null || finales <= 0) return null;
+  return (item.horasPresupuestadas / finales) * 100;
+}
+
 export interface FilaDetalleProyecto {
   id: string;
   nombre: string;
@@ -343,6 +387,12 @@ export interface FilaDetalleProyecto {
   cumpleDeadline: boolean | null;
   semanasAtraso: number | null;
   horasFaltantesParaDeadline: number;
+  /** Seguimiento manual de avance (ver comentario arriba): no confundir con horasAsignadas. */
+  horasPresupuestadas: number | null;
+  porcentajeAvance: number | null;
+  horasConsumidas: number | null;
+  horasFinalesEstimadas: number | null;
+  eficiencia: number | null;
 }
 
 function filaDetalle(item: ResultadoItem): FilaDetalleProyecto {
@@ -362,6 +412,11 @@ function filaDetalle(item: ResultadoItem): FilaDetalleProyecto {
     cumpleDeadline: item.cumpleDeadline,
     semanasAtraso: item.semanasAtraso,
     horasFaltantesParaDeadline: item.horasFaltantesParaDeadline,
+    horasPresupuestadas: item.horasPresupuestadas,
+    porcentajeAvance: item.porcentajeAvance,
+    horasConsumidas: item.horasConsumidas,
+    horasFinalesEstimadas: horasFinalesEstimadas(item),
+    eficiencia: eficienciaProyecto(item),
   };
 }
 

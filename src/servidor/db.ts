@@ -89,6 +89,8 @@ export function abrirBase(opciones: OpcionesApertura = {}): BaseDatos {
 function migrarColumnasNuevas(db: BaseDatos): void {
   agregarColumnaSiFalta(db, 'proyecto', 'numero_presupuesto', 'TEXT');
   agregarColumnaSiFalta(db, 'cotizacion', 'numero_presupuesto', 'TEXT');
+  agregarColumnaSiFalta(db, 'proyecto', 'porcentaje_avance', 'REAL');
+  agregarColumnaSiFalta(db, 'proyecto', 'horas_consumidas', 'REAL');
 }
 
 function agregarColumnaSiFalta(db: BaseDatos, tabla: string, columna: string, tipoSql: string): void {

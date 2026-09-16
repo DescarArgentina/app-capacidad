@@ -147,12 +147,20 @@ CREATE TABLE IF NOT EXISTS proyecto (
   cliente             TEXT,
   area_id             TEXT NOT NULL REFERENCES area(id),
   subarea_id          TEXT REFERENCES subarea(id),
+  -- "Horas presupuestadas" en el codigo (tipoo Proyecto): el nombre de columna se
+  -- mantiene por compatibilidad, es el mismo presupuesto fijo de siempre.
   horas_totales       REAL NOT NULL CHECK (horas_totales > 0),
   fecha_inicio        TEXT NOT NULL,
   fecha_deadline      TEXT,
   fecha_fin_real      TEXT,
   peso_prioridad      REAL CHECK (peso_prioridad IS NULL OR peso_prioridad >= 0),
   observaciones       TEXT,
+  -- Seguimiento manual de avance (independiente del reparto de capacidad por
+  -- asignaciones, D18): en cuanto ambas estan cargadas, "Hs Finales Estimadas"
+  -- (horas_consumidas x100/porcentaje_avance) reemplaza horas_totales como base de
+  -- calculo del motor (D31/32 en DECISIONES.md). porcentaje_avance en escala 0 a 100.
+  porcentaje_avance    REAL CHECK (porcentaje_avance IS NULL OR porcentaje_avance >= 0),
+  horas_consumidas     REAL CHECK (horas_consumidas IS NULL OR horas_consumidas >= 0),
   creado_por          TEXT NOT NULL REFERENCES usuario(id),
   creado_en           TEXT NOT NULL,
   modificado_por      TEXT REFERENCES usuario(id),

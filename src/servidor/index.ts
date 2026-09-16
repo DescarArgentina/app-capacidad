@@ -494,7 +494,7 @@ const esquemaProyecto = z.object({
   cliente: textoOpcional,
   areaId: z.string(),
   subareaId: z.string().nullable().default(null),
-  horasTotales: z.number(),
+  horasPresupuestadas: z.number(),
   fechaInicio: fecha,
   fechaDeadline: fechaOpcional,
   fechaFinReal: fechaOpcional,
@@ -515,6 +515,17 @@ app.put('/api/datos/proyectos/:id', (req, res) => {
 app.post('/api/datos/proyectos/:id/cerrar', (req, res) => {
   const cuerpo = z.object({ fechaFinReal: fecha }).parse(req.body);
   escribir(res, () => crud.cerrarProyecto(ctx(req), req.params.id, cuerpo.fechaFinReal));
+});
+
+/** Seguimiento manual de avance (sección 23): edición puntual desde Detalle por proyecto. */
+app.put('/api/datos/proyectos/:id/seguimiento', (req, res) => {
+  const cuerpo = z
+    .object({
+      porcentajeAvance: z.number().nullable().optional(),
+      horasConsumidas: z.number().nullable().optional(),
+    })
+    .parse(req.body);
+  escribir(res, () => crud.actualizarSeguimientoProyecto(ctx(req), req.params.id, cuerpo));
 });
 
 app.delete('/api/datos/proyectos/:id', (req, res) => {

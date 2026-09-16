@@ -29,6 +29,11 @@ export interface ItemPlanificable {
   pesoPrioridad: number;
   /** `true` si el peso venía vacío o en cero y se normalizó a 1. */
   pesoPrioridadNormalizada: boolean;
+  /** Seguimiento manual de avance (solo proyectos; `null` en cotizaciones). No participa
+   *  de ningún cálculo del motor — ver comentario en `Proyecto`. */
+  horasPresupuestadas: number | null;
+  porcentajeAvance: number | null;
+  horasConsumidas: number | null;
 }
 
 export interface Escenario {
@@ -45,8 +50,24 @@ function normalizarPrioridad(peso: number | null): { valor: number; normalizada:
   return { valor: peso, normalizada: false };
 }
 
+/**
+ * Hs Finales Estimadas (seguimiento manual de avance, independiente de las
+ * asignaciones): horasConsumidas x100/porcentajeAvance. Requiere las dos; si falta
+ * alguna, no hay con que proyectar (`null`, no una division por cero).
+ */
+function horasFinalesEstimadasDe(p: Pick<Proyecto, 'horasConsumidas' | 'porcentajeAvance'>): number | null {
+  if (p.horasConsumidas === null || p.porcentajeAvance === null || p.porcentajeAvance <= 0) return null;
+  return (p.horasConsumidas * 100) / p.porcentajeAvance;
+}
+
 function itemDeProyecto(p: Proyecto): ItemPlanificable {
   const prioridad = normalizarPrioridad(p.pesoPrioridad);
+  // El motor reparte capacidad contra esta cifra (D12, D18, D20, fecha estimada de
+  // fin...): mientras no haya avance Y horas consumidas cargados, sigue siendo el
+  // presupuesto tipeado. En cuanto ambos existen, pasa a ser la proyeccion real de
+  // "Hs Finales Estimadas" en vez del presupuesto original (decision explicita del
+  // usuario: el seguimiento de avance reemplaza el presupuesto como base de calculo).
+  const horasTotalesEfectivas = horasFinalesEstimadasDe(p) ?? p.horasPresupuestadas;
   return {
     id: p.id,
     tipo: 'proyecto',
@@ -55,12 +76,15 @@ function itemDeProyecto(p: Proyecto): ItemPlanificable {
     cliente: p.cliente,
     area: p.area,
     subarea: p.subarea,
-    horasTotales: p.horasTotales,
+    horasTotales: horasTotalesEfectivas,
     fechaInicio: p.fechaInicio,
     fechaDeadline: p.fechaDeadline,
     fechaFinReal: p.fechaFinReal,
     pesoPrioridad: prioridad.valor,
     pesoPrioridadNormalizada: prioridad.normalizada,
+    horasPresupuestadas: p.horasPresupuestadas,
+    porcentajeAvance: p.porcentajeAvance,
+    horasConsumidas: p.horasConsumidas,
   };
 }
 
@@ -80,6 +104,9 @@ function itemDeCotizacion(c: Cotizacion): ItemPlanificable {
     fechaFinReal: null,
     pesoPrioridad: prioridad.valor,
     pesoPrioridadNormalizada: prioridad.normalizada,
+    horasPresupuestadas: null,
+    porcentajeAvance: null,
+    horasConsumidas: null,
   };
 }
 
