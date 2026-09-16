@@ -158,7 +158,14 @@ export interface PedidoConfirmacion {
   mensaje: string;
   detalle?: string;
   textoConfirmar: string;
-  alConfirmar: () => void | Promise<void>;
+  /**
+   * Si se pasa, el modal muestra un selector de fecha editable (para "dar de baja" o
+   * "cerrar proyecto": la fecha real puede ser anterior a hoy, el dia que se carga no
+   * tiene por que coincidir con el dia en que ocurrio). El valor elegido se manda a
+   * `alConfirmar`.
+   */
+  campoFecha?: { etiqueta: string; valorInicial: string };
+  alConfirmar: (fecha?: string) => void | Promise<void>;
 }
 
 export function Confirmacion({
@@ -169,6 +176,12 @@ export function Confirmacion({
   onCerrar: () => void;
 }) {
   const [ocupado, setOcupado] = useState(false);
+  const [fecha, setFecha] = useState('');
+
+  useEffect(() => {
+    setFecha(pedido?.campoFecha?.valorInicial ?? '');
+  }, [pedido]);
+
   if (pedido === null) return null;
 
   return (
@@ -186,6 +199,17 @@ export function Confirmacion({
         {pedido.detalle !== undefined && (
           <p style={{ color: 'var(--texto-tenue)', fontSize: 13 }}>{pedido.detalle}</p>
         )}
+        {pedido.campoFecha !== undefined && (
+          <div className="campo" style={{ marginTop: 10 }}>
+            <label htmlFor="confirmacion-fecha">{pedido.campoFecha.etiqueta}</label>
+            <input
+              id="confirmacion-fecha"
+              type="date"
+              value={fecha}
+              onChange={(e) => setFecha(e.target.value)}
+            />
+          </div>
+        )}
         <div className="acciones">
           <button type="button" className="boton-secundario" onClick={onCerrar} disabled={ocupado}>
             Cancelar
@@ -193,11 +217,11 @@ export function Confirmacion({
           <button
             type="button"
             className="boton-peligro"
-            disabled={ocupado}
+            disabled={ocupado || (pedido.campoFecha !== undefined && fecha === '')}
             onClick={async () => {
               setOcupado(true);
               try {
-                await pedido.alConfirmar();
+                await pedido.alConfirmar(pedido.campoFecha !== undefined ? fecha : undefined);
                 onCerrar();
               } finally {
                 setOcupado(false);
