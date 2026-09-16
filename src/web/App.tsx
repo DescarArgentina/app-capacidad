@@ -5,6 +5,7 @@ import { traerContexto, type Contexto } from './api';
 import logoDescar from './assets/logo-descar.png';
 import { VistaDatos } from './datos/VistaDatos';
 import { SelectorUsuario } from './SelectorUsuario';
+import { VistaAuditoria } from './VistaAuditoria';
 import { leerUsuarioActivo, type UsuarioActivo } from './usuario';
 import { VistaCotizaciones } from './VistaCotizaciones';
 import { VistaDetalleProyectos } from './VistaDetalleProyectos';
@@ -30,7 +31,7 @@ function filtroTableroInicial(semanaActual: string): FiltroVista {
 }
 
 /** Pestañas de primer nivel (D25). */
-type Pestana = 'tablero' | 'cotizaciones' | 'colaboradores' | 'datos';
+type Pestana = 'tablero' | 'cotizaciones' | 'colaboradores' | 'datos' | 'auditoria';
 
 /** Vistas dentro de la pestaña Tablero. */
 type VistaTablero = 'semanal' | 'proyectos' | 'trimestral';
@@ -40,6 +41,7 @@ const PESTANAS: Array<{ id: Pestana; etiqueta: string }> = [
   { id: 'cotizaciones', etiqueta: 'Cotizaciones' },
   { id: 'colaboradores', etiqueta: 'Colaboradores' },
   { id: 'datos', etiqueta: 'Datos' },
+  { id: 'auditoria', etiqueta: 'Auditoría' },
 ];
 
 const VISTAS_TABLERO: Array<{ id: VistaTablero; etiqueta: string }> = [
@@ -223,6 +225,8 @@ export function App() {
             pedidoEdicionCotizacion={pedidoEdicionCotizacion}
           />
         )}
+
+        {contexto !== null && pestana === 'auditoria' && <VistaAuditoria />}
       </main>
     </>
   );

@@ -1,8 +1,7 @@
 /**
- * "¿Quién sos?" (sección 23): identificación sin contraseña para un servidor
- * compartido. No es autenticación real — solo evita que todo cambio quede a nombre
- * de un usuario genérico, para que la auditoría y la detección de conflictos sepan
- * a quién atribuir cada edición.
+ * Ingreso sin contraseña (sección 23): identifica quién usa el sistema en un servidor
+ * compartido, para que la auditoría y la detección de conflictos sepan a quién
+ * atribuir cada cambio. No es autenticación real.
  */
 
 import { useEffect, useState } from 'react';
@@ -14,6 +13,7 @@ export function SelectorUsuario({ onListo }: { onListo: (usuario: UsuarioActivo)
   const [usuarios, setUsuarios] = useState<UsuarioListado[]>([]);
   const [seleccionId, setSeleccionId] = useState('');
   const [nombreNuevo, setNombreNuevo] = useState('');
+  const [agregandoUsuario, setAgregandoUsuario] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +21,8 @@ export function SelectorUsuario({ onListo }: { onListo: (usuario: UsuarioActivo)
   useEffect(() => {
     void (async () => {
       try {
-        setUsuarios(await listarUsuarios());
+        const lista = await listarUsuarios();
+        setUsuarios([...lista].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
       } catch (e) {
         setError((e as Error).message);
       } finally {
@@ -58,63 +59,71 @@ export function SelectorUsuario({ onListo }: { onListo: (usuario: UsuarioActivo)
   return (
     <div className="fondo-modal" role="dialog" aria-modal="true">
       <div className="modal">
-        <h3>¿Quién sos?</h3>
-        <p>
-          Elegí tu nombre para identificar tus cambios en un servidor compartido. No hace falta
-          contraseña.
-        </p>
+        <h3>Ingresá tu usuario</h3>
         {error !== null && <p style={{ color: 'var(--alerta)', fontSize: 13 }}>{error}</p>}
         {cargando ? (
           <p style={{ color: 'var(--texto-tenue)' }}>Cargando...</p>
+        ) : !agregandoUsuario ? (
+          <>
+            <div className="campo">
+              <label htmlFor="usuario-existente">Usuario</label>
+              <select
+                id="usuario-existente"
+                value={seleccionId}
+                onChange={(e) => setSeleccionId(e.target.value)}
+                autoFocus
+              >
+                <option value="">Elegir...</option>
+                {usuarios.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.nombre}
+                  </option>
+                ))}
+              </select>
+              <span className="ayuda-campo">
+                ¿No estás en la lista?{' '}
+                <button type="button" className="enlace-tenue" onClick={() => setAgregandoUsuario(true)}>
+                  Agregar nuevo usuario
+                </button>
+              </span>
+            </div>
+            <div className="acciones">
+              <button type="button" disabled={ocupado || seleccionId === ''} onClick={continuarConExistente}>
+                Ingresar
+              </button>
+            </div>
+          </>
         ) : (
           <>
-            {usuarios.length > 0 && (
-              <div className="campo">
-                <label htmlFor="usuario-existente">Ya estoy en la lista</label>
-                <select
-                  id="usuario-existente"
-                  value={seleccionId}
-                  onChange={(e) => setSeleccionId(e.target.value)}
-                >
-                  <option value="">Elegir...</option>
-                  {usuarios.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.nombre}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
             <div className="campo">
-              <label htmlFor="usuario-nuevo">{usuarios.length > 0 ? 'O soy nuevo' : 'Tu nombre'}</label>
+              <label htmlFor="usuario-nuevo">Nombre y apellido</label>
               <input
                 id="usuario-nuevo"
                 type="text"
                 value={nombreNuevo}
                 onChange={(e) => setNombreNuevo(e.target.value)}
-                placeholder="Ej: Martina"
+                placeholder="Ej: Martina Gómez"
+                autoFocus
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void crearYContinuar();
                 }}
               />
             </div>
             <div className="acciones">
-              {usuarios.length > 0 && (
-                <button
-                  type="button"
-                  className="boton-secundario"
-                  disabled={ocupado || seleccionId === ''}
-                  onClick={continuarConExistente}
-                >
-                  Continuar
-                </button>
-              )}
+              <button
+                type="button"
+                className="boton-secundario"
+                disabled={ocupado}
+                onClick={() => setAgregandoUsuario(false)}
+              >
+                Volver
+              </button>
               <button
                 type="button"
                 disabled={ocupado || nombreNuevo.trim() === ''}
                 onClick={() => void crearYContinuar()}
               >
-                {ocupado ? 'Creando...' : 'Empezar'}
+                {ocupado ? 'Ingresando...' : 'Ingresar'}
               </button>
             </div>
           </>

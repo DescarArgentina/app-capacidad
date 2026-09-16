@@ -376,6 +376,10 @@ app.post('/api/usuarios', (req, res) => {
   escribir(res, () => crud.crearUsuario(db, cuerpo.nombre));
 });
 
+app.get('/api/auditoria', (_req, res) => {
+  leer(res, () => crud.listarAuditoria(db));
+});
+
 // ------------------------------------------------------------------ areas
 app.post('/api/datos/areas', (req, res) => {
   const cuerpo = z.object({ nombre: z.string() }).parse(req.body);

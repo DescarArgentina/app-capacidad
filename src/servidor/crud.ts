@@ -83,6 +83,59 @@ export function resolverUsuario(db: BaseDatos, usuarioId: string | undefined): s
 }
 
 // ---------------------------------------------------------------------------
+// Auditoría (sección 23): quién cambió qué y cuándo. Se trae la tanda más
+// reciente entera y se filtra del lado de la pantalla, igual que el resto de
+// los listados del panel de carga.
+// ---------------------------------------------------------------------------
+
+export interface FilaAuditoria {
+  id: number;
+  entidad: string;
+  entidadId: string;
+  accion: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  fecha: string;
+  detalle: string | null;
+}
+
+const LIMITE_AUDITORIA = 1000;
+
+export function listarAuditoria(db: BaseDatos): FilaAuditoria[] {
+  return db
+    .prepare<
+      [number],
+      {
+        id: number;
+        entidad: string;
+        entidad_id: string;
+        accion: string;
+        usuario_id: string;
+        usuario_nombre: string;
+        fecha: string;
+        detalle: string | null;
+      }
+    >(
+      `SELECT a.id, a.entidad, a.entidad_id, a.accion, a.usuario_id, u.nombre AS usuario_nombre, a.fecha, a.detalle
+         FROM auditoria a
+         JOIN usuario u ON u.id = a.usuario_id
+        ORDER BY a.fecha DESC, a.id DESC
+        LIMIT ?`,
+    )
+    .all(LIMITE_AUDITORIA)
+    .map((f) => ({
+      id: f.id,
+      entidad: f.entidad,
+      entidadId: f.entidad_id,
+      accion: f.accion,
+      usuarioId: f.usuario_id,
+      usuarioNombre: f.usuario_nombre,
+      fecha: f.fecha,
+      detalle: f.detalle,
+    }));
+}
+
+// ---------------------------------------------------------------------------
 // Áreas y subáreas
 // ---------------------------------------------------------------------------
 

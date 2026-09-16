@@ -94,6 +94,21 @@ export function crearUsuario(nombre: string): Promise<{ id: string }> {
   return pedir<{ id: string }>('/api/usuarios', { method: 'POST', body: JSON.stringify({ nombre }) });
 }
 
+export interface FilaAuditoria {
+  id: number;
+  entidad: string;
+  entidadId: string;
+  accion: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  fecha: string;
+  detalle: string | null;
+}
+
+export function traerAuditoria(): Promise<FilaAuditoria[]> {
+  return pedir<FilaAuditoria[]>('/api/auditoria');
+}
+
 export function traerVistaSemanal(args: {
   filtro: FiltroVista;
   cotizacionesIncluidas: string[];
