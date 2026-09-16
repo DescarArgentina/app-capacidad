@@ -45,19 +45,14 @@ const ESTADOS: Array<{ valor: EstadoItemVista; etiqueta: string }> = [
 ];
 
 /** Formas disponibles del grafico semanal. La linea de equilibrio y el marcador de
- *  semana en curso se mantienen en las tres. */
-type TipoGrafico = 'apiladas' | 'agrupadas' | 'lineas';
+ *  semana en curso se mantienen en las dos. */
+type TipoGrafico = 'apiladas' | 'lineas';
 
 const TIPOS_GRAFICO: Array<{ id: TipoGrafico; etiqueta: string; ayuda: string }> = [
   {
     id: 'apiladas',
     etiqueta: 'Barras apiladas',
     ayuda: 'La barra completa es la capacidad de la semana: lo ocupado abajo y lo libre arriba.',
-  },
-  {
-    id: 'agrupadas',
-    etiqueta: 'Barras agrupadas',
-    ayuda: 'Horas ocupadas y horas disponibles una al lado de la otra, para comparar magnitudes.',
   },
   {
     id: 'lineas',
@@ -395,24 +390,6 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
                         name="Libres"
                         fill="var(--capacidad)"
                         maxBarSize={26}
-                      />
-                    )}
-
-                    {/* Agrupadas: ocupadas y disponibles una al lado de la otra. */}
-                    {tipoGrafico === 'agrupadas' && (
-                      <Bar
-                        dataKey="horasOcupadas"
-                        name="Ocupadas"
-                        fill="var(--ocupado)"
-                        maxBarSize={14}
-                      />
-                    )}
-                    {tipoGrafico === 'agrupadas' && (
-                      <Bar
-                        dataKey="horasLibres"
-                        name="Disponibles"
-                        fill="var(--capacidad)"
-                        maxBarSize={14}
                       />
                     )}
 
