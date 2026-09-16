@@ -28,6 +28,7 @@ import { borrarCotizacion, ErrorServidor } from './datos/api';
 import { Confirmacion, type PedidoConfirmacion } from './datos/primitivos';
 import { formatearFecha, formatearFechaOSino } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
+import { useAutoRefresh } from './useAutoRefresh';
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 
@@ -97,6 +98,7 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
   useEffect(() => {
     void recargar();
   }, [recargar]);
+  useAutoRefresh(recargar);
 
   const alternar = (id: string): void => {
     setSeleccionadas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));

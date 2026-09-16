@@ -4,11 +4,12 @@
  * carga — acá solo se muestra, no se calcula ni se agrega nada nuevo.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { traerAuditoria, type FilaAuditoria } from './api';
 import { Buscador } from './datos/primitivos';
 import { SelectorMultiple } from './SelectorMultiple';
+import { useAutoRefresh } from './useAutoRefresh';
 
 const ETIQUETA_ACCION: Record<string, string> = {
   alta: 'Alta',
@@ -48,7 +49,7 @@ export function VistaAuditoria() {
   const [acciones, setAcciones] = useState<string[]>([]);
   const [usuarios, setUsuarios] = useState<string[]>([]);
 
-  const recargar = async (): Promise<void> => {
+  const recargar = useCallback(async (): Promise<void> => {
     setCargando(true);
     try {
       setFilas(await traerAuditoria());
@@ -58,11 +59,12 @@ export function VistaAuditoria() {
     } finally {
       setCargando(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void recargar();
-  }, []);
+  }, [recargar]);
+  useAutoRefresh(recargar);
 
   const opcionesEntidad = useMemo(() => {
     const vistas = new Set((filas ?? []).map((f) => f.entidad));

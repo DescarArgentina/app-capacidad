@@ -19,6 +19,7 @@ import type { EstadoGantt, FiltroGantt } from '../motor/vistas';
 import { traerVistaGantt, type Contexto, type RespuestaGantt } from './api';
 import { formatearFecha } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
+import { useAutoRefresh } from './useAutoRefresh';
 
 const PX_POR_DIA = 7;
 const ALTO_FILA = 30;
@@ -93,6 +94,7 @@ export function VistaGantt({ contexto }: Props) {
   useEffect(() => {
     void recargar();
   }, [recargar]);
+  useAutoRefresh(recargar);
 
   const filas = datos?.filas ?? [];
 

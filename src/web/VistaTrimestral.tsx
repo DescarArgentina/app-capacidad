@@ -19,6 +19,7 @@ import type { FiltroVista } from '../motor/vistas';
 import { traerVistaTrimestral, type Contexto, type RespuestaTrimestral } from './api';
 import { formatearFecha } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
+import { useAutoRefresh } from './useAutoRefresh';
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 
@@ -71,6 +72,7 @@ export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
   useEffect(() => {
     void recargar();
   }, [recargar]);
+  useAutoRefresh(recargar);
 
   const opcionesTrimestre = (datos?.trimestres ?? []).map((t) => ({ valor: t.clave, etiqueta: t.clave }));
   const filas = (datos?.trimestres ?? [])

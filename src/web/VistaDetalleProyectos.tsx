@@ -20,6 +20,7 @@ import { estadoGantt, type EstadoGantt, type EstadoItemVista, type FiltroVista }
 import { traerVistaProyectos, type Contexto, type RespuestaProyectos } from './api';
 import { formatearFecha, formatearFechaOSino } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
+import { useAutoRefresh } from './useAutoRefresh';
 
 const ESTADOS: Array<{ valor: EstadoItemVista; etiqueta: string }> = [
   { valor: 'en curso', etiqueta: 'En curso' },
@@ -74,6 +75,7 @@ export function VistaDetalleProyectos({ contexto, filtro, onCambiarFiltro }: Pro
   useEffect(() => {
     void recargar();
   }, [recargar]);
+  useAutoRefresh(recargar);
 
   return (
     <>

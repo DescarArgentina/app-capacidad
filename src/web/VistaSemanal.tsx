@@ -36,6 +36,7 @@ import {
 } from './api';
 import { formatearFecha } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
+import { useAutoRefresh } from './useAutoRefresh';
 
 const ESTADOS: Array<{ valor: EstadoItemVista; etiqueta: string }> = [
   { valor: 'en curso', etiqueta: 'En curso' },
@@ -128,6 +129,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
   useEffect(() => {
     void recargar();
   }, [recargar]);
+  useAutoRefresh(recargar);
 
   const aplicarTexto = (): void => {
     const valor = Number(texto.replace(',', '.'));
