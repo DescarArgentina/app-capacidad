@@ -16,6 +16,7 @@ export interface ItemPlanificable {
   id: string;
   tipo: TipoItem;
   nombre: string;
+  numeroPresupuesto: string | null;
   cliente: string | null;
   area: string;
   subarea: string | null;
@@ -50,6 +51,7 @@ function itemDeProyecto(p: Proyecto): ItemPlanificable {
     id: p.id,
     tipo: 'proyecto',
     nombre: p.nombre,
+    numeroPresupuesto: p.numeroPresupuesto,
     cliente: p.cliente,
     area: p.area,
     subarea: p.subarea,
@@ -68,6 +70,7 @@ function itemDeCotizacion(c: Cotizacion): ItemPlanificable {
     id: c.id,
     tipo: 'cotizacion',
     nombre: c.nombre,
+    numeroPresupuesto: c.numeroPresupuesto,
     cliente: c.cliente,
     area: c.area,
     subarea: c.subarea,

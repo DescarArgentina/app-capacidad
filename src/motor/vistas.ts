@@ -311,7 +311,10 @@ export function opcionesDeFiltro(resultado: ResultadoMotor): OpcionesDeFiltro {
     items: resultado.items
       .map((i) => ({
         valor: i.id,
-        etiqueta: i.nombre,
+        // Numero de presupuesto - Nombre - Cliente (D30): cualquiera de los tres puede
+        // faltar (numero de presupuesto es opcional, cliente tambien), se omite el que
+        // no este en vez de dejar un guion colgado.
+        etiqueta: [i.numeroPresupuesto, i.nombre, i.cliente].filter((v) => v !== null && v !== '').join(' - '),
         estado: estadoDeItem(i),
         area: i.area,
         subarea: i.subarea,

@@ -84,6 +84,7 @@ export interface ResultadoItem {
   id: string;
   tipo: TipoItem;
   nombre: string;
+  numeroPresupuesto: string | null;
   cliente: string | null;
   area: string;
   subarea: string | null;
@@ -975,6 +976,7 @@ function armarResultadoItem(estado: EstadoItem): ResultadoItem {
     id: item.id,
     tipo: item.tipo,
     nombre: item.nombre,
+    numeroPresupuesto: item.numeroPresupuesto,
     cliente: item.cliente,
     area: item.area,
     subarea: item.subarea,
