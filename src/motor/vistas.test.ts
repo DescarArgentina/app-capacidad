@@ -365,6 +365,25 @@ describe('el objetivo se prorratea al filtrar personas (D22 revisada)', () => {
     expect(s.capacidadTotal).toBe(0);
     expect(s.objetivoHoras).toBe(0);
   });
+
+  it('el prorrateo usa horas BASE (sin descontar ausencias), igual que Power BI', () => {
+    // Juan (Simulacion) tiene una ausencia grande esta semana; Luz (Diseño) no tiene
+    // ninguna. Las dos aportan 45 h base cada una, pero la capacidad EFECTIVA de Juan
+    // queda casi en cero. El prorrateo no debe verse afectado por eso (D22 revisada,
+    // alineada a Power BI: prorratea por horas contratadas, no por lo que quedo libre).
+    const d2 = datos({
+      colaboradores: [colaborador('juan'), colaborador('luz', { area: 'Diseño', subarea: null })],
+      ausencias: [{ colaboradorId: 'juan', semana: W1, horasPorTipo: { vacaciones: 40 }, horasExtra: 0 }],
+    });
+    const r = calcularModoReal(d2, OPCIONES);
+    const s = resumenSemanal(r, filtro({ areas: ['Simulacion'] }), 300).semanas[0]!;
+
+    // Capacidad EFECTIVA de Juan esta semana es chica (45 - 40 = 5), pero eso no debe
+    // filtrarse al prorrateo: la proporcion tiene que seguir siendo 45/90 = 0,5.
+    expect(s.capacidadTotal).toBeCloseTo(5, 6);
+    expect(s.proporcionFiltrada).toBeCloseTo(0.5, 6);
+    expect(s.objetivoHoras).toBeCloseTo(150, 6); // 300 x 0,5, NO 300 x 5/50
+  });
 });
 
 // ===========================================================================

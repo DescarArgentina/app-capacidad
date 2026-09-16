@@ -250,15 +250,27 @@ un porcentaje y pasa a ser un **valor "objetivo" tipeable directamente en horas 
   de la semana**: 680 h/semana es 680 h/semana la haya o no ausencias esa semana.
 - **Con un filtro de Área/Subárea activo, se prorratea** (opción elegida explícitamente por el
   usuario, ni el valor íntegro ni un valor cargado a mano por área):
-  `objetivo_area = objetivo_global × (capacidad_efectiva_area_semana / capacidad_efectiva_total_semana)`.
-  El prorrateo se recalcula semana a semana porque la capacidad de cada área varía. Un filtro por
-  **estado** o por **proyecto** no prorratea: no recorta personas, solo qué horas ocupadas se cuentan.
+  `objetivo_area = objetivo_global × (capacidad_BASE_area_semana / capacidad_BASE_total_semana)`.
+  El prorrateo se recalcula semana a semana porque la capacidad base de cada área varía (altas,
+  bajas). Un filtro por **estado** o por **proyecto** no prorratea: no recorta personas, solo qué
+  horas ocupadas se cuentan.
+- **Corrección del 2026-09-16, para alinear con Power BI:** el prorrateo usa **horas base**
+  (`horasPorSemana` de cada colaborador activo esa semana, sin descontar ausencias, feriados,
+  eficiencia ni factor estacional) — **no** horas efectivas como en la versión original de esta
+  decisión. Encontrado comparando la medida DAX `Punto de Equilibrio Semanal Area` (usa
+  `Horas_Base_Area_Semana`, confirmado también en el código M: no hay otro lugar donde se
+  recalcule) contra nuestra implementación, que hasta entonces prorrateaba por horas efectivas.
+  Confirmado explícitamente por el usuario: prefiere igualar a Power BI antes que prorratear por
+  capacidad efectiva. Efecto práctico: si un área tiene mucho más ausentismo que el resto de la
+  empresa una semana dada, su objetivo prorrateado ya no se achica por eso — se reparte según
+  headcount teórico, no según quién está efectivamente disponible. Test de regresión en
+  `vistas.test.ts` ("el prorrateo usa horas BASE (sin descontar ausencias), igual que Power BI").
 - La pantalla muestra explícitamente cuándo el objetivo está prorrateado y a qué porcentaje de la
   empresa equivale, para que no se lea como si fuera un objetivo cargado para esa área.
 - La pantalla **nunca** calcula el objetivo por su cuenta: manda el valor al servidor y el cálculo
   lo hace la misma capa de vistas que usa todo lo demás (sección 24.5).
 - Verificado con pruebas automatizadas: la suma de los objetivos prorrateados de todas las áreas
-  reconstruye exactamente el objetivo global.
+  reconstruye exactamente el objetivo global (esto sigue valiendo con horas base).
 
 ## D23 — Atribución de horas al filtrar por Área / Subárea (sección 20.1)
 Al filtrar, las horas ocupadas se cuentan según **quién las aportó**, no según a qué área

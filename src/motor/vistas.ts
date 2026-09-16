@@ -169,6 +169,11 @@ export function resumenSemanal(
 
   const capacidad = new Array<number>(semanas.length).fill(0);
   const capacidadSinFiltro = new Array<number>(semanas.length).fill(0);
+  // Horas base (sin descontar ausencias, feriados, eficiencia ni factor estacional):
+  // solo se usan para el prorrateo del objetivo por Area/Subarea (D22), igual que
+  // Power BI (`Horas_Base_Area_Semana`), no para la capacidad real que se muestra.
+  const capacidadBase = new Array<number>(semanas.length).fill(0);
+  const capacidadBaseSinFiltro = new Array<number>(semanas.length).fill(0);
   const horasProyectos = new Array<number>(semanas.length).fill(0);
   const horasCotizaciones = new Array<number>(semanas.length).fill(0);
 
@@ -179,7 +184,11 @@ export function resumenSemanal(
       const i = indice.get(s.semana);
       if (i === undefined) continue;
       capacidadSinFiltro[i]! += s.capacidad.horasEfectivas;
-      if (pasa) capacidad[i]! += s.capacidad.horasEfectivas;
+      capacidadBaseSinFiltro[i]! += s.capacidad.horasBase;
+      if (pasa) {
+        capacidad[i]! += s.capacidad.horasEfectivas;
+        capacidadBase[i]! += s.capacidad.horasBase;
+      }
     }
   }
 
@@ -225,10 +234,14 @@ export function resumenSemanal(
     const cotizaciones = horasCotizaciones[i]!;
     const ocupadas = proyectos + cotizaciones;
 
-    // Objetivo global prorrateado a la capacidad de lo filtrado sobre el total
-    // (D22 revisada). Sin filtro de personas la proporcion es 1 y el objetivo queda
-    // exactamente en el valor tipeado.
-    const proporcion = !recortaPersonas ? 1 : sinFiltro <= 0 ? 0 : capacidadTotal / sinFiltro;
+    // Objetivo global prorrateado a la capacidad BASE de lo filtrado sobre el total
+    // (D22 revisada, alineada a Power BI): horas contratadas sin descontar ausencias,
+    // feriados, eficiencia ni factor estacional — igual que `Horas_Base_Area_Semana`.
+    // Sin filtro de personas la proporcion es 1 y el objetivo queda exactamente en el
+    // valor tipeado.
+    const baseFiltrada = capacidadBase[i]!;
+    const baseSinFiltro = capacidadBaseSinFiltro[i]!;
+    const proporcion = !recortaPersonas ? 1 : baseSinFiltro <= 0 ? 0 : baseFiltrada / baseSinFiltro;
     const objetivoSemana = objetivo * proporcion;
 
     return {
