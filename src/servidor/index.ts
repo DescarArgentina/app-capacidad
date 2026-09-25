@@ -21,6 +21,7 @@ import {
   impactoEnProyectosReales,
   opcionesDeFiltro,
   pivotFactorEstacionalPorArea,
+  proyectosSoloPool,
   resumenSemanal,
   resumenTrimestral,
   type FiltroGantt,
@@ -28,7 +29,7 @@ import {
 } from '../motor/vistas';
 import * as crud from './crud';
 import { abrirBase, registrarAuditoria, type BaseDatos } from './db';
-import { cargarDatosModelo, cargarParametros, guardarParametro } from './repositorio';
+import { cargarDatosModelo, cargarParametros } from './repositorio';
 
 const PUERTO = Number(process.env['PUERTO'] ?? 3001);
 
@@ -81,7 +82,7 @@ const esquemaFiltro = z.object({
   areas: z.array(z.string()).default([]),
   subareas: z.array(z.string()).default([]),
   itemIds: z.array(z.string()).default([]),
-  estados: z.array(z.enum(['en curso', 'terminado', 'cotizacion'])).default([]),
+  estados: z.array(z.enum(['en curso', 'pausado', 'terminado', 'cotizacion'])).default([]),
   desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
   hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
 });
@@ -96,10 +97,6 @@ const esquemaVistaSemanal = z.object({
    * servidor: la interfaz nunca reimplementa la formula (sección 24.5).
    */
   objetivoHorasSemana: z.number().min(0).max(1_000_000).optional(),
-});
-
-const esquemaParametro = z.object({
-  objetivoHorasSemana: z.number().min(0).max(1_000_000),
 });
 
 // ---------------------------------------------------------------------------
@@ -129,7 +126,6 @@ app.get('/api/contexto', (req, res) => {
       horasTotales: c.horasTotales,
       fechaInicio: c.fechaInicio,
       fechaDeadline: c.fechaDeadline,
-      probabilidadIngreso: c.probabilidadIngreso,
       yaConvertida: c.proyectoConvertidoId !== null,
     })),
     resumen: {
@@ -192,6 +188,8 @@ const esquemaVistaTrimestral = z.object({
   filtro: esquemaFiltro.optional(),
   cotizacionesIncluidas: z.array(z.string()).default([]),
   hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Objetivo trimestral a usar para esta consulta (mismo criterio que el semanal). */
+  objetivoHorasTrimestre: z.number().min(0).max(10_000_000).optional(),
 });
 
 /** Vista 20.5: resumen trimestral, mas el pivot Area x Trimestre del factor estacional. */
@@ -206,8 +204,9 @@ app.post('/api/vista/trimestral', (req, res) => {
   const filtro: FiltroVista = { ...FILTRO_VACIO, ...(parseado.data.filtro ?? {}) };
 
   const r = resultado(hoy, cotizacionesIncluidas);
+  const objetivo = parseado.data.objetivoHorasTrimestre ?? datosVigentes().parametros.objetivoHorasTrimestre;
   res.json({
-    ...resumenTrimestral(r, filtro),
+    ...resumenTrimestral(r, filtro, objetivo),
     factorEstacionalPorArea: pivotFactorEstacionalPorArea(r),
   });
 });
@@ -238,6 +237,7 @@ app.post('/api/vista/gantt', (req, res) => {
   res.json({
     semanaActual: r.semanaActual,
     filas: filasGantt(datos, r, filtro),
+    soloPool: proyectosSoloPool(r, filtro),
   });
 });
 
@@ -276,27 +276,6 @@ app.post('/api/vista/cotizaciones', (req, res) => {
     impactoProyectos: impactoEnProyectosReales(sinCotizaciones, conCotizaciones),
     alertasSobreasignacion: conCotizaciones.alertasSobreasignacion,
   });
-});
-
-/** Cambia el objetivo de horas por semana (sección 21: parámetros generales editables). */
-app.put('/api/parametros', (req, res) => {
-  const parseado = esquemaParametro.safeParse(req.body);
-  if (!parseado.success) {
-    res.status(400).json({ error: 'El objetivo debe ser un numero de horas mayor o igual a cero.' });
-    return;
-  }
-  const objetivo = parseado.data.objetivoHorasSemana;
-  const usuarioId = crud.resolverUsuario(db, req.header('x-usuario-id') ?? undefined);
-  guardarParametro(db, 'objetivo_horas_semana', objetivo, usuarioId);
-  registrarAuditoria(db, {
-    entidad: 'parametro',
-    entidadId: 'objetivo_horas_semana',
-    accion: 'edicion',
-    usuarioId,
-    detalle: `Objetivo fijado en ${objetivo} h/semana.`,
-  });
-  invalidarCache();
-  res.json({ parametros: cargarParametros(db) });
 });
 
 app.get('/api/salud', (_req, res) => {
@@ -359,6 +338,7 @@ app.get('/api/datos/todo', (_req, res) => {
   leer(res, () => ({
     areas: crud.listarAreas(db),
     colaboradores: crud.listarColaboradores(db),
+    clientes: crud.listarClientes(db),
     ausencias: crud.listarAusencias(db),
     excepciones: crud.listarExcepciones(db),
     proyectos: crud.listarProyectos(db),
@@ -401,6 +381,24 @@ app.post('/api/datos/subareas', (req, res) => {
   escribir(res, () => crud.crearSubarea(ctx(req), cuerpo.areaId, cuerpo.nombre));
 });
 
+app.put('/api/datos/areas/:id', (req, res) => {
+  const cuerpo = z.object({ nombre: z.string() }).parse(req.body);
+  escribir(res, () => crud.actualizarArea(ctx(req), req.params.id, cuerpo.nombre));
+});
+
+app.delete('/api/datos/areas/:id', (req, res) => {
+  escribir(res, () => crud.borrarArea(ctx(req), req.params.id));
+});
+
+app.put('/api/datos/subareas/:id', (req, res) => {
+  const cuerpo = z.object({ nombre: z.string() }).parse(req.body);
+  escribir(res, () => crud.actualizarSubarea(ctx(req), req.params.id, cuerpo.nombre));
+});
+
+app.delete('/api/datos/subareas/:id', (req, res) => {
+  escribir(res, () => crud.borrarSubarea(ctx(req), req.params.id));
+});
+
 // ---------------------------------------------------------- colaboradores
 const esquemaColaborador = z.object({
   nombre: z.string(),
@@ -429,6 +427,33 @@ app.post('/api/datos/colaboradores/:id/baja', (req, res) => {
 
 app.post('/api/datos/colaboradores/:id/reactivar', (req, res) => {
   escribir(res, () => crud.reactivarColaborador(ctx(req), req.params.id));
+});
+
+// ---------------------------------------------------------------- clientes
+const esquemaCliente = z.object({
+  nombre: z.string(),
+  fechaAlta: fecha,
+  fechaBaja: fechaOpcional,
+  modificadoEn: modificadoEnCampo,
+});
+
+app.post('/api/datos/clientes', (req, res) => {
+  const entrada = esquemaCliente.parse(req.body);
+  escribir(res, () => crud.crearCliente(ctx(req), entrada));
+});
+
+app.put('/api/datos/clientes/:id', (req, res) => {
+  const entrada = esquemaCliente.parse(req.body);
+  escribir(res, () => crud.actualizarCliente(ctx(req), req.params.id, entrada, entrada.modificadoEn));
+});
+
+app.post('/api/datos/clientes/:id/baja', (req, res) => {
+  const cuerpo = z.object({ fechaBaja: fecha }).parse(req.body);
+  escribir(res, () => crud.darDeBajaCliente(ctx(req), req.params.id, cuerpo.fechaBaja));
+});
+
+app.post('/api/datos/clientes/:id/reactivar', (req, res) => {
+  escribir(res, () => crud.reactivarCliente(ctx(req), req.params.id));
 });
 
 // -------------------------------------------------------------- ausencias
@@ -491,7 +516,7 @@ app.delete('/api/datos/excepciones/:id', (req, res) => {
 const esquemaProyecto = z.object({
   nombre: z.string(),
   numeroPresupuesto: textoOpcional,
-  cliente: textoOpcional,
+  clienteId: z.string().nullable().default(null),
   areaId: z.string(),
   subareaId: z.string().nullable().default(null),
   horasPresupuestadas: z.number(),
@@ -517,12 +542,26 @@ app.post('/api/datos/proyectos/:id/cerrar', (req, res) => {
   escribir(res, () => crud.cerrarProyecto(ctx(req), req.params.id, cuerpo.fechaFinReal));
 });
 
+/** Pausar/reanudar (D32): ver comentario en crud.pausarProyecto/reanudarProyecto. */
+app.post('/api/datos/proyectos/:id/pausar', (req, res) => {
+  const cuerpo = z.object({ fechaDesde: fecha }).parse(req.body);
+  escribir(res, () => crud.pausarProyecto(ctx(req), req.params.id, cuerpo.fechaDesde));
+});
+
+app.post('/api/datos/proyectos/:id/reanudar', (req, res) => {
+  const cuerpo = z.object({ fechaHasta: fecha }).parse(req.body);
+  escribir(res, () => crud.reanudarProyecto(ctx(req), req.params.id, cuerpo.fechaHasta));
+});
+
 /** Seguimiento manual de avance (sección 23): edición puntual desde Detalle por proyecto. */
 app.put('/api/datos/proyectos/:id/seguimiento', (req, res) => {
   const cuerpo = z
     .object({
       porcentajeAvance: z.number().nullable().optional(),
       horasConsumidas: z.number().nullable().optional(),
+      horasPresupuestadas: z.number().optional(),
+      fechaDeadline: fecha.nullable().optional(),
+      porcentajeFacturacion: z.number().nullable().optional(),
     })
     .parse(req.body);
   escribir(res, () => crud.actualizarSeguimientoProyecto(ctx(req), req.params.id, cuerpo));
@@ -537,7 +576,9 @@ const esquemaAsignacion = z.object({
   colaboradorId: z.string(),
   proyectoId: z.string().nullable().default(null),
   cotizacionId: z.string().nullable().default(null),
-  fechaDesde: fecha,
+  // Opcional (a pedido del usuario, D19 aplicado tambien a la carga manual): vacio
+  // deriva la Fecha_Inicio del proyecto/cotizacion, igual que ya hace el importador.
+  fechaDesde: fechaOpcional,
   fechaHasta: fechaOpcional,
   modo: z.enum(['porcentaje', 'horas']),
   pesoDedicacion: z.number().nullable().default(null),
@@ -571,18 +612,31 @@ app.delete('/api/datos/asignaciones/:id', (req, res) => {
   escribir(res, () => crud.borrarAsignacion(ctx(req), req.params.id));
 });
 
+app.post('/api/datos/asignaciones/lote-proyecto', (req, res) => {
+  const cuerpo = z
+    .object({
+      proyectoId: z.string(),
+      colaboradorIds: z.array(z.string()),
+      fechaDesde: fecha,
+      hoy: fecha.optional(),
+    })
+    .parse(req.body);
+  escribir(res, () =>
+    crud.crearAsignacionesEnLote(ctx(req), cuerpo, cuerpo.hoy ?? hoyPorOmision()),
+  );
+});
+
 // ------------------------------------------------------------ cotizaciones
 const esquemaCotizacion = z.object({
   nombre: z.string(),
   numeroPresupuesto: textoOpcional,
-  cliente: textoOpcional,
+  clienteId: z.string().nullable().default(null),
   areaId: z.string(),
   subareaId: z.string().nullable().default(null),
   horasTotales: z.number(),
   fechaInicio: fecha,
   fechaDeadline: fechaOpcional,
   pesoPrioridad: z.number().nullable().default(null),
-  probabilidadIngreso: z.number().nullable().default(null),
   estado: z.string(),
   observaciones: textoOpcional,
   modificadoEn: modificadoEnCampo,
@@ -606,6 +660,11 @@ app.delete('/api/datos/cotizaciones/:id', (req, res) => {
 /** Convierte una cotizacion en proyecto confirmado, copiando sus datos (seccion 13). */
 app.post('/api/datos/cotizaciones/:id/convertir', (req, res) => {
   escribir(res, () => crud.convertirCotizacion(ctx(req), req.params.id));
+});
+
+/** Deshace una conversion: borra el proyecto creado y vuelve la cotizacion a Borrador. */
+app.post('/api/datos/cotizaciones/:id/revertir-conversion', (req, res) => {
+  escribir(res, () => crud.revertirConversion(ctx(req), req.params.id));
 });
 
 // -------------------------------------------------------------- parametros

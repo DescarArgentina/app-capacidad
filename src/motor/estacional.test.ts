@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { indexarAusencias, indexarExcepciones } from './capacidad';
+import { indexarAusencias } from './capacidad';
 import {
   buscarFactorEstacional,
   calcularFactoresEstacionales,
@@ -42,7 +42,6 @@ function datos(over: Partial<DatosModelo> = {}): DatosModelo {
 function factores(d: DatosModelo, semanaActual = SEMANA_ACTUAL) {
   return calcularFactoresEstacionales(d, semanaActual, {
     ausencias: indexarAusencias(d.ausencias),
-    excepciones: indexarExcepciones(d.excepciones),
   });
 }
 
@@ -124,6 +123,45 @@ describe('factor estacional sin ponderacion (D8 revisado): el factor es el histo
     const f = factores(datos({ ausencias })).get(claveFactor('Simulacion', null, 1))!;
     expect(f.factorHistorico).toBeGreaterThan(1);
     expect(f.factor).toBeGreaterThan(1);
+  });
+});
+
+describe('los feriados no participan del calculo historico (revision de D8/D15, a pedido del usuario)', () => {
+  it('un feriado cargado en el historico NO baja el factor: se descuenta exacto en su semana, no se unta en todo el trimestre', () => {
+    // 4 semanas de T1, una de ellas con un feriado de 9 h (sin ninguna ausencia real).
+    // base = 4 x 45 = 180. Si el feriado participara del cociente, netas = 180 - 9 = 171
+    // y el factor daria 171/180 = 0.95. Excluyendolo (el fix), netas = 180 y factor = 1.00.
+    const d = datos({ excepciones: [{ semana: '2025-09-15', motivo: 'Feriado de prueba', horasADescontar: 9 }] });
+    const f = factores(d).get(claveFactor('Simulacion', null, 1))!;
+    expect(f.horasBaseHistoricas).toBeCloseTo(180, 10);
+    expect(f.horasNetasHistoricas).toBeCloseTo(180, 10); // el feriado NO resta aca
+    expect(f.factorHistorico).toBeCloseTo(1, 10);
+    expect(f.factor).toBeCloseTo(1, 10);
+  });
+
+  it('a diferencia del feriado, una ausencia real de la misma magnitud SI baja el factor', () => {
+    // Mismo escenario que arriba pero con una ausencia real de 9 h en vez de un feriado:
+    // netas = 180 - 9 = 171; factor = 171/180 = 0.95. Confirma que el fix distingue
+    // correctamente "feriado" (excluido) de "ausencia" (incluido, es el patron a proyectar).
+    const ausencias: Ausencia[] = [
+      { colaboradorId: 'c1', semana: '2025-09-15', horasPorTipo: { vacaciones: 9 }, horasExtra: 0 },
+    ];
+    const f = factores(datos({ ausencias })).get(claveFactor('Simulacion', null, 1))!;
+    expect(f.horasNetasHistoricas).toBeCloseTo(171, 10);
+    expect(f.factorHistorico).toBeCloseTo(0.95, 10);
+  });
+
+  it('un feriado y una ausencia en la misma semana historica: el factor solo refleja la ausencia', () => {
+    // base = 180. Ausencia real de 5 h + feriado de 9 h en la misma semana: el feriado se
+    // ignora para el historico, solo la ausencia entra al cociente. netas = 180 - 5 = 175;
+    // factor = 175/180 = 0.9722...
+    const ausencias: Ausencia[] = [
+      { colaboradorId: 'c1', semana: '2025-09-15', horasPorTipo: { vacaciones: 5 }, horasExtra: 0 },
+    ];
+    const excepciones = [{ semana: '2025-09-15', motivo: 'Feriado de prueba', horasADescontar: 9 }];
+    const f = factores(datos({ ausencias, excepciones })).get(claveFactor('Simulacion', null, 1))!;
+    expect(f.horasNetasHistoricas).toBeCloseTo(175, 10);
+    expect(f.factorHistorico).toBeCloseTo(175 / 180, 10);
   });
 });
 

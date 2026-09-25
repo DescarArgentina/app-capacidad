@@ -14,6 +14,7 @@ import type {
   ExcepcionSemanal,
   ISODate,
   Parametros,
+  Pausa,
   Proyecto,
 } from '../motor/tipos';
 import { PARAMETROS_INICIALES } from '../motor/tipos';
@@ -104,17 +105,47 @@ interface FilaProyecto {
   peso_prioridad: number | null;
   porcentaje_avance: number | null;
   horas_consumidas: number | null;
+  porcentaje_facturacion: number | null;
+  facturacion_modificado_en: string | null;
+}
+
+interface FilaPausa {
+  id: string;
+  proyecto_id: string;
+  fecha_desde: string;
+  fecha_hasta: string | null;
+}
+
+/** Pausas de todos los proyectos, agrupadas por proyecto_id (D32). */
+function cargarPausasPorProyecto(db: BaseDatos): Map<string, Pausa[]> {
+  const filas = db
+    .prepare<[], FilaPausa>(
+      `SELECT id, proyecto_id, fecha_desde, fecha_hasta
+         FROM proyecto_pausa
+        ORDER BY fecha_desde`,
+    )
+    .all();
+  const porProyecto = new Map<string, Pausa[]>();
+  for (const f of filas) {
+    const lista = porProyecto.get(f.proyecto_id);
+    const pausa: Pausa = { id: f.id, desde: f.fecha_desde, hasta: f.fecha_hasta };
+    if (lista === undefined) porProyecto.set(f.proyecto_id, [pausa]);
+    else lista.push(pausa);
+  }
+  return porProyecto;
 }
 
 export function cargarProyectos(db: BaseDatos): Proyecto[] {
+  const pausasPorProyecto = cargarPausasPorProyecto(db);
   return db
     .prepare<[], FilaProyecto>(
-      `SELECT p.id, p.nombre, p.numero_presupuesto, p.cliente, a.nombre AS area, s.nombre AS subarea,
+      `SELECT p.id, p.nombre, p.numero_presupuesto, cl.nombre AS cliente, a.nombre AS area, s.nombre AS subarea,
               p.horas_totales, p.fecha_inicio, p.fecha_deadline, p.fecha_fin_real, p.peso_prioridad,
-              p.porcentaje_avance, p.horas_consumidas
+              p.porcentaje_avance, p.horas_consumidas, p.porcentaje_facturacion, p.facturacion_modificado_en
          FROM proyecto p
          JOIN area a ON a.id = p.area_id
          LEFT JOIN subarea s ON s.id = p.subarea_id
+         LEFT JOIN cliente cl ON cl.id = p.cliente_id
         ORDER BY p.fecha_inicio, p.nombre`,
     )
     .all()
@@ -135,6 +166,9 @@ export function cargarProyectos(db: BaseDatos): Proyecto[] {
       pesoPrioridad: f.peso_prioridad,
       porcentajeAvance: f.porcentaje_avance,
       horasConsumidas: f.horas_consumidas,
+      porcentajeFacturacion: f.porcentaje_facturacion,
+      facturacionModificadoEn: f.facturacion_modificado_en,
+      pausas: pausasPorProyecto.get(f.id) ?? [],
     }));
 }
 
@@ -149,7 +183,6 @@ interface FilaCotizacion {
   fecha_inicio: string;
   fecha_deadline: string | null;
   peso_prioridad: number | null;
-  probabilidad_ingreso: number | null;
   estado: string;
   observaciones: string | null;
   proyecto_convertido_id: string | null;
@@ -158,12 +191,13 @@ interface FilaCotizacion {
 export function cargarCotizaciones(db: BaseDatos): Cotizacion[] {
   return db
     .prepare<[], FilaCotizacion>(
-      `SELECT c.id, c.nombre, c.numero_presupuesto, c.cliente, a.nombre AS area, s.nombre AS subarea,
+      `SELECT c.id, c.nombre, c.numero_presupuesto, cl.nombre AS cliente, a.nombre AS area, s.nombre AS subarea,
               c.horas_totales, c.fecha_inicio, c.fecha_deadline, c.peso_prioridad,
-              c.probabilidad_ingreso, c.estado, c.observaciones, c.proyecto_convertido_id
+              c.estado, c.observaciones, c.proyecto_convertido_id
          FROM cotizacion c
          JOIN area a ON a.id = c.area_id
          LEFT JOIN subarea s ON s.id = c.subarea_id
+         LEFT JOIN cliente cl ON cl.id = c.cliente_id
         ORDER BY c.fecha_inicio, c.nombre`,
     )
     .all()
@@ -178,7 +212,6 @@ export function cargarCotizaciones(db: BaseDatos): Cotizacion[] {
       fechaInicio: f.fecha_inicio,
       fechaDeadline: f.fecha_deadline,
       pesoPrioridad: f.peso_prioridad,
-      probabilidadIngreso: f.probabilidad_ingreso,
       estado: f.estado,
       observaciones: f.observaciones,
       proyectoConvertidoId: f.proyecto_convertido_id,
@@ -252,24 +285,9 @@ export function cargarParametros(db: BaseDatos): Parametros {
     eficienciaBase: leer('eficiencia_base', PARAMETROS_INICIALES.eficienciaBase),
     jornadaEstandarSemanal: leer('jornada_estandar_semanal', PARAMETROS_INICIALES.jornadaEstandarSemanal),
     objetivoHorasSemana: leer('objetivo_horas_semana', PARAMETROS_INICIALES.objetivoHorasSemana),
+    objetivoHorasTrimestre: leer('objetivo_horas_trimestre', PARAMETROS_INICIALES.objetivoHorasTrimestre),
     horizonteSemanas: leer('horizonte_semanas', PARAMETROS_INICIALES.horizonteSemanas),
   };
-}
-
-/** Guarda un parámetro del modelo, dejando constancia de quién lo cambió (sección 23). */
-export function guardarParametro(
-  db: BaseDatos,
-  clave: string,
-  valor: number,
-  usuarioId: string,
-): void {
-  const momento = new Date().toISOString();
-  db.prepare(
-    `INSERT INTO parametro (clave, valor, descripcion, creado_por, creado_en)
-     VALUES (?, ?, NULL, ?, ?)
-     ON CONFLICT(clave) DO UPDATE
-       SET valor = excluded.valor, modificado_por = excluded.creado_por, modificado_en = excluded.creado_en`,
-  ).run(clave, valor, usuarioId, momento);
 }
 
 /** Foto completa del modelo, lista para entregarle al motor único. */

@@ -150,6 +150,59 @@ export function rangoTocaSemana(semana: SemanaISO, rango: Rango): boolean {
   return diasHabilesDeSemanaEn(semana, rango).length > 0;
 }
 
+/**
+ * Resta una lista de intervalos (p.ej. pausas de un proyecto) de un rango base,
+ * devolviendo los tramos que quedan activos, en orden (D32).
+ *
+ * Los intervalos a restar pueden venir en cualquier orden, superponerse entre si, o
+ * caer parcial o totalmente fuera del rango base: no hace falta recortarlos de
+ * antemano. Un intervalo con `hasta: null` corta el rango base ahi mismo — todo lo
+ * que sigue queda excluido —, que es el caso de una pausa todavia activa, sin fecha
+ * de reanudacion cargada.
+ *
+ * `base.desde` tiene que estar definido (los items siempre tienen fecha de inicio).
+ */
+export function restarIntervalos(base: Rango, exclusiones: readonly Rango[]): Rango[] {
+  const desdeBase = base.desde;
+  if (desdeBase === null) {
+    throw new Error('restarIntervalos requiere un rango base con "desde" definido.');
+  }
+
+  const relevantes = exclusiones.filter((e) => {
+    // Afuera si arranca despues de que termino el rango base...
+    if (base.hasta !== null && diferenciaEnDias(base.hasta, e.desde ?? desdeBase) > 0) return false;
+    // ...o si termino antes de que arrancara.
+    if (e.hasta !== null && diferenciaEnDias(e.hasta, desdeBase) > 0) return false;
+    return true;
+  });
+  const ordenadas = [...relevantes].sort((a, b) =>
+    diferenciaEnDias(b.desde ?? desdeBase, a.desde ?? desdeBase),
+  );
+
+  const resultado: Rango[] = [];
+  let cursor: ISODate | null = desdeBase;
+
+  for (const excl of ordenadas) {
+    if (cursor === null) break;
+    const inicioExcl = excl.desde === null ? desdeBase : maxFecha(cursor, excl.desde);
+    if (diferenciaEnDias(cursor, inicioExcl) > 0) {
+      resultado.push({ desde: cursor, hasta: sumarDias(inicioExcl, -1) });
+    }
+    if (excl.hasta === null) {
+      cursor = null;
+    } else {
+      const siguiente = sumarDias(excl.hasta, 1);
+      if (diferenciaEnDias(cursor, siguiente) > 0) cursor = siguiente;
+    }
+  }
+
+  if (cursor !== null && (base.hasta === null || diferenciaEnDias(cursor, base.hasta) >= 0)) {
+    resultado.push({ desde: cursor, hasta: base.hasta });
+  }
+
+  return resultado;
+}
+
 // ---------------------------------------------------------------------------
 // Fecha exacta de finalizacion dentro de una semana (seccion 10, D5)
 // ---------------------------------------------------------------------------
@@ -187,7 +240,7 @@ export interface Trimestre {
   anio: number;
   /** 1 a 4. */
   numero: number;
-  /** Clave estable `2026-T3`, para agrupar un trimestre concreto. */
+  /** Clave estable `2026-Q3`, para agrupar un trimestre concreto. */
   clave: string;
 }
 
@@ -202,7 +255,7 @@ export function trimestreDe(iso: ISODate): Trimestre {
   const mes = d.getUTCMonth(); // 0 = enero ... 11 = diciembre
   const anio = mes >= 8 ? d.getUTCFullYear() + 1 : d.getUTCFullYear();
   const numero = Math.floor(((mes - 8 + 12) % 12) / 3) + 1;
-  return { anio, numero, clave: `${anio}-T${numero}` };
+  return { anio, numero, clave: `${anio}-Q${numero}` };
 }
 
 /**
@@ -212,4 +265,24 @@ export function trimestreDe(iso: ISODate): Trimestre {
  */
 export function numeroTrimestreDe(iso: ISODate): number {
   return trimestreDe(iso).numero;
+}
+
+const MES_DE_INICIO_POR_TRIMESTRE = [8, 11, 2, 5]; // set, dic, mar, jun (0-indexado)
+
+/**
+ * Cuantas semanas (lunes) le corresponden a un trimestre fiscal dado, si estuviera
+ * completo. Sirve para saber si un `FilaTrimestre` ya calculado quedo recortado por un
+ * filtro de fechas o por el borde del horizonte de proyeccion, y no mostrarlo como si
+ * fuera una caida real de capacidad (seccion 20.5, a pedido del usuario).
+ */
+export function semanasEnTrimestre(anio: number, numero: number): number {
+  const mesInicio = MES_DE_INICIO_POR_TRIMESTRE[numero - 1];
+  if (mesInicio === undefined) throw new Error(`Numero de trimestre invalido: ${numero}.`);
+  const anioInicio = numero === 1 || numero === 2 ? anio - 1 : anio;
+  const inicio = aISO(new Date(Date.UTC(anioInicio, mesInicio, 1)));
+  const fin = aISO(new Date(Date.UTC(anioInicio, mesInicio + 3, 0))); // ultimo dia del 3er mes
+  let primerLunes = lunesDe(inicio);
+  if (diferenciaEnDias(primerLunes, inicio) > 0) primerLunes = sumarDias(primerLunes, 7);
+  const ultimoLunes = lunesDe(fin);
+  return diferenciaEnDias(primerLunes, ultimoLunes) / 7 + 1;
 }

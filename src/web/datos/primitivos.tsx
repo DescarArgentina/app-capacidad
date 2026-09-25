@@ -101,13 +101,20 @@ export function CampoNumero({
 export function CampoFecha({
   valor,
   onCambio,
+  minimo,
   ...base
-}: BaseCampo & { valor: string | null; onCambio: (v: string | null) => void }) {
+}: BaseCampo & {
+  valor: string | null;
+  onCambio: (v: string | null) => void;
+  /** Fecha ISO minima seleccionable (p. ej. la fecha de inicio del proyecto). */
+  minimo?: string | null;
+}) {
   return (
     <Envoltorio {...base}>
       <input
         type="date"
         value={valor ?? ''}
+        min={minimo ?? undefined}
         onChange={(e) => onCambio(e.target.value === '' ? null : e.target.value)}
       />
     </Envoltorio>
@@ -117,36 +124,6 @@ export function CampoFecha({
 export interface Opcion {
   valor: string;
   etiqueta: string;
-}
-
-export function CampoSelect({
-  valor,
-  onCambio,
-  opciones,
-  textoVacio,
-  ...base
-}: BaseCampo & {
-  valor: string | null;
-  onCambio: (v: string | null) => void;
-  opciones: readonly Opcion[];
-  /** Texto de la opción vacía. Si no se pasa, el campo no admite vacío. */
-  textoVacio?: string;
-}) {
-  return (
-    <Envoltorio {...base}>
-      <select
-        value={valor ?? ''}
-        onChange={(e) => onCambio(e.target.value === '' ? null : e.target.value)}
-      >
-        {textoVacio !== undefined && <option value="">{textoVacio}</option>}
-        {opciones.map((o) => (
-          <option key={o.valor} value={o.valor}>
-            {o.etiqueta}
-          </option>
-        ))}
-      </select>
-    </Envoltorio>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -197,7 +174,7 @@ export function Confirmacion({
         <h3>{pedido.titulo}</h3>
         <p>{pedido.mensaje}</p>
         {pedido.detalle !== undefined && (
-          <p style={{ color: 'var(--texto-tenue)', fontSize: 13 }}>{pedido.detalle}</p>
+          <p style={{ color: 'var(--texto-tenue)', fontSize: 16.5 }}>{pedido.detalle}</p>
         )}
         {pedido.campoFecha !== undefined && (
           <div className="campo" style={{ marginTop: 10 }}>
@@ -263,9 +240,9 @@ export function Buscador({
 }
 
 /** Ordena una lista por una columna, con soporte de texto y número. */
-export function useOrden<T>(filas: readonly T[], inicial: keyof T & string) {
+export function useOrden<T>(filas: readonly T[], inicial: keyof T & string, ascendenteInicial = true) {
   const [columna, setColumna] = useState<string>(inicial);
-  const [ascendente, setAscendente] = useState(true);
+  const [ascendente, setAscendente] = useState(ascendenteInicial);
 
   const ordenadas = useMemo(() => {
     const copia = [...filas];
@@ -291,11 +268,16 @@ export function useOrden<T>(filas: readonly T[], inicial: keyof T & string) {
     }
   };
 
-  const encabezado = (clave: string, etiqueta: string): ReactNode => (
+  const encabezado = (
+    clave: string,
+    etiqueta: string,
+    opciones?: { className?: string; titulo?: string },
+  ): ReactNode => (
     <th
+      className={opciones?.className}
       style={{ cursor: 'pointer', userSelect: 'none' }}
       onClick={() => alternar(clave)}
-      title="Ordenar por esta columna"
+      title={opciones?.titulo ?? 'Ordenar por esta columna'}
     >
       {etiqueta}
       {columna === clave && (ascendente ? ' ▲' : ' ▼')}

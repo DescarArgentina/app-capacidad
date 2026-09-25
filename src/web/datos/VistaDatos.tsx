@@ -11,6 +11,7 @@ import { traerTodo, type TodoLosDatos } from './api';
 import { useAutoRefresh } from '../useAutoRefresh';
 import { PanelAsignaciones } from './PanelAsignaciones';
 import { PanelAusencias } from './PanelAusencias';
+import { PanelClientes } from './PanelClientes';
 import { PanelColaboradores } from './PanelColaboradores';
 import { PanelCotizaciones } from './PanelCotizaciones';
 import { PanelFeriados } from './PanelFeriados';
@@ -20,6 +21,7 @@ import { Confirmacion, type PedidoConfirmacion } from './primitivos';
 
 type Entidad =
   | 'colaboradores'
+  | 'clientes'
   | 'ausencias'
   | 'feriados'
   | 'proyectos'
@@ -33,9 +35,11 @@ interface Props {
   onDatosCambiados: () => void;
   /** Pedido de "editar esta cotización" desde la pestaña de análisis (cambia de token en cada click). */
   pedidoEdicionCotizacion?: { id: string; token: number } | null;
+  /** Pedido de "editar este proyecto" desde Detalle por proyecto (cambia de token en cada click). */
+  pedidoEdicionProyecto?: { id: string; token: number } | null;
 }
 
-export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion }: Props) {
+export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion, pedidoEdicionProyecto }: Props) {
   const [entidad, setEntidad] = useState<Entidad>('colaboradores');
   const [datos, setDatos] = useState<TodoLosDatos | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +70,12 @@ export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion }: P
     }
   }, [pedidoEdicionCotizacion?.token]);
 
+  useEffect(() => {
+    if (pedidoEdicionProyecto !== null && pedidoEdicionProyecto !== undefined) {
+      setEntidad('proyectos');
+    }
+  }, [pedidoEdicionProyecto?.token]);
+
   const recargar = useCallback(async () => {
     await cargar();
     onDatosCambiados();
@@ -80,7 +90,8 @@ export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion }: P
 
   const entidades: Array<{ id: Entidad; etiqueta: string; cuenta: number }> = [
     { id: 'colaboradores', etiqueta: 'Colaboradores', cuenta: datos.colaboradores.length },
-    { id: 'ausencias', etiqueta: 'Ausencias', cuenta: datos.ausencias.length },
+    { id: 'clientes', etiqueta: 'Clientes', cuenta: datos.clientes.length },
+    { id: 'ausencias', etiqueta: 'Ajustes de horas', cuenta: datos.ausencias.length },
     { id: 'feriados', etiqueta: 'Feriados', cuenta: datos.excepciones.length },
     { id: 'proyectos', etiqueta: 'Proyectos', cuenta: datos.proyectos.length },
     { id: 'asignaciones', etiqueta: 'Asignaciones', cuenta: datos.asignaciones.length },
@@ -110,6 +121,10 @@ export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion }: P
         <PanelColaboradores datos={datos} hoy={hoy} onRecargar={recargar} onConfirmar={setConfirmacion} />
       )}
 
+      {entidad === 'clientes' && (
+        <PanelClientes datos={datos} hoy={hoy} onRecargar={recargar} onConfirmar={setConfirmacion} />
+      )}
+
       {entidad === 'ausencias' && (
         <PanelAusencias datos={datos} onRecargar={recargar} onConfirmar={setConfirmacion} />
       )}
@@ -119,7 +134,13 @@ export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion }: P
       )}
 
       {entidad === 'proyectos' && (
-        <PanelProyectos datos={datos} hoy={hoy} onRecargar={recargar} onConfirmar={setConfirmacion} />
+        <PanelProyectos
+          datos={datos}
+          hoy={hoy}
+          onRecargar={recargar}
+          onConfirmar={setConfirmacion}
+          pedidoEdicion={pedidoEdicionProyecto}
+        />
       )}
 
       {entidad === 'asignaciones' && (

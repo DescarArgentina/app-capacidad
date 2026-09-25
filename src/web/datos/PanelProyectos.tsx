@@ -1,22 +1,26 @@
 /** Alta, edición y cierre de proyectos confirmados (sección 21). */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   actualizarProyecto,
   borrarProyecto,
   cerrarProyecto,
+  crearAsignacionesEnLote,
   crearProyecto,
   ErrorServidor,
+  pausarProyecto,
+  reanudarProyecto,
   type ProyectoListado,
   type TodoLosDatos,
 } from './api';
+import { useRegistrarDeshacer } from '../deshacer';
 import { formatearFecha, formatearFechaOSino } from '../formato';
+import { SelectorMultiple, SelectorUnico } from '../SelectorMultiple';
 import {
   Buscador,
   CampoFecha,
   CampoNumero,
-  CampoSelect,
   CampoTexto,
   Mensajes,
   useOrden,
@@ -29,13 +33,15 @@ interface Props {
   hoy: string;
   onRecargar: () => Promise<void>;
   onConfirmar: (pedido: PedidoConfirmacion) => void;
+  /** Pedido de "editar este proyecto" desde la pestaña de análisis (cambia de token en cada click). */
+  pedidoEdicion?: { id: string; token: number } | null;
 }
 
 interface Borrador {
   id: string | null;
   nombre: string;
   numeroPresupuesto: string;
-  cliente: string;
+  clienteId: string | null;
   areaId: string | null;
   subareaId: string | null;
   horasPresupuestadas: number | null;
@@ -46,6 +52,12 @@ interface Borrador {
   observaciones: string;
   /** Sección 23: lo que vio esta pantalla al cargar, para detectar si alguien más lo cambió. */
   modificadoEn: string | null;
+  /**
+   * Solo se usa al dar de alta (a pedido del usuario): asignar de una vez a varios
+   * colaboradores, repartiendo la dedicacion por igual entre todos. Se ignora al editar
+   * un proyecto ya existente.
+   */
+  colaboradoresIds: string[];
 }
 
 function vacio(hoy: string): Borrador {
@@ -53,7 +65,7 @@ function vacio(hoy: string): Borrador {
     id: null,
     nombre: '',
     numeroPresupuesto: '',
-    cliente: '',
+    clienteId: null,
     areaId: null,
     subareaId: null,
     horasPresupuestadas: null,
@@ -63,10 +75,12 @@ function vacio(hoy: string): Borrador {
     pesoPrioridad: null,
     observaciones: '',
     modificadoEn: null,
+    colaboradoresIds: [],
   };
 }
 
-export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
+export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdicion }: Props) {
+  const registrarDeshacer = useRegistrarDeshacer();
   const [borrador, setBorrador] = useState<Borrador>(() => vacio(hoy));
   const [busqueda, setBusqueda] = useState('');
   const [filtroArea, setFiltroArea] = useState<string | null>(null);
@@ -80,6 +94,12 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
     const area = datos.areas.find((a) => a.id === borrador.areaId);
     return (area?.subareas ?? []).map((s) => ({ valor: s.id, etiqueta: s.nombre }));
   }, [datos.areas, borrador.areaId]);
+  const opcionesCliente: Opcion[] = datos.clientes
+    .filter((c) => c.activo)
+    .map((c) => ({ valor: c.id, etiqueta: c.nombre }));
+  const opcionesColaborador: Opcion[] = datos.colaboradores
+    .filter((c) => c.activo)
+    .map((c) => ({ valor: c.id, etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})` }));
 
   // Sección 23: si el auto-refresh de fondo trae una version distinta a la que se esta
   // editando, avisa en vez de pisarla en silencio al guardar (eso ya lo bloquea el
@@ -113,7 +133,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       id: p.id,
       nombre: p.nombre,
       numeroPresupuesto: p.numeroPresupuesto ?? '',
-      cliente: p.cliente ?? '',
+      clienteId: p.clienteId,
       areaId: p.areaId,
       subareaId: p.subareaId,
       horasPresupuestadas: p.horasPresupuestadas,
@@ -123,11 +143,20 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       pesoPrioridad: p.pesoPrioridad,
       observaciones: p.observaciones ?? '',
       modificadoEn: p.modificadoEn,
+      colaboradoresIds: [],
     });
     setErrores([]);
     setAvisos([]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Depende solo del token, a proposito: aplica el pedido una vez, no en cada render
+  // (y solo si el proyecto pedido ya esta en la lista cargada).
+  useEffect(() => {
+    if (pedidoEdicion === null || pedidoEdicion === undefined) return;
+    const p = datos.proyectos.find((x) => x.id === pedidoEdicion.id);
+    if (p !== undefined) editar(p);
+  }, [pedidoEdicion?.token]);
 
   const guardar = async (): Promise<void> => {
     const locales: string[] = [];
@@ -137,6 +166,23 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       locales.push('Las horas presupuestadas tienen que ser mayores que cero.');
     }
     if (borrador.fechaInicio === null) locales.push('La fecha de inicio es obligatoria.');
+    // Nunca se permite una fecha limite ni una fecha de fin real anterior a la fecha de
+    // inicio (a pedido del usuario): se chequea aca ademas del `min` del selector, por si
+    // la fecha de inicio cambio despues de haber elegido la otra.
+    if (
+      borrador.fechaInicio !== null &&
+      borrador.fechaDeadline !== null &&
+      borrador.fechaDeadline < borrador.fechaInicio
+    ) {
+      locales.push('La fecha limite no puede ser anterior a la fecha de inicio.');
+    }
+    if (
+      borrador.fechaInicio !== null &&
+      borrador.fechaFinReal !== null &&
+      borrador.fechaFinReal < borrador.fechaInicio
+    ) {
+      locales.push('La fecha de fin real no puede ser anterior a la fecha de inicio.');
+    }
     if (locales.length > 0) {
       setErrores(locales);
       return;
@@ -149,7 +195,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       const entrada = {
         nombre: borrador.nombre,
         numeroPresupuesto: borrador.numeroPresupuesto.trim() === '' ? null : borrador.numeroPresupuesto,
-        cliente: borrador.cliente.trim() === '' ? null : borrador.cliente,
+        clienteId: borrador.clienteId,
         areaId: borrador.areaId!,
         subareaId: borrador.subareaId,
         horasPresupuestadas: borrador.horasPresupuestadas!,
@@ -160,11 +206,63 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
         observaciones: borrador.observaciones.trim() === '' ? null : borrador.observaciones,
       };
       if (borrador.id === null) {
-        await crearProyecto(entrada);
-        setAvisos([`Proyecto "${entrada.nombre}" dado de alta.`]);
+        const { id } = await crearProyecto(entrada);
+        const avisos = [`Proyecto "${entrada.nombre}" dado de alta.`];
+        const sinAsignacionesDeAlta = borrador.colaboradoresIds.length === 0;
+        if (!sinAsignacionesDeAlta) {
+          const resultado = await crearAsignacionesEnLote({
+            proyectoId: id,
+            colaboradorIds: borrador.colaboradoresIds,
+            fechaDesde: entrada.fechaInicio,
+          });
+          if (resultado.creadas > 0) {
+            avisos.push(
+              `${resultado.creadas} asignacion(es) creada(s), ${(1 / borrador.colaboradoresIds.length * 100).toFixed(1)} % de dedicacion cada una.`,
+            );
+          }
+          if (resultado.omitidas.length > 0) {
+            avisos.push(`No se pudo asignar a: ${resultado.omitidas.join(' / ')}`);
+          }
+        }
+        setAvisos(avisos);
+        // Sin deshacer si se asigno gente de una (a pedido del usuario, alcance
+        // acotado): el lote no devuelve los ids de las asignaciones creadas, y
+        // borrar el proyecto fallaria mientras tenga asignaciones cargadas.
+        if (sinAsignacionesDeAlta) {
+          registrarDeshacer({
+            descripcion: `alta de proyecto "${entrada.nombre}"`,
+            deshacer: async () => {
+              await borrarProyecto(id);
+              await onRecargar();
+            },
+          });
+        }
       } else {
+        const antes = datos.proyectos.find((p) => p.id === borrador.id);
         await actualizarProyecto(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
         setAvisos(['Cambios guardados.']);
+        if (antes !== undefined) {
+          const idEditado = borrador.id;
+          registrarDeshacer({
+            descripcion: `edición de proyecto "${antes.nombre}"`,
+            deshacer: async () => {
+              await actualizarProyecto(idEditado, {
+                nombre: antes.nombre,
+                numeroPresupuesto: antes.numeroPresupuesto,
+                clienteId: antes.clienteId,
+                areaId: antes.areaId,
+                subareaId: antes.subareaId,
+                horasPresupuestadas: antes.horasPresupuestadas,
+                fechaInicio: antes.fechaInicio,
+                fechaDeadline: antes.fechaDeadline,
+                fechaFinReal: antes.fechaFinReal,
+                pesoPrioridad: antes.pesoPrioridad,
+                observaciones: antes.observaciones,
+              });
+              await onRecargar();
+            },
+          });
+        }
       }
       setBorrador(vacio(hoy));
       await onRecargar();
@@ -179,7 +277,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
   const pedirCierre = (p: ProyectoListado): void => {
     onConfirmar({
       titulo: `Cerrar "${p.nombre}"`,
-      mensaje: 'Despues de la fecha de fin real, el proyecto no consume mas capacidad (D20).',
+      mensaje: 'Despues de la fecha de fin real, el proyecto no consume mas capacidad.',
       textoConfirmar: 'Cerrar proyecto',
       campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: hoy },
       alConfirmar: async (fechaFinReal) => {
@@ -187,6 +285,100 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
           await cerrarProyecto(p.id, fechaFinReal!);
           await onRecargar();
           setAvisos([`"${p.nombre}" cerrado el ${formatearFecha(fechaFinReal!)}.`]);
+          registrarDeshacer({
+            descripcion: `cierre de "${p.nombre}"`,
+            deshacer: async () => {
+              await actualizarProyecto(p.id, {
+                nombre: p.nombre,
+                numeroPresupuesto: p.numeroPresupuesto,
+                clienteId: p.clienteId,
+                areaId: p.areaId,
+                subareaId: p.subareaId,
+                horasPresupuestadas: p.horasPresupuestadas,
+                fechaInicio: p.fechaInicio,
+                fechaDeadline: p.fechaDeadline,
+                fechaFinReal: null,
+                pesoPrioridad: p.pesoPrioridad,
+                observaciones: p.observaciones,
+              });
+              await onRecargar();
+            },
+          });
+        } catch (e) {
+          const error = e as ErrorServidor;
+          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+        }
+      },
+    });
+  };
+
+  const pedirPausa = (p: ProyectoListado): void => {
+    onConfirmar({
+      titulo: `Pausar "${p.nombre}"`,
+      mensaje:
+        'Mientras este pausado, el proyecto no consume capacidad ni cuenta atraso de fecha limite ' +
+        '(si tenia una cargada, se borra: no se puede seguir midiendo el cumplimiento sin saber ' +
+        'cuando se reanuda). Al reanudarlo, retoma exactamente con las horas que le quedaban.',
+      textoConfirmar: 'Pausar proyecto',
+      campoFecha: { etiqueta: 'Fecha de pausa', valorInicial: hoy },
+      alConfirmar: async (fechaDesde) => {
+        try {
+          await pausarProyecto(p.id, fechaDesde!);
+          await onRecargar();
+          setAvisos([`"${p.nombre}" pausado desde el ${formatearFecha(fechaDesde!)}.`]);
+          registrarDeshacer({
+            descripcion: `pausa de "${p.nombre}"`,
+            deshacer: async () => {
+              await reanudarProyecto(p.id, fechaDesde!);
+              // Pausar borra la fecha limite (D32): se restaura la que tenia antes,
+              // ademas de reanudar, para que el deshacer sea completo.
+              if (p.fechaDeadline !== null) {
+                await actualizarProyecto(p.id, {
+                  nombre: p.nombre,
+                  numeroPresupuesto: p.numeroPresupuesto,
+                  clienteId: p.clienteId,
+                  areaId: p.areaId,
+                  subareaId: p.subareaId,
+                  horasPresupuestadas: p.horasPresupuestadas,
+                  fechaInicio: p.fechaInicio,
+                  fechaDeadline: p.fechaDeadline,
+                  fechaFinReal: p.fechaFinReal,
+                  pesoPrioridad: p.pesoPrioridad,
+                  observaciones: p.observaciones,
+                });
+              }
+              await onRecargar();
+            },
+          });
+        } catch (e) {
+          const error = e as ErrorServidor;
+          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+        }
+      },
+    });
+  };
+
+  const pedirReanudacion = (p: ProyectoListado): void => {
+    onConfirmar({
+      titulo: `Reanudar "${p.nombre}"`,
+      mensaje: 'El proyecto vuelve a consumir capacidad desde esta fecha, con las horas que le quedaban pendientes.',
+      textoConfirmar: 'Reanudar proyecto',
+      campoFecha: { etiqueta: 'Fecha de reanudacion', valorInicial: hoy },
+      alConfirmar: async (fechaHasta) => {
+        try {
+          await reanudarProyecto(p.id, fechaHasta!);
+          await onRecargar();
+          setAvisos([`"${p.nombre}" reanudado el ${formatearFecha(fechaHasta!)}.`]);
+          if (p.pausaActiva !== null) {
+            const pausaDesde = p.pausaActiva.desde;
+            registrarDeshacer({
+              descripcion: `reanudacion de "${p.nombre}"`,
+              deshacer: async () => {
+                await pausarProyecto(p.id, pausaDesde);
+                await onRecargar();
+              },
+            });
+          }
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -201,13 +393,32 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
       mensaje:
         p.asignaciones > 0
           ? `Este proyecto tiene ${p.asignaciones} asignacion(es) cargadas. No se puede borrar hasta que las borres primero, o cerralo en vez de eliminarlo.`
-          : 'Esta accion no se puede deshacer.',
+          : 'Si tuvo pausas, ese historial no se recupera al deshacer.',
       textoConfirmar: 'Borrar',
       alConfirmar: async () => {
         try {
           await borrarProyecto(p.id);
           await onRecargar();
           setAvisos([`"${p.nombre}" borrado.`]);
+          registrarDeshacer({
+            descripcion: `borrado de proyecto "${p.nombre}"`,
+            deshacer: async () => {
+              await crearProyecto({
+                nombre: p.nombre,
+                numeroPresupuesto: p.numeroPresupuesto,
+                clienteId: p.clienteId,
+                areaId: p.areaId,
+                subareaId: p.subareaId,
+                horasPresupuestadas: p.horasPresupuestadas,
+                fechaInicio: p.fechaInicio,
+                fechaDeadline: p.fechaDeadline,
+                fechaFinReal: p.fechaFinReal,
+                pesoPrioridad: p.pesoPrioridad,
+                observaciones: p.observaciones,
+              });
+              await onRecargar();
+            },
+          });
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -241,12 +452,14 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
               onCambio={(numeroPresupuesto) => setBorrador((b) => ({ ...b, numeroPresupuesto }))}
               ayuda="Opcional: puede completarse mas adelante sin que deje de ser el mismo proyecto."
             />
-            <CampoTexto
+            <SelectorUnico
               etiqueta="Cliente"
-              valor={borrador.cliente}
-              onCambio={(cliente) => setBorrador((b) => ({ ...b, cliente }))}
+              valor={borrador.clienteId}
+              opciones={opcionesCliente}
+              textoVacio="Sin cliente"
+              onCambio={(clienteId) => setBorrador((b) => ({ ...b, clienteId }))}
             />
-            <CampoSelect
+            <SelectorUnico
               etiqueta="Area"
               requerido
               valor={borrador.areaId}
@@ -254,7 +467,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
               textoVacio="Elegir area..."
               onCambio={(areaId) => setBorrador((b) => ({ ...b, areaId, subareaId: null }))}
             />
-            <CampoSelect
+            <SelectorUnico
               etiqueta="Subarea"
               valor={borrador.subareaId}
               opciones={opcionesSubarea}
@@ -273,7 +486,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
               valor={borrador.pesoPrioridad}
               onCambio={(pesoPrioridad) => setBorrador((b) => ({ ...b, pesoPrioridad }))}
               minimo={0}
-              ayuda="Vacio = igual peso que los demas (D11). Solo aplica a proyectos sin asignacion directa."
+              ayuda="Vacio = igual peso que los demas. Solo aplica a proyectos sin asignacion directa."
             />
             <CampoFecha
               etiqueta="Fecha de inicio"
@@ -284,14 +497,27 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
             <CampoFecha
               etiqueta="Fecha limite"
               valor={borrador.fechaDeadline}
+              minimo={borrador.fechaInicio}
               onCambio={(fechaDeadline) => setBorrador((b) => ({ ...b, fechaDeadline }))}
             />
             <CampoFecha
               etiqueta="Fecha de fin real"
               valor={borrador.fechaFinReal}
+              minimo={borrador.fechaInicio}
               onCambio={(fechaFinReal) => setBorrador((b) => ({ ...b, fechaFinReal }))}
               ayuda="Completar solo cuando termina realmente."
             />
+            {borrador.id === null && (
+              <SelectorMultiple
+                etiqueta="Colaboradores"
+                opciones={opcionesColaborador}
+                seleccion={borrador.colaboradoresIds}
+                onCambio={(colaboradoresIds) => setBorrador((b) => ({ ...b, colaboradoresIds }))}
+                textoVacio="Sin asignar"
+                anchoMinimo={230}
+                ayuda="Opcional: crea una asignacion por persona, con la dedicacion repartida por igual."
+              />
+            )}
             <CampoTexto
               etiqueta="Observaciones"
               multilinea
@@ -317,14 +543,14 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
         <h2>Proyectos ({visibles.length} de {datos.proyectos.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
           <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Numero, nombre, cliente o area" />
-          <CampoSelect
+          <SelectorUnico
             etiqueta="Area"
             valor={filtroArea}
             opciones={opcionesArea}
             textoVacio="Todas"
             onCambio={setFiltroArea}
           />
-          <CampoSelect
+          <SelectorUnico
             etiqueta="Estado"
             valor={filtroEstado}
             opciones={[
@@ -340,7 +566,8 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
             <thead>
               <tr>
                 {encabezado('numeroPresupuesto', 'N° presupuesto')}
-                {encabezado('nombre', 'Nombre')}
+                {encabezado('nombre', 'Nombre', { className: 'alinear-izquierda' })}
+                {encabezado('cliente', 'Cliente', { className: 'alinear-izquierda' })}
                 {encabezado('area', 'Area')}
                 {encabezado('horasPresupuestadas', 'Horas')}
                 {encabezado('fechaInicio', 'Inicio')}
@@ -354,7 +581,19 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
               {ordenadas.map((p) => (
                 <tr key={p.id}>
                   <td style={{ textAlign: 'left' }}>{p.numeroPresupuesto ?? '—'}</td>
-                  <td style={{ textAlign: 'left' }}>{p.nombre}</td>
+                  <td style={{ textAlign: 'left' }}>
+                    {p.nombre}
+                    {p.pausaActiva !== null && (
+                      <span
+                        className="marca-pausado"
+                        title={`Pausado desde el ${formatearFecha(p.pausaActiva.desde)}`}
+                      >
+                        {' '}
+                        Pausado
+                      </span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: 'left' }}>{p.cliente ?? '—'}</td>
                   <td>{p.area}{p.subarea ? ` / ${p.subarea}` : ''}</td>
                   <td>{p.horasPresupuestadas}</td>
                   <td>{formatearFecha(p.fechaInicio)}</td>
@@ -365,6 +604,16 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
                     <button type="button" className="boton-fila" onClick={() => editar(p)}>
                       Editar
                     </button>
+                    {p.fechaFinReal === null && p.pausaActiva === null && (
+                      <button type="button" className="boton-fila" onClick={() => pedirPausa(p)}>
+                        Pausar
+                      </button>
+                    )}
+                    {p.fechaFinReal === null && p.pausaActiva !== null && (
+                      <button type="button" className="boton-fila" onClick={() => pedirReanudacion(p)}>
+                        Reanudar
+                      </button>
+                    )}
                     {p.fechaFinReal === null && (
                       <button type="button" className="boton-fila" onClick={() => pedirCierre(p)}>
                         Cerrar
@@ -378,7 +627,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar }: Props) {
               ))}
               {ordenadas.length === 0 && (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                  <td colSpan={10} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
                     Ningun proyecto coincide con el filtro.
                   </td>
                 </tr>

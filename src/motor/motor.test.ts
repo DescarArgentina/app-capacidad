@@ -53,6 +53,9 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
     pesoPrioridad: null,
     porcentajeAvance: null,
     horasConsumidas: null,
+    porcentajeFacturacion: null,
+    facturacionModificadoEn: null,
+    pausas: [],
     ...over,
   };
 }
@@ -123,7 +126,6 @@ describe('prueba de consistencia obligatoria (secciones 4 y 24.3)', () => {
         fechaInicio: W1,
         fechaDeadline: null,
         pesoPrioridad: 40,
-        probabilidadIngreso: null,
         estado: 'Cotizada',
         observaciones: null,
         proyectoConvertidoId: null,
@@ -416,7 +418,7 @@ describe('sobreasignacion en un escenario con cotizacion (seccion 7.2)', () => {
         {
           id: 'c1', nombre: 'Cotizacion', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },
       ],
       asignacionesCotizacion: [
@@ -758,6 +760,145 @@ describe('proyectos terminados (D20)', () => {
   });
 });
 
+describe('el avance cargado reemplaza el presupuesto fijo en TODO el motor, no solo en pantalla (D31)', () => {
+  it('sin avance cargado, el motor usa horas presupuestadas como siempre (fallback)', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 45, porcentajeAvance: null, horasConsumidas: null })],
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+    const p1 = calcularModoReal(d, OPCIONES).items[0]!;
+    expect(p1.horasTotales).toBeCloseTo(45, 9);
+    expect(p1.horasPresupuestadas).toBeCloseTo(45, 9);
+  });
+
+  it('con avance cargado, el pool/deadline usan la proyeccion (hs consumidas x100/%avance), no el presupuesto', () => {
+    // Presupuesto grande (1000h) para que quede claro que NO es lo que se usa: si el
+    // motor siguiera usando el presupuesto, este proyecto seguiria consumiendo pool
+    // mucho mas alla del miercoles de la primera semana.
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', { horasPresupuestadas: 1000, porcentajeAvance: 50, horasConsumidas: 13.5 }), // 27 h finales
+      ],
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+    const p1 = r.items.find((i) => i.id === 'p1')!;
+
+    expect(p1.horasTotales).toBeCloseTo(27, 9); // la proyeccion, no las 1000 h presupuestadas
+    expect(p1.horasPresupuestadas).toBeCloseTo(1000, 9); // el presupuesto fijo se sigue exponiendo, sin tocar
+    expect(p1.fechaFinEstimada).toBe('2026-01-07'); // termina el miercoles: agoto sus 27 h, no 1000
+    expect(p1.horasSinCubrir).toBeCloseTo(0, 9);
+  });
+
+  it('el pool liberado por un item con avance cargado se reparte igual que si fuera el presupuesto', () => {
+    // Mismo caso que "27 h con 9 h por dia terminan el miercoles" (arriba), pero
+    // llegando a las 27 h finales por avance en vez de por presupuesto directo: prueba
+    // que el resto del motor (capacidad liberada, semana por semana) no distingue el
+    // origen del numero.
+    const conAvance = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 1000, porcentajeAvance: 50, horasConsumidas: 13.5 })],
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+    const conPresupuestoDirecto = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 27 })],
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+
+    const rAvance = calcularModoReal(conAvance, OPCIONES);
+    const rDirecto = calcularModoReal(conPresupuestoDirecto, OPCIONES);
+
+    expect(semanaDeItem(rAvance, 'p1', W1)!.horasTotales).toBeCloseTo(
+      semanaDeItem(rDirecto, 'p1', W1)!.horasTotales,
+      9,
+    );
+    expect(semanaDeItem(rAvance, 'p1', W2)).toEqual(semanaDeItem(rDirecto, 'p1', W2));
+  });
+});
+
+describe('pausar y reanudar un proyecto: durante la pausa no consume nada, y libera al colaborador (D32)', () => {
+  it('un proyecto pausado deja de consumir horas y libera al colaborador para el pool', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', {
+          horasPresupuestadas: 1000,
+          pausas: [{ id: 'pausa1', desde: W2, hasta: null }], // pausa activa, sin reanudar
+        }),
+        proyecto('p2', { horasPresupuestadas: 1000 }),
+      ],
+      // Dedicacion exclusiva (sin peso), sin fecha de fin: normalmente juan estaria
+      // 100 % en p1 durante todo el horizonte.
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+
+    // Semana 1 (antes de pausar): p1 se lleva toda la capacidad de juan, nada para p2.
+    expect(semanaDeItem(r, 'p1', W1)!.horasTotales).toBeCloseTo(45, 9);
+    expect(semanaDeItem(r, 'p2', W1)!.horasTotales).toBeCloseTo(0, 9);
+
+    // Semana 2 en adelante (pausado): p1 no cuenta nada, y esas horas van al pool, que
+    // termina en p2 (el unico otro proyecto del area compitiendo por el).
+    expect(semanaDeItem(r, 'p1', W2)).toBeUndefined();
+    expect(semanaDeItem(r, 'p2', W2)!.horasTotales).toBeCloseTo(45, 9);
+  });
+
+  it('al reanudarse retoma exactamente con las horas que le quedaban: ni pierde ni repite', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', {
+          horasPresupuestadas: 90, // dos semanas completas de juan (45 h c/u)
+          pausas: [{ id: 'pausa1', desde: W2, hasta: '2026-01-16' }], // toda la semana 2
+        }),
+      ],
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+    const p1 = r.items.find((i) => i.id === 'p1')!;
+
+    expect(semanaDeItem(r, 'p1', W1)!.horasTotales).toBeCloseTo(45, 9); // semana normal, antes de pausar
+    expect(semanaDeItem(r, 'p1', W2)).toBeUndefined(); // pausado: no cuenta nada
+    expect(semanaDeItem(r, 'p1', W3)!.horasTotales).toBeCloseTo(45, 9); // retoma con las 45 h que quedaban
+
+    expect(p1.horasAsignadas).toBeCloseTo(90, 9); // ni perdio ni repitio horas
+    expect(p1.horasSinCubrir).toBeCloseTo(0, 9);
+    expect(p1.fechaFinEstimada).toBe('2026-01-23'); // viernes de la semana 3: ahi se agotan las 90 h
+  });
+
+  it('se puede pausar y reanudar varias veces: cada tramo activo suma, sin duplicar ni perder', () => {
+    const W4 = '2026-01-26';
+    const W5 = '2026-02-02';
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', {
+          horasPresupuestadas: 135, // tres semanas completas de juan
+          pausas: [
+            { id: 'pausa1', desde: W2, hasta: '2026-01-16' }, // toda la semana 2
+            { id: 'pausa2', desde: W4, hasta: '2026-01-30' }, // toda la semana 4
+          ],
+        }),
+      ],
+      asignaciones: [asignacion('a1', 'juan', 'p1')],
+    });
+    const r = calcularModoReal(d, { ...OPCIONES, horizonteSemanas: 4 });
+    const p1 = r.items.find((i) => i.id === 'p1')!;
+
+    expect(semanaDeItem(r, 'p1', W1)!.horasTotales).toBeCloseTo(45, 9);
+    expect(semanaDeItem(r, 'p1', W2)).toBeUndefined();
+    expect(semanaDeItem(r, 'p1', W3)!.horasTotales).toBeCloseTo(45, 9);
+    expect(semanaDeItem(r, 'p1', W4)).toBeUndefined();
+    expect(semanaDeItem(r, 'p1', W5)!.horasTotales).toBeCloseTo(45, 9);
+
+    expect(p1.horasAsignadas).toBeCloseTo(135, 9);
+    expect(p1.horasSinCubrir).toBeCloseTo(0, 9);
+  });
+});
+
 // ===========================================================================
 // Dedicacion cargada en horas (seccion 6)
 // ===========================================================================
@@ -817,7 +958,7 @@ describe('agregado semanal', () => {
         {
           id: 'c1', nombre: 'Cotizacion', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },
       ],
       asignacionesCotizacion: [

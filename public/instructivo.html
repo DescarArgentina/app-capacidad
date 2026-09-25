@@ -1,0 +1,760 @@
+<!doctype html>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Manual de Capacidad</title>
+<meta name="description" content="Guía paso a paso de toda la aplicación: carga de datos, edición, pausas, seguimiento de avance, cotizaciones, sobreasignación y las vistas del Tablero, Colaboradores y Auditoría.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Public+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --azul: #2f6f9f;
+    --azul-fuerte: #1f5680;
+    --azul-suave: #e2edf5;
+    --naranja: #b5651d;
+    --naranja-suave: #f7ead9;
+    --rojo: #a63a28;
+    --rojo-suave: #fbe9e5;
+    --verde: #2f6b4f;
+    --verde-suave: #e3f0e8;
+    --texto: #1c2530;
+    --texto-suave: #55606f;
+    --texto-tenue: #838d99;
+    --fondo: #f4f6f8;
+    --panel: #ffffff;
+    --borde: #dde2e8;
+    --borde-fuerte: #c4ccd5;
+    --sombra: 0 1px 2px rgba(28,37,48,.05), 0 8px 24px rgba(28,37,48,.06);
+    --serif: "Fraunces", Georgia, "Times New Roman", serif;
+    --sans: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --azul: #7bb1dd;
+      --azul-fuerte: #9dc8e8;
+      --azul-suave: rgba(123,177,221,.14);
+      --naranja: #e0a563;
+      --naranja-suave: rgba(224,165,99,.14);
+      --rojo: #e28c78;
+      --rojo-suave: rgba(226,140,120,.14);
+      --verde: #7fc39d;
+      --verde-suave: rgba(127,195,157,.14);
+      --texto: #eaeef2;
+      --texto-suave: #a9b3bf;
+      --texto-tenue: #78828e;
+      --fondo: #10141a;
+      --panel: #181e26;
+      --borde: #2a323c;
+      --borde-fuerte: #3a4552;
+      --sombra: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --azul: #7bb1dd;
+    --azul-fuerte: #9dc8e8;
+    --azul-suave: rgba(123,177,221,.14);
+    --naranja: #e0a563;
+    --naranja-suave: rgba(224,165,99,.14);
+    --rojo: #e28c78;
+    --rojo-suave: rgba(226,140,120,.14);
+    --verde: #7fc39d;
+    --verde-suave: rgba(127,195,157,.14);
+    --texto: #eaeef2;
+    --texto-suave: #a9b3bf;
+    --texto-tenue: #78828e;
+    --fondo: #10141a;
+    --panel: #181e26;
+    --borde: #2a323c;
+    --borde-fuerte: #3a4552;
+    --sombra: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--fondo);
+    color: var(--texto);
+    font: 400 16px/1.65 var(--sans);
+    margin: 0;
+  }
+  a { color: var(--azul-fuerte); }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 600; text-wrap: balance; color: var(--texto); }
+  p { margin: 0 0 14px; max-width: 66ch; }
+  code, .chip { font-family: var(--mono); }
+  ::selection { background: var(--azul-suave); }
+
+  /* ---------------------------------------------------------- estructura */
+  .app {
+    max-width: 1180px;
+    margin: 0 auto;
+  }
+  /* Nav + contenido en su propia grilla, separada del header y del footer: si
+     compartieran la grilla con el footer, el sticky del nav no sabe bien donde
+     "frenar" y termina superpuesto arriba del footer (bug real, visto en un caso). */
+  .cuerpo {
+    display: grid;
+    grid-template-columns: 272px minmax(0,1fr);
+    align-items: start;
+  }
+  @media (max-width: 880px) {
+    .cuerpo { grid-template-columns: 1fr; }
+  }
+
+  /* ------------------------------------------------------------- portada */
+  .portada {
+    padding: 48px 28px 36px;
+    border-bottom: 1px solid var(--borde);
+    background: var(--panel);
+  }
+  .portada .marca {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--mono); font-size: 12.5px; font-weight: 600;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--azul);
+    margin-bottom: 18px;
+  }
+  .portada .marca .punto { width: 7px; height: 7px; border-radius: 50%; background: var(--azul); }
+  .portada .marca-logo { height: 22px; width: auto; display: block; }
+  .portada h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 0 0 14px; max-width: 26ch; }
+  .portada .sub { font-size: 17.5px; color: var(--texto-suave); max-width: 58ch; margin-bottom: 26px; }
+  .pestanas-app { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pestana-chip {
+    font-size: 13.5px; font-weight: 600; padding: 7px 14px; border-radius: 999px;
+    border: 1px solid var(--borde-fuerte); color: var(--texto-suave); background: var(--fondo);
+    text-decoration: none; cursor: pointer; transition: background .12s ease, color .12s ease, border-color .12s ease;
+  }
+  .pestana-chip:hover, .pestana-chip:focus-visible {
+    background: var(--azul); border-color: var(--azul); color: #fff;
+  }
+  :root[data-theme="dark"] .pestana-chip:hover,
+  :root[data-theme="dark"] .pestana-chip:focus-visible,
+  :root:not([data-theme="light"]) .pestana-chip:hover,
+  :root:not([data-theme="light"]) .pestana-chip:focus-visible { color: #0e1116; }
+
+  /* --------------------------------------------------------------- nav */
+  .barra-movil {
+    display: none;
+    grid-column: 1 / -1;
+    position: sticky; top: env(safe-area-inset-top, 0px);
+    z-index: 30;
+    background: var(--panel);
+    border-bottom: 1px solid var(--borde);
+    padding: 10px 16px;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--serif); font-weight: 600; font-size: 15px;
+  }
+  @media (max-width: 880px) { .barra-movil { display: flex; } }
+  .boton-nav {
+    font-family: var(--sans); font-size: 13.5px; font-weight: 600;
+    background: var(--azul-suave); color: var(--azul-fuerte);
+    border: 1px solid transparent; border-radius: 8px; padding: 7px 12px; cursor: pointer;
+  }
+
+  nav.indice {
+    position: sticky; top: env(safe-area-inset-top, 0px);
+    align-self: start;
+    max-height: 100vh; overflow-y: auto;
+    padding: 28px 18px 40px 28px;
+    border-right: 1px solid var(--borde);
+    background: var(--fondo);
+  }
+  @media (max-width: 880px) {
+    nav.indice {
+      position: fixed; inset: 0; top: 45px;
+      background: var(--panel); border-right: none;
+      padding: 18px 22px 40px; max-height: none;
+      transform: translateX(-100%); transition: transform .22s ease;
+      z-index: 25;
+    }
+    nav.indice.abierto { transform: translateX(0); }
+  }
+  .grupo-indice { margin-bottom: 22px; }
+  .grupo-indice > p {
+    font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: .09em;
+    text-transform: uppercase; color: var(--texto-tenue); margin: 0 0 8px;
+  }
+  .grupo-indice ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+  .grupo-indice a {
+    display: flex; gap: 10px; align-items: baseline;
+    text-decoration: none; color: var(--texto-suave); font-size: 14.5px;
+    padding: 7px 10px; border-radius: 7px; font-weight: 500;
+  }
+  .grupo-indice a .num { font-family: var(--mono); font-size: 12px; color: var(--texto-tenue); min-width: 1.4em; }
+  .grupo-indice a:hover { background: var(--fondo); color: var(--texto); }
+  .grupo-indice a.activo { background: var(--azul-suave); color: var(--azul-fuerte); }
+  .grupo-indice a.activo .num { color: var(--azul-fuerte); }
+
+  /* ------------------------------------------------------------ contenido */
+  main { min-width: 0; padding: 40px 28px 80px; }
+  section { margin-bottom: 56px; scroll-margin-top: 20px; }
+  section:last-of-type { margin-bottom: 20px; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--azul);
+    letter-spacing: .07em; text-transform: uppercase; margin: 0 0 8px;
+  }
+  section h2 { font-size: 27px; margin: 0 0 6px; }
+  .kicker { color: var(--texto-suave); font-size: 15.5px; margin-bottom: 22px; max-width: 60ch; }
+  section h3 { font-size: 18px; margin: 26px 0 10px; scroll-margin-top: 20px; }
+  ol.pasos { margin: 0 0 16px; padding-left: 22px; display: flex; flex-direction: column; gap: 9px; }
+  ol.pasos li::marker { font-family: var(--mono); font-weight: 600; color: var(--azul); }
+  ul.lista { margin: 0 0 16px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+  ul.lista li::marker { color: var(--borde-fuerte); }
+
+  .chip {
+    display: inline-block; font-size: 13px; font-weight: 600; padding: 1px 7px;
+    border-radius: 5px; background: var(--fondo); border: 1px solid var(--borde-fuerte);
+    color: var(--texto); white-space: nowrap;
+  }
+  .chip.boton { background: var(--azul); border-color: var(--azul); color: #fff; }
+  :root[data-theme="dark"] .chip.boton,
+  :root:not([data-theme="light"]) .chip.boton { color: #0e1116; }
+
+  .aviso {
+    display: flex; gap: 12px; padding: 14px 16px; border-radius: 10px;
+    border: 1px solid var(--borde); border-left: 4px solid var(--azul);
+    background: var(--azul-suave); margin: 16px 0;
+    max-width: 62ch;
+  }
+  .aviso .icono {
+    font-family: var(--serif); font-weight: 700; font-size: 15px; color: var(--azul);
+    flex-shrink: 0; width: 1.3em; text-align: center;
+  }
+  .aviso p { margin: 0; font-size: 14.75px; }
+  .aviso p + p { margin-top: 6px; }
+  .aviso.importante { border-left-color: var(--rojo); background: var(--rojo-suave); }
+  .aviso.importante .icono { color: var(--rojo); }
+  .aviso.cotizacion { border-left-color: var(--naranja); background: var(--naranja-suave); }
+  .aviso.cotizacion .icono { color: var(--naranja); }
+  .aviso.ok { border-left-color: var(--verde); background: var(--verde-suave); }
+  .aviso.ok .icono { color: var(--verde); }
+
+  .campos { display: grid; gap: 12px; margin: 16px 0 20px; grid-template-columns: repeat(auto-fill, minmax(260px,1fr)); }
+  .campo-doc {
+    border: 1px solid var(--borde); border-radius: 10px; padding: 12px 14px; background: var(--panel);
+  }
+  .campo-doc .nombre { font-family: var(--mono); font-size: 13.5px; font-weight: 600; color: var(--texto); display: flex; align-items: center; gap: 6px; }
+  .campo-doc .nombre .req { color: var(--rojo); }
+  .campo-doc p { font-size: 14px; color: var(--texto-suave); margin: 5px 0 0; }
+
+  table.doc { width: 100%; border-collapse: collapse; margin: 6px 0 20px; font-size: 14.5px; }
+  table.doc th, table.doc td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+  table.doc th { font-family: var(--mono); font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--texto-tenue); font-weight: 600; }
+  table.doc td:first-child { font-weight: 600; white-space: nowrap; }
+  .tabla-envoltorio { overflow-x: auto; margin: 0 0 20px; }
+
+  .ejemplo {
+    background: var(--fondo); border: 1px dashed var(--borde-fuerte); border-radius: 10px;
+    padding: 14px 16px; margin: 14px 0; font-size: 14.5px; max-width: 62ch;
+  }
+  .ejemplo .titulo { font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--texto-tenue); margin-bottom: 6px; }
+  .formula { font-family: var(--mono); font-size: 14px; background: var(--panel); border: 1px solid var(--borde); border-radius: 7px; padding: 9px 12px; margin: 8px 0; display: inline-block; }
+
+  hr.sep { border: none; border-top: 1px solid var(--borde); margin: 40px 0; }
+
+  footer.fin {
+    padding: 30px 28px 60px; color: var(--texto-tenue); font-size: 13.5px;
+    border-top: 1px solid var(--borde); background: var(--fondo);
+  }
+</style>
+
+<div class="barra-movil">
+  <span>Manual de Capacidad</span>
+  <button class="boton-nav" id="btn-nav" type="button" aria-expanded="false" aria-controls="indice">Índice</button>
+</div>
+
+<div class="app">
+  <header class="portada">
+    <div class="marca"><img src="/logo-descar.png" alt="DESCAR Argentina" class="marca-logo" /> Guía de uso</div>
+    <h1>Análisis de Capacidad — DESCAR Argentina</h1>
+    <p class="sub">Cómo cargar los datos en el orden correcto, editarlos, pausar un proyecto, hacer seguimiento de avance, comparar cotizaciones, entender los topes automáticos que aplica el sistema solo, y leer cada pantalla de resultados: Tablero, Colaboradores y Auditoría.</p>
+    <div class="pestanas-app">
+      <a class="pestana-chip" href="#resumen-semanal">Tablero</a>
+      <a class="pestana-chip" href="#cotizaciones-uso">Cotizaciones</a>
+      <a class="pestana-chip" href="#gantt">Colaboradores</a>
+      <a class="pestana-chip" href="#areas">Datos</a>
+      <a class="pestana-chip" href="#auditoria">Auditoría</a>
+    </div>
+  </header>
+
+  <div class="cuerpo">
+  <nav class="indice" id="indice">
+    <div class="grupo-indice">
+      <p>Empezar</p>
+      <ul>
+        <li><a href="#primeros-pasos"><span class="num">01</span>Primeros pasos</a></li>
+      </ul>
+    </div>
+    <div class="grupo-indice">
+      <p>Cargar los datos, en orden</p>
+      <ul>
+        <li><a href="#areas"><span class="num">02</span>Áreas y colaboradores</a></li>
+        <li><a href="#clientes"><span class="num">03</span>Clientes</a></li>
+        <li><a href="#proyectos"><span class="num">04</span>Proyectos</a></li>
+        <li><a href="#asignaciones"><span class="num">05</span>Asignaciones</a></li>
+        <li><a href="#ausencias"><span class="num">06</span>Ausencias y feriados</a></li>
+        <li><a href="#cotizaciones-datos"><span class="num">07</span>Cotizaciones (carga)</a></li>
+        <li><a href="#parametros"><span class="num">08</span>Parámetros generales</a></li>
+      </ul>
+    </div>
+    <div class="grupo-indice">
+      <p>Trabajar con lo cargado</p>
+      <ul>
+        <li><a href="#editar"><span class="num">09</span>Editar cualquier dato</a></li>
+        <li><a href="#pausar"><span class="num">10</span>Pausar y reanudar</a></li>
+        <li><a href="#avance"><span class="num">11</span>Seguimiento de avance</a></li>
+        <li><a href="#cotizaciones-uso"><span class="num">12</span>Comparar cotizaciones</a></li>
+        <li><a href="#sobreasignacion"><span class="num">13</span>Topes automáticos</a></li>
+        <li><a href="#filtros"><span class="num">14</span>Filtros y fechas</a></li>
+      </ul>
+    </div>
+    <div class="grupo-indice">
+      <p>Ver los resultados</p>
+      <ul>
+        <li><a href="#resumen-semanal"><span class="num">15</span>Resumen semanal</a></li>
+        <li><a href="#detalle-proyectos"><span class="num">16</span>Detalle por proyecto</a></li>
+        <li><a href="#resumen-trimestral"><span class="num">17</span>Resumen trimestral</a></li>
+        <li><a href="#gantt"><span class="num">18</span>Colaboradores (línea de tiempo)</a></li>
+        <li><a href="#auditoria"><span class="num">19</span>Auditoría</a></li>
+      </ul>
+    </div>
+    <div class="grupo-indice">
+      <p>Referencia</p>
+      <ul>
+        <li><a href="#glosario"><span class="num">20</span>Glosario</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <main>
+
+    <section id="primeros-pasos">
+      <p class="eyebrow">01 — Empezar</p>
+      <h2>Primeros pasos</h2>
+      <p class="kicker">La identificación no requiere contraseña: alcanza con seleccionar el usuario correspondiente para que los cambios queden registrados a su nombre.</p>
+
+      <ol class="pasos">
+        <li>Al abrir la aplicación aparece la pantalla <strong>Ingresá tu usuario</strong>: seleccionar el nombre en el campo <span class="chip">Usuario</span> y confirmar con <span class="chip boton">Ingresar</span>. Si el nombre no está en la lista, se agrega con <span class="chip">Agregar nuevo usuario</span>. No solicita contraseña.</li>
+        <li>Para cambiar de usuario más adelante, seleccionar el nombre que aparece arriba a la derecha.</li>
+        <li>La aplicación tiene 5 pestañas: <span class="chip">Tablero</span> (resultados calculados), <span class="chip">Cotizaciones</span> (comparación de proyectos potenciales), <span class="chip">Colaboradores</span> (línea de tiempo tipo Gantt), <span class="chip">Datos</span> (carga de la información) y <span class="chip">Auditoría</span> (historial de cambios).</li>
+        <li>El botón <span class="chip">?</span> arriba a la derecha (o la tecla <span class="chip">F2</span>) abre esta guía en cualquier momento, ya ubicada en la sección de la pantalla en la que se esté.</li>
+      </ol>
+
+      <div class="aviso ok">
+        <span class="icono">i</span>
+        <p>Varias personas pueden usar la aplicación a la vez desde equipos distintos. No es necesario recargar la página: lo que carga una persona aparece en la pantalla de las demás en unos segundos.</p>
+      </div>
+    </section>
+
+    <section id="areas">
+      <p class="eyebrow">02 — Cargar los datos</p>
+      <h2>Áreas y colaboradores</h2>
+      <p class="kicker"><span class="chip">Datos</span> → <span class="chip">Colaboradores</span>. Es lo primero que hay que cargar: todo lo demás depende de esto.</p>
+
+      <h3>Áreas y subáreas</h3>
+      <p>Abajo del formulario de colaboradores está <span class="chip">+ Crear área nueva</span>. Conviene cargar primero las áreas de la empresa (por ejemplo Diseño, Simulación) y, si corresponde, sus subáreas. Se pueden renombrar o eliminar más adelante, siempre que no tengan colaboradores o proyectos asociados.</p>
+
+      <h3>Cada colaborador</h3>
+      <div class="campos">
+        <div class="campo-doc"><div class="nombre">Nombre <span class="req">*</span></div><p>Como va a aparecer en toda la aplicación.</p></div>
+        <div class="campo-doc"><div class="nombre">Área <span class="req">*</span></div><p>De qué área depende. Define de qué pool participa cuando le sobra capacidad.</p></div>
+        <div class="campo-doc"><div class="nombre">Subárea</div><p>Opcional. Si la tiene, su capacidad libre alimenta primero el pool de esa subárea puntual.</p></div>
+        <div class="campo-doc"><div class="nombre">Horas por semana <span class="req">*</span></div><p>Su jornada habitual (la jornada estándar de referencia es 45 h).</p></div>
+        <div class="campo-doc"><div class="nombre">Fecha de alta <span class="req">*</span></div><p>Desde cuándo empieza a tener capacidad.</p></div>
+        <div class="campo-doc"><div class="nombre">Fecha de baja</div><p>Vacío = sigue activo. No borra su historial: solo dice que ya no tiene capacidad desde esa fecha. Un colaborador nunca se borra del todo, justamente para no perder ese historial.</p></div>
+      </div>
+    </section>
+
+    <section id="clientes">
+      <p class="eyebrow">03 — Cargar los datos</p>
+      <h2>Clientes</h2>
+      <p class="kicker"><span class="chip">Datos</span> → <span class="chip">Clientes</span>. Un maestro simple: nombre y si sigue activo. Sirve para asociarlo después a proyectos y cotizaciones.</p>
+    </section>
+
+    <section id="proyectos">
+      <p class="eyebrow">04 — Cargar los datos</p>
+      <h2>Proyectos</h2>
+      <p class="kicker"><span class="chip">Datos</span> → <span class="chip">Proyectos</span>. Un proyecto confirmado.</p>
+
+      <div class="campos">
+        <div class="campo-doc"><div class="nombre">Nombre <span class="req">*</span></div><p>—</p></div>
+        <div class="campo-doc"><div class="nombre">Número de presupuesto</div><p>Opcional: se puede completar más adelante sin que deje de ser el mismo proyecto.</p></div>
+        <div class="campo-doc"><div class="nombre">Cliente</div><p>Opcional.</p></div>
+        <div class="campo-doc"><div class="nombre">Área <span class="req">*</span> / Subárea</div><p>De dónde saca capacidad si no tiene a nadie asignado directamente.</p></div>
+        <div class="campo-doc"><div class="nombre">Horas presupuestadas <span class="req">*</span></div><p>El total de horas a repartir. Es la base del cálculo (ver sección 11 para cuándo deja de serlo).</p></div>
+        <div class="campo-doc"><div class="nombre">Peso de prioridad</div><p>Opcional. Vacío = mismo peso que los demás. Solo importa si el proyecto compite por el pool sin tener a nadie asignado directamente: a mayor peso, mayor parte del sobrante recibe.</p></div>
+        <div class="campo-doc"><div class="nombre">Fecha de inicio <span class="req">*</span> / Fecha límite</div><p>La fecha límite es la fecha estimada de entrega: sirve para calcular si, con la capacidad disponible, el proyecto llega a cumplirla o qué haría falta para lograrlo.</p></div>
+        <div class="campo-doc"><div class="nombre">Fecha de fin real</div><p>Dejarla vacía mientras siga en curso. Ver sección 11: completarla cambia cómo se calcula.</p></div>
+        <div class="campo-doc"><div class="nombre">Colaboradores</div><p>Opcional, solo al crear. Ver el recuadro de abajo.</p></div>
+      </div>
+
+      <div class="aviso">
+        <span class="icono">i</span>
+        <p><strong>Atajo al crear:</strong> si se seleccionan una o varias personas en <span class="chip">Colaboradores</span> al dar de alta el proyecto, la aplicación genera automáticamente una asignación por cada una — dedicación repartida en partes iguales entre todas, fecha desde igual a la fecha de inicio del proyecto — sin necesidad de cargar cada una manualmente en <span class="chip">Asignaciones</span>.</p>
+      </div>
+    </section>
+
+    <section id="asignaciones">
+      <p class="eyebrow">05 — Cargar los datos</p>
+      <h2>Asignaciones</h2>
+      <p class="kicker"><span class="chip">Datos</span> → <span class="chip">Asignaciones</span>. Acá se une un colaborador con un proyecto o con una cotización: cuánto de su tiempo le dedica y durante qué período.</p>
+
+      <div class="campos">
+        <div class="campo-doc"><div class="nombre">Asignar a</div><p><span class="chip">Proyecto</span> (asignación confirmada) o <span class="chip">Cotización</span> (asignación potencial, sección 12). Según cuál se elija, el desplegable siguiente muestra una lista o la otra.</p></div>
+        <div class="campo-doc"><div class="nombre">Colaborador <span class="req">*</span> / Proyecto o Cotización <span class="req">*</span></div><p>En <span class="chip">Proyecto</span> solo aparecen los activos, y en <span class="chip">Cotización</span> solo las que no están en un estado final (Rechazada, Cancelada o ya Convertida en proyecto).</p></div>
+        <div class="campo-doc"><div class="nombre">Fecha desde</div><p>Opcional: vacía toma la fecha de inicio del proyecto o cotización elegido, y esa fila queda marcada <span class="chip">derivada</span> en el listado, para poder identificarla.</p></div>
+        <div class="campo-doc"><div class="nombre">Fecha hasta</div><p>Opcional: vacía = hasta que termine.</p></div>
+        <div class="campo-doc"><div class="nombre">Cómo cargar la dedicación</div><p><span class="chip">Porcentaje</span> u <span class="chip">Horas</span>, según convenga; las horas se convierten automáticamente a porcentaje de la capacidad real de esa persona en ese período.</p></div>
+      </div>
+
+      <h3>Dedicación exclusiva</h3>
+      <p>Dejar el porcentaje (o las horas) en blanco equivale a una <strong>dedicación exclusiva</strong>: esa persona se lleva el 100 % de su capacidad disponible para ese destino, descontando lo que ya tenga comprometido en otras asignaciones con porcentaje explícito. Si tiene más de una asignación exclusiva a la vez, ese remanente se reparte en partes iguales entre todas.</p>
+
+      <h3>Reacomodar varias a la vez</h3>
+      <p>Debajo del formulario aparecen dos listas editables en el momento, sin volver a abrir nada:</p>
+      <ul class="lista">
+        <li><strong>Otras personas en este destino</strong> — todas las demás asignaciones directas de ese mismo proyecto o cotización.</li>
+        <li><strong>Otros proyectos o cotizaciones de esta persona</strong> — todas las demás asignaciones de ese mismo colaborador.</li>
+      </ul>
+      <p>Cada fila se edita escribiendo el número y confirmando con Enter o haciendo clic afuera. Sirve para pasar, por ejemplo, de "25 % cada uno" a "15 % y 50 %" sin ir de a una pantalla por vez.</p>
+
+      <div class="aviso importante">
+        <span class="icono">!</span>
+        <p><strong>Tope automático por destino:</strong> sumando a todas las personas asignadas directamente, un mismo proyecto o cotización nunca puede superar el 100 % de dedicación. Si se intenta, no se guarda: el mensaje explica a cuánto llegaría la suma.</p>
+        <p>Por debajo del 100 % sí se puede guardar, pero antes se pide confirmar — para que quede claro que el resto lo va a terminar cubriendo el pool del área, no otra persona asignada a mano.</p>
+        <p>Esto es distinto del tope <strong>por persona</strong> (sección 13): ahí, en un proyecto confirmado el sistema bloquea directamente si alguien queda sobreasignado, y en una cotización solo avisa.</p>
+      </div>
+    </section>
+
+    <section id="ausencias">
+      <p class="eyebrow">06 — Cargar los datos</p>
+      <h2>Ausencias y feriados</h2>
+      <p class="kicker">Lo que le resta capacidad a una persona en una semana puntual.</p>
+
+      <h3>Ajustes de horas</h3>
+      <p><span class="chip">Datos</span> → <span class="chip">Ajustes de horas</span>. Por colaborador y por semana: <span class="chip">Vacaciones</span>, <span class="chip">Enfermedad</span>, <span class="chip">Estudio</span>, <span class="chip">Otros</span> (se pueden combinar varios tipos la misma semana) y <span class="chip">Horas extra</span> (por ejemplo, un sábado trabajado — suma capacidad en vez de restarla). Todos estos campos se cargan en <strong>horas</strong>, no en días. Se puede cargar una persona a la vez o varias juntas con <span class="chip">Varias personas (lote)</span>.</p>
+
+      <h3>Feriados</h3>
+      <p><span class="chip">Datos</span> → <span class="chip">Feriados</span>. Una fecha que afecta a todos por igual — pero escalada según la jornada de cada uno, así alguien part-time no pierde un día completo por un feriado pensado para la jornada completa. Se carga una sola vez, no persona por persona.</p>
+
+      <div class="aviso ok">
+        <span class="icono">i</span>
+        <p>Un feriado es un dato fijo y conocido de antemano, distinto de una ausencia real: no reemplaza el ajuste automático que el sistema hace solo para semanas futuras sin datos cargados (ver "Factor estacional" en el Glosario), simplemente se descuenta aparte, en su semana exacta.</p>
+      </div>
+    </section>
+
+    <section id="cotizaciones-datos">
+      <p class="eyebrow">07 — Cargar los datos</p>
+      <h2>Cotizaciones (la carga)</h2>
+      <p class="kicker"><span class="chip">Datos</span> → <span class="chip">Cotizaciones</span>. Un proyecto potencial: todavía no está ganado. Se carga igual que un proyecto, más un campo propio.</p>
+
+      <div class="campos">
+        <div class="campo-doc"><div class="nombre">Estado</div><p>Borrador, En análisis, Cotizada, Probable, Aprobada, Rechazada, Convertida en proyecto o Cancelada.</p></div>
+      </div>
+      <p>Cargar o editar una cotización acá <strong>nunca</strong> toca el cálculo de los proyectos confirmados. Para ver su efecto hay que ir a la pestaña <span class="chip">Cotizaciones</span> (sección 12).</p>
+    </section>
+
+    <section id="parametros">
+      <p class="eyebrow">08 — Cargar los datos</p>
+      <h2>Parámetros generales</h2>
+      <p class="kicker"><span class="chip">Datos</span> → <span class="chip">Parámetros</span>. Los valores que usa el cálculo en toda la aplicación.</p>
+      <div class="tabla-envoltorio">
+        <table class="doc">
+          <thead><tr><th>Parámetro</th><th>Qué hace</th></tr></thead>
+          <tbody>
+            <tr><td>Eficiencia base</td><td>Fracción (0 a 1) de las horas netas que realmente se aprovecha en trabajo productivo.</td></tr>
+            <tr><td>Horas objetivo (semana / trimestre)</td><td>La meta de ocupación que se marca como línea de referencia en los gráficos. El del trimestre también se edita con doble clic desde el Resumen trimestral.</td></tr>
+            <tr><td>Horizonte de proyección</td><td>Cuántas semanas hacia adelante calcula el sistema desde hoy.</td></tr>
+            <tr><td>Jornada estándar semanal</td><td>La jornada de referencia usada para escalar los feriados entre jornadas distintas.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="aviso importante">
+        <span class="icono">!</span>
+        <p>Afecta el cálculo de <strong>todos</strong> los proyectos a la vez: conviene modificar esta pantalla solo si se sabe bien qué efecto tiene.</p>
+      </div>
+    </section>
+
+    <hr class="sep">
+
+    <section id="editar">
+      <p class="eyebrow">09 — Trabajar con lo cargado</p>
+      <h2>Editar cualquier dato</h2>
+      <p class="kicker">El mismo patrón se repite en todas las pantallas de <span class="chip">Datos</span>.</p>
+      <ol class="pasos">
+        <li>Hacer clic en <span class="chip boton">Editar</span> en la fila correspondiente del listado inferior.</li>
+        <li>Sus datos se cargan arriba, en el formulario.</li>
+        <li>Modificar lo que corresponda.</li>
+        <li>Hacer clic en <span class="chip boton">Guardar cambios</span>.</li>
+      </ol>
+      <div class="aviso importante">
+        <span class="icono">!</span>
+        <p>Si otra persona modificó ese mismo registro mientras se estaba editando, aparece un aviso antes de guardar: es necesario recargar la página para ver la versión más reciente antes de sobrescribirla sin darse cuenta.</p>
+      </div>
+      <p>Todos los desplegables de la aplicación (Área, Proyecto, Colaborador, Cliente, etc.) incluyen un buscador arriba de la lista de opciones: con escribir un par de letras alcanza para encontrar algo en una lista larga, sin necesidad de recorrerla entera.</p>
+      <p>Muchas celdas de <span class="chip">Detalle por proyecto</span> (sección 16) también se editan directo ahí, sin pasar por <span class="chip">Datos</span>: con <strong>doble clic</strong> sobre la celda.</p>
+    </section>
+
+    <section id="pausar">
+      <p class="eyebrow">10 — Trabajar con lo cargado</p>
+      <h2>Pausar y reanudar un proyecto</h2>
+      <p class="kicker">Para cuando un proyecto se detiene temporalmente por una causa externa (el cliente, un permiso, u otro motivo similar) sin haber terminado.</p>
+
+      <ol class="pasos">
+        <li>En el listado de <span class="chip">Datos → Proyectos</span> o desde <span class="chip">Detalle por proyecto</span>, hacer clic en <span class="chip boton">Pausar</span> e indicar desde qué fecha.</li>
+        <li>El proyecto pasa a estado <strong>Pausado</strong> (la fila se pinta entera de ese color en Detalle por proyecto, para verlo de un vistazo). Mientras dure, no consume la capacidad de nadie ni se calcula una fecha estimada de fin (no hay con qué proyectar sin saber cuándo se reanuda).</li>
+        <li>Las horas de las personas que tenía asignadas directamente no se pierden esas semanas: pasan al pool de su propia área o subárea, disponibles para cualquier otro proyecto de esa misma área que las necesite.</li>
+        <li>Cuando se conoce la fecha, hacer clic en <span class="chip boton">Reanudar</span> e indicar hasta cuándo duró la pausa.</li>
+      </ol>
+
+      <div class="ejemplo">
+        <div class="titulo">Ejemplo real</div>
+        Un proyecto de 180 horas que sin pausa terminaría el <strong>7 de febrero</strong>, si se pausa una semana completa en el medio, termina el <strong>14 de febrero</strong> — exactamente una semana después. No pierde ni gana horas: solo se corre el calendario lo que duró la pausa.
+      </div>
+    </section>
+
+    <section id="avance">
+      <p class="eyebrow">11 — Trabajar con lo cargado</p>
+      <h2>Seguimiento de avance</h2>
+      <p class="kicker">Tres campos del proyecto que, combinados, cambian de qué número parte el cálculo.</p>
+
+      <h3>% de avance y Horas consumidas</h3>
+      <p>Son dos campos opcionales, pensados para corregir el cálculo cuando el consumo real de un proyecto se despega de lo presupuestado originalmente.</p>
+      <ul class="lista">
+        <li>Si se cargan <strong>los dos juntos</strong>, el cálculo deja de usar las horas presupuestadas y en su lugar proyecta unas <strong>horas finales estimadas</strong>, con esta cuenta:</li>
+      </ul>
+      <div class="formula">Horas finales estimadas = Horas consumidas × 100 ÷ % de avance</div>
+      <div class="ejemplo">
+        <div class="titulo">Ejemplo real</div>
+        Un proyecto presupuestado en 550 horas, con 744 horas consumidas cargadas y un 75 % de avance: el cálculo pasa a repartir <strong>992 horas</strong> (744 × 100 ÷ 75), no las 550 originales — porque el avance real dice que va a necesitar más de lo previsto.
+      </div>
+      <ul class="lista">
+        <li>Si falta cualquiera de los dos campos (o no se cargó ninguno), el cálculo sigue usando directamente las <strong>horas presupuestadas</strong>, sin ningún ajuste.</li>
+      </ul>
+      <p>La columna <strong>Eficiencia</strong> de Detalle por proyecto sale de estos mismos dos números:</p>
+      <div class="formula">Eficiencia = Horas presupuestadas ÷ Horas finales estimadas × 100</div>
+
+      <h3>Fecha de fin real</h3>
+      <p>Completarla da por terminado el proyecto ahí mismo:</p>
+      <ul class="lista">
+        <li>Deja de proyectarse hacia el futuro, aunque le hayan quedado horas presupuestadas sin usar.</li>
+        <li>El cumplimiento del plazo (a tiempo o atrasado) se mide contra <strong>esa fecha real</strong>, no contra ninguna estimación.</li>
+      </ul>
+      <div class="aviso ok">
+        <span class="icono">i</span>
+        <p>Si un proyecto cierra sin haber agotado sus horas presupuestadas, no es un error ni hace falta corregir nada: es simplemente la diferencia entre lo presupuestado y lo que realmente se usó.</p>
+      </div>
+    </section>
+
+    <section id="cotizaciones-uso">
+      <p class="eyebrow">12 — Trabajar con lo cargado</p>
+      <h2>Comparar cotizaciones</h2>
+      <p class="kicker">Pestaña <span class="chip">Cotizaciones</span> (distinta de <span class="chip">Datos → Cotizaciones</span>, donde se cargan los datos).</p>
+
+      <ol class="pasos">
+        <li>Tildar una o varias cotizaciones de la lista.</li>
+        <li>Sus horas se incorporan al cálculo usando como base la capacidad real disponible — el sobrante de los proyectos confirmados, igual que competiría un proyecto nuevo.</li>
+        <li>El gráfico y la tabla de <strong>Impacto en proyectos reales</strong> muestran si alguna fecha estimada de un proyecto confirmado se movería, porque esa cotización le compite por el mismo pool de horas libres.</li>
+      </ol>
+
+      <div class="aviso cotizacion">
+        <span class="icono">i</span>
+        <p>Mientras no se tilda nada, cargar, editar o borrar una cotización <strong>nunca</strong> afecta el cálculo de los proyectos confirmados: son dos cálculos separados que se comparan, no se mezclan.</p>
+      </div>
+
+      <h3>Convertir en proyecto</h3>
+      <p>Cuando una cotización se gana, el botón <span class="chip boton">Convertir a proyecto</span> crea un proyecto confirmado con los mismos datos y copia sus asignaciones potenciales como asignaciones confirmadas. La cotización original no se borra: queda marcada como <span class="chip">Convertida en proyecto</span>, para conservar el historial de cómo se llegó a ese proyecto.</p>
+      <p>Si la conversión fue un error, se puede deshacer desde <span class="chip">Datos → Cotizaciones</span> con <span class="chip boton">Revertir conversión</span> — mientras el proyecto resultante no tenga cambios propios ni esté cerrado o pausado.</p>
+    </section>
+
+    <section id="sobreasignacion">
+      <p class="eyebrow">13 — Trabajar con lo cargado</p>
+      <h2>Topes automáticos (sobreasignación)</h2>
+      <p class="kicker">Dos reglas que el sistema aplica solo, para que nadie termine comprometido por encima de lo posible.</p>
+
+      <h3>Por persona</h3>
+      <p>Si una persona queda pedida a más del 100 % de su propia capacidad en un proyecto <strong>confirmado</strong>, el sistema directamente no deja guardar esa asignación. En una cotización, en cambio, solo avisa — todavía no es un compromiso real. Ambos tipos de asignación se cargan desde el mismo lugar, eligiendo <span class="chip">Proyecto</span> o <span class="chip">Cotización</span> (sección 5).</p>
+
+      <h3>Por destino (proyecto o cotización)</h3>
+      <p>La suma de las dedicaciones cargadas <strong>directamente</strong> a un mismo proyecto o cotización (entre todas las personas asignadas) nunca puede superar el 100 %. No es que una persona esté sobreasignada: es que, entre todos, se estaría pidiendo más trabajo del que hace falta.</p>
+      <ul class="lista">
+        <li><strong>Por encima del 100 %:</strong> bloquea el guardado. El mensaje explica a cuánto llegaría la suma.</li>
+        <li><strong>Por debajo del 100 %:</strong> no bloquea, pero pide confirmar antes de guardar, aclarando qué queda cubierto directamente y que el resto lo termina cubriendo el pool del área.</li>
+      </ul>
+    </section>
+
+    <section id="filtros">
+      <p class="eyebrow">14 — Trabajar con lo cargado</p>
+      <h2>Filtros y fechas</h2>
+      <p class="kicker">Cómo se comportan los filtros de fecha entre pantallas.</p>
+
+      <ul class="lista">
+        <li>El rango <span class="chip">Desde</span> / <span class="chip">Hasta</span> del Tablero y el de Cotizaciones son <strong>el mismo</strong>: cambiarlo en una pantalla se ve reflejado en la otra, y se recuerda aunque se cierre y se vuelva a abrir la aplicación.</li>
+        <li><strong>Resumen trimestral es la excepción:</strong> no tiene Desde/Hasta. Un rango que no coincide justo con el límite de un trimestre lo mostraría cortado a la mitad, como si fuera una baja real de capacidad que no es tal. En su lugar tiene su propio filtro de <span class="chip">Trimestre</span>, además de Área y Subárea.</li>
+        <li>Todos los desplegables incluyen un buscador para filtrar la lista, en lugar de tener que recorrerla completa.</li>
+        <li>Si un proyecto esperado no aparece en una tabla, lo primero que conviene revisar son los filtros activos: es la causa más común. <span class="chip">Restablecer filtros</span> los vuelve todos a su valor por omisión.</li>
+      </ul>
+    </section>
+
+    <hr class="sep">
+
+    <section id="resumen-semanal">
+      <p class="eyebrow">15 — Ver los resultados</p>
+      <h2>Resumen semanal</h2>
+      <p class="kicker"><span class="chip">Tablero</span> → <span class="chip">Resumen semanal</span>. La pantalla que abre por defecto: cuánta capacidad hay y cuánta está ocupada, semana a semana.</p>
+
+      <h3>Filtros</h3>
+      <p>Área, Subárea, Estado del proyecto, N° de presupuesto, Proyecto, Cliente, y el rango Desde/Hasta (compartido con Detalle por proyecto y con la pestaña Cotizaciones — ver sección 14). <span class="chip">Restablecer filtros</span> los vuelve todos a su valor por omisión.</p>
+
+      <h3>Las tarjetas de arriba</h3>
+      <div class="campos">
+        <div class="campo-doc"><div class="nombre">Horas por vender</div><p>Capacidad libre en el período filtrado.</p></div>
+        <div class="campo-doc"><div class="nombre">Horas ocupadas</div><p>Con el % que representan sobre la capacidad total del período.</p></div>
+        <div class="campo-doc"><div class="nombre">Capacidad total</div><p>La cantidad de semanas que abarca el período filtrado.</p></div>
+        <div class="campo-doc"><div class="nombre">Horas p/vender y llegar al objetivo</div><p>Cuánto falta ocupar para alcanzar el objetivo de horas semanales, y en cuántas de esas semanas se está por debajo de esa meta.</p></div>
+        <div class="campo-doc"><div class="nombre">Eficiencia del proyecto</div><p>Solo aparece si el filtro deja un único proyecto con avance cargado (ver sección 11).</p></div>
+      </div>
+
+      <h3>El gráfico</h3>
+      <p>"Horas ocupadas vs. horas disponibles, por semana": la barra completa de cada semana es su capacidad total, con lo ocupado abajo y lo libre arriba. El selector <span class="chip">Barras apiladas</span> / <span class="chip">Líneas</span> cambia cómo se dibuja. La línea roja marca el objetivo de horas semanales; la línea punteada vertical marca la semana en curso.</p>
+    </section>
+
+    <section id="detalle-proyectos">
+      <p class="eyebrow">16 — Ver los resultados</p>
+      <h2>Detalle por proyecto</h2>
+      <p class="kicker"><span class="chip">Tablero</span> → <span class="chip">Detalle por proyecto</span>. Los mismos filtros que el Resumen semanal, pero en tabla: una fila por proyecto en vez de un total por semana.</p>
+      <p>Por cada proyecto que pasa el filtro se ve su fecha de inicio, su fecha estimada de fin (o la real, si ya cerró), si viene cumpliendo el plazo, y cuántas horas tiene asignadas contra cuántas le quedan sin cubrir. Es la vista para responder "¿este proyecto puntual va a llegar a tiempo?" sin tener que leer el gráfico semana por semana. Pasando el mouse sobre el título de cada columna aparece la explicación completa de qué significa.</p>
+
+      <div class="aviso">
+        <span class="icono">i</span>
+        <p>Hacer clic en cualquier parte de una fila la marca con un borde de color, para no perderla de vista al desplazarse hacia la derecha (la tabla es ancha). Un click más la desmarca.</p>
+      </div>
+    </section>
+
+    <section id="resumen-trimestral">
+      <p class="eyebrow">17 — Ver los resultados</p>
+      <h2>Resumen trimestral</h2>
+      <p class="kicker"><span class="chip">Tablero</span> → <span class="chip">Resumen trimestral</span>. La misma capacidad y ocupación que las otras dos vistas, pero agrupada por trimestre fiscal (arranca en septiembre) en vez de por semana.</p>
+
+      <h3>Filtros propios</h3>
+      <p>Área, Subárea y Trimestre — <strong>sin</strong> Desde/Hasta (ver el porqué en la sección 14). Si se filtra por Área, el objetivo trimestral que se muestra queda prorrateado a la parte de la capacidad total que representa esa área.</p>
+
+      <h3>Tarjetas, gráfico y tablas</h3>
+      <ul class="lista">
+        <li><strong>Horas disponibles del período</strong>, <strong>Horas ocupadas del período</strong> y <strong>Trimestre en curso</strong>.</li>
+        <li>El gráfico de barras por trimestre, con la línea del objetivo (el número de horas se edita con <strong>doble clic</strong> directo sobre él).</li>
+        <li><strong>Factor estacional por Área:</strong> una tabla Q1 a Q4 con el ajuste que el sistema viene aplicando históricamente a cada área.</li>
+        <li><strong>Detalle por trimestre:</strong> capacidad, ocupadas, libres y % de ocupación de cada trimestre.</li>
+      </ul>
+
+      <div class="aviso ok">
+        <span class="icono">i</span>
+        <p>Un trimestre que quedó a medias — porque se corta justo en el borde del horizonte de proyección — no se muestra acá, para que ninguna barra corta se confunda con una baja real de capacidad.</p>
+      </div>
+    </section>
+
+    <section id="gantt">
+      <p class="eyebrow">18 — Ver los resultados</p>
+      <h2>Colaboradores (línea de tiempo)</h2>
+      <p class="kicker">Pestaña <span class="chip">Colaboradores</span>. Una barra por cada asignación directa, en formato Gantt: quién está en qué proyecto y durante cuánto tiempo.</p>
+      <p>Filtros: Área, Subárea y Colaborador (se pueden elegir varios a la vez). Cada barra va coloreada según el estado del proyecto al que corresponde: <strong>en curso</strong> (sin fecha límite cargada, no hay con qué juzgar el plazo), <strong>en curso - en plazo</strong>, <strong>en curso - atrasado</strong> o <strong>terminado</strong>.</p>
+      <div class="aviso">
+        <span class="icono">i</span>
+        <p>Solo se ven como barras acá las asignaciones <strong>directas</strong>. Un proyecto que se cubre enteramente con el pool del área, sin nadie asignado a mano, no tiene ninguna barra propia — no hay una persona puntual a la que atribuírsela de punta a punta.</p>
+      </div>
+
+      <h3>Cubiertos por el pool, sin asignación directa</h3>
+      <p>Debajo de la línea de tiempo aparece una lista aparte con esos proyectos y cotizaciones. Pasar el mouse sobre cada uno muestra, para la semana actual, quién le está aportando horas al pool que lo cubre y qué otros proyectos comparten ese mismo pool.</p>
+      <div class="aviso">
+        <span class="icono">i</span>
+        <p>Los nombres de quién aporta al pool se muestran sin horas a propósito: esa persona puede estar cubriendo varios destinos a la vez esa semana, así que un número puntual ahí daría la idea equivocada de que esas horas son solo para ese proyecto.</p>
+      </div>
+      <div class="aviso">
+        <span class="icono">i</span>
+        <p>Es una foto de <strong>esta semana</strong>, no un rango fijo como las barras: el reparto del pool puede cambiar de una semana a otra según quién tiene capacidad libre y cuántos proyectos compiten en ese momento. Por eso no se dibuja como una barra continua.</p>
+      </div>
+    </section>
+
+    <section id="auditoria">
+      <p class="eyebrow">19 — Ver los resultados</p>
+      <h2>Auditoría</h2>
+      <p class="kicker">Pestaña <span class="chip">Auditoría</span>. Historial de solo lectura: quién cambió qué y cuándo, en toda la aplicación.</p>
+      <p>Columnas: Fecha, Usuario, Entidad (Proyecto, Colaborador, Asignación, etc.), Acción (Alta, Edición, Baja, Importación, Conversión) y Detalle, siempre en texto entendible — por ejemplo, a qué colaborador se le asignó qué proyecto, o qué elemento se dio de baja — nunca códigos internos. Se puede filtrar por Entidad, por Acción, por Usuario, o buscar texto libre.</p>
+      <div class="aviso importante">
+        <span class="icono">!</span>
+        <p>No se puede editar ni deshacer nada desde acá: es solo para consultar qué pasó.</p>
+      </div>
+    </section>
+
+    <hr class="sep">
+
+    <section id="glosario">
+      <p class="eyebrow">20 — Referencia</p>
+      <h2>Glosario</h2>
+      <div class="tabla-envoltorio">
+        <table class="doc">
+          <tbody>
+            <tr><td>Pool</td><td>La capacidad que le sobra a una persona después de sus asignaciones directas. La usan, en proporción a su peso de prioridad, los proyectos de su misma área o subárea que no tienen a nadie asignado directamente.</td></tr>
+            <tr><td>Dedicación exclusiva</td><td>Una asignación sin porcentaje ni horas cargadas: equivale al 100 % de la capacidad de esa persona para ese destino, descontando lo que ya tenga comprometido en asignaciones con porcentaje explícito. Con más de una exclusiva a la vez, se reparte en partes iguales.</td></tr>
+            <tr><td>Fecha derivada</td><td>Una fecha que la aplicación completó sola porque no se cargó a mano — por ejemplo, la fecha desde de una asignación, tomada del inicio del proyecto o cotización.</td></tr>
+            <tr><td>Factor estacional</td><td>Ajuste automático a las semanas futuras que todavía no tienen una ausencia real cargada, basado en cómo se comportaron esas mismas épocas del año en el historial. Un feriado cargado no lo desactiva: son cosas distintas.</td></tr>
+            <tr><td>Horizonte de proyección</td><td>Cuántas semanas hacia adelante calcula el sistema desde hoy (parámetro editable).</td></tr>
+            <tr><td>Sobreasignación</td><td>Ver sección 13: los dos topes automáticos (por persona y por destino).</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+  </div>
+
+  <footer class="fin">Guía de uso interna — Análisis de Capacidad, DESCAR Argentina.</footer>
+</div>
+
+<script>
+(function () {
+  try {
+    var btn = document.getElementById('btn-nav');
+    var nav = document.getElementById('indice');
+    if (btn && nav) {
+      btn.addEventListener('click', function () {
+        var abierto = nav.classList.toggle('abierto');
+        btn.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+      });
+      nav.querySelectorAll('a').forEach(function (a) {
+        a.addEventListener('click', function () {
+          nav.classList.remove('abierto');
+          btn.setAttribute('aria-expanded', 'false');
+        });
+      });
+    }
+
+    var enlaces = Array.prototype.slice.call(document.querySelectorAll('.grupo-indice a'));
+    var secciones = enlaces
+      .map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); })
+      .filter(Boolean);
+
+    if ('IntersectionObserver' in window && secciones.length) {
+      var activar = function (id) {
+        enlaces.forEach(function (a) {
+          a.classList.toggle('activo', a.getAttribute('href') === '#' + id);
+        });
+      };
+      var obs = new IntersectionObserver(function (entradas) {
+        entradas.forEach(function (e) {
+          if (e.isIntersecting) activar(e.target.id);
+        });
+      }, { rootMargin: '-15% 0px -70% 0px' });
+      secciones.forEach(function (s) { obs.observe(s); });
+    }
+  } catch (e) { /* la pagina funciona igual sin esto */ }
+})();
+
+// Cuando esta pagina se muestra dentro del iframe de ayuda de la app (App.tsx), el
+// teclado que se aprieta aca adentro nunca llega al listener de la ventana padre — son
+// documentos separados. Se avisa por mensaje para que Escape tambien cierre la ayuda.
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && window.parent !== window) {
+    window.parent.postMessage('cerrar-ayuda', window.location.origin);
+  }
+});
+</script>

@@ -344,9 +344,9 @@ usuario puede scrollear hacia atrás para ver el historial completo si lo necesi
   un proyecto nuevo). Así se ve, aproximadamente, cuándo terminaría si ingresara, usando la
   capacidad real disponible como base.
 - **Sin probabilidad de ingreso ponderando nada** (revierte la sección 15 original, a pedido del
-  usuario): todas las cotizaciones cuentan por igual. El campo "Probabilidad de ingreso" sigue
-  existiendo en el panel de datos por si se usa para otra cosa a futuro, pero el dashboard no arma
-  ningún KPI de "horas esperadas" ponderado por él.
+  usuario): todas las cotizaciones cuentan por igual. El campo "Probabilidad de ingreso" se retiró
+  por completo del modelo (D33): ya no arma ningún KPI de "horas esperadas" ponderado por él,
+  porque no existe más.
 - **Conversión a proyecto (sección 13):** crea un proyecto confirmado con los mismos datos y copia
   tal cual las asignaciones potenciales de colaboradores que ya tenía cargadas la cotización, como
   asignaciones confirmadas sobre el proyecto nuevo — el equipo sigue trabajando sin recargar nada a
@@ -416,6 +416,136 @@ avanzó consultando al usuario en cada punto ambiguo en vez de asumir.
   valor cuando filtre un proyecto").
 - Cotizaciones quedan fuera de este cambio: no tienen seguimiento de avance ni Eficiencia, y
   conservan el nombre `horasTotales` sin cambios.
+
+---
+
+## D32 — Pausar y reanudar un proyecto (a pedido explícito del usuario, 2026-09-17)
+
+El usuario preguntó si un proyecto se puede pausar y, al reanudarlo, seguir con las horas que le
+quedaban pendientes en vez de perderlas o reiniciar de cero. Se avanzó consultando los dos puntos
+ambiguos antes de tocar el motor, dado lo delicado del cambio (toca el núcleo del reparto de
+capacidad, D12).
+
+- **Modelo mental, tal como lo definió el usuario:** "desde que pongo el proyecto en pausa, es como
+  si estuviera terminado — no cuenta asignaciones ni más horas ni nada —, pero cuando lo reanudo
+  vuelve a iniciar desde el punto donde estaba, con las horas pendientes". Es decir: durante la
+  pausa el proyecto se comporta exactamente como un proyecto cerrado (D20) para efectos de consumo
+  de capacidad, pero sin perder el presupuesto restante — al reanudarse, sigue exactamente donde
+  había quedado.
+- **Fecha límite durante la pausa, confirmado con el usuario:** deja de tener sentido calcular
+  contra ella, porque no se sabe cuándo se va a reanudar. La solución adoptada — y confirmada
+  implícitamente por la razón que dio el usuario ("no se puede seguir calculando") — es que
+  **pausar un proyecto borra su `fecha_deadline`** (queda `NULL`), en vez de solo "ignorarla
+  mientras dure la pausa". Si hace falta una fecha límite nueva al reanudar, se carga a mano desde
+  el formulario del proyecto — no se restaura sola.
+- **Pausas múltiples, confirmado con el usuario:** un proyecto se puede pausar y reanudar varias
+  veces a lo largo de su vida (no una única vez). Se guarda como historial en una tabla aparte
+  (`proyecto_pausa`: `fecha_desde`/`fecha_hasta`, con `fecha_hasta NULL` mientras la pausa sigue
+  activa), no como dos columnas sueltas en `proyecto`.
+- **Motor (`src/motor/calendario.ts`, `motor.ts`, `escenario.ts`):** la ventana en la que un item
+  consume capacidad (antes un único rango `[fechaInicio, fechaFinReal]`, D20) pasa a ser una lista
+  de **tramos activos**, calculada restando las pausas de esa ventana (`restarIntervalos`, nueva
+  función pura y exhaustivamente testeada en `calendario.test.ts`). Sin pausas, el resultado es
+  exactamente el rango de siempre — cero cambio de comportamiento para los proyectos existentes.
+  Con una pausa activa (`hasta: null`), el tramo activo termina ahí mismo, igual que un cierre
+  temporal; los días de esa semana ya no aparecen ni en el reparto de pool, ni en las asignaciones
+  directas (que quedan libres para otros proyectos, tal como pidió el usuario), ni en el cálculo de
+  atraso. Al reanudarse, el tramo siguiente arranca solo, sin ningún ajuste manual de horas: como
+  el presupuesto (`horasTotales` efectivo) nunca se tocó, la cuenta de "cuánto falta" sigue exacta.
+- **Alcance deliberado, para no ampliar más el cambio de lo pedido:** solo proyectos se pueden
+  pausar (cotizaciones quedan afuera, `pausas: []` siempre). No se agregó un cuarto estado
+  "Pausado" a los filtros de Área/Estado del proyecto (`EstadoItemVista` sigue siendo
+  en curso/terminado/cotización): en cambio, se agregó un indicador visual aparte
+  (`pausaActiva`) en Detalle por proyecto y en Datos › Proyectos, con botones "Pausar"/"Reanudar"
+  (mismo patrón de fecha editable que "Dar de baja"/"Cerrar proyecto", sección 23).
+- **Borrado de un proyecto pausado:** el historial de pausas no tiene sentido propio sin el
+  proyecto, así que se borra junto con él (a diferencia de las asignaciones, que sí exigen manejo
+  explícito antes de borrar un proyecto) — bug real encontrado y corregido durante las pruebas: el
+  borrado fallaba con un error de foreign key si el proyecto tenía pausas. Ambos borrados (pausas y
+  proyecto) van en una transacción para no dejar historial huérfano si algo falla a mitad de camino.
+- **Combinación con cierre (D20), decisión propia — avisar si no es lo esperado:** no se puede
+  pausar un proyecto ya cerrado, ni cerrar uno que está pausado (hay que reanudarlo primero). Sin
+  esta regla, un proyecto podía quedar en un estado contradictorio (cerrado y pausado a la vez, con
+  el badge de "Pausado" pegado para siempre). Validado en ambos sentidos contra el servidor real.
+
+## D33 — Retiro de "Probabilidad de ingreso" (a pedido explícito del usuario, 2026-09-22)
+
+El usuario preguntó para qué servía el campo y, al confirmar que era puramente informativo (nunca
+ponderaba el cálculo, D29), pidió sacarlo por completo tanto de la app como del instructivo.
+
+- **Alcance: se retiró del modelo entero**, no solo de la pantalla — `esquema.sql` (columna
+  `probabilidad_ingreso` de `cotizacion`), `Cotizacion` (tipos), repositorio, `crud.ts`
+  (validación, alta, edición, listado), endpoints (`/api/contexto`, esquema zod), cliente
+  (`PanelCotizaciones.tsx`, `api.ts`), importador (`aplicar.ts`, `verificar.ts`) y fixtures de
+  tests.
+- **La base de datos existente no se migra:** en vez de un `ALTER TABLE ... DROP COLUMN` (que en
+  SQLite exige recrear la tabla para también soltar el `CHECK`), se dejó la columna física
+  `probabilidad_ingreso` como huérfana e inofensiva en `datos/capacidad.db` — ninguna consulta usa
+  `SELECT *`, así que una columna no referenciada no rompe nada. `esquema.sql` (que solo corre en
+  instalaciones nuevas, `CREATE TABLE IF NOT EXISTS`) ya no la crea.
+
+## D34 — Tramo pausado visible en el Gantt de colaboradores (a pedido explícito del usuario, 2026-09-22)
+
+El usuario preguntó cómo se veía, en el Gantt por colaborador (sección 20.4), un proyecto que se
+pausó y después se reanudó — la barra no mostraba ningún corte. Elegido entre dos alternativas
+consultadas: un hueco real (que fragmenta la barra) o un tramo con textura distinta sobre la misma
+barra continua; el usuario eligió la segunda, más simple de leer.
+
+- **`filasGantt` (sección `src/motor/vistas.ts`) expone `pausas`:** cada `FilaGantt` ahora incluye
+  las pausas del proyecto (D32) recortadas a la ventana `[fechaInicio, fechaFin]` de esa barra
+  (`pausasEnRango`). Una pausa todavía activa (sin reanudar) se recorta hasta el fin de la barra.
+  No es un cálculo nuevo: solo recorta datos que el motor ya calculaba.
+- **`VistaGantt.tsx` dibuja un overlay rayado** (`gantt-barra-pausa`, patrón diagonal gris/blanco)
+  encima del tramo pausado, dentro de la misma barra — no corta el layout ni cambia el ancho total.
+  Se agregó "Pausado" a la leyenda.
+
+## D35 — Asignar colaboradores directamente a una cotización (a pedido explícito del usuario, 2026-09-22)
+
+Al revisar el instructivo, el usuario preguntó por qué existía el aviso de sobreasignación "solo
+avisa, no bloquea" para cotizaciones (sección 7.2) si no encontraba dónde asignar una persona a
+una. Investigación confirmó que la regla estaba bien implementada en `reglas.ts`
+(`validarAsignacion`: bloquea si `proyectoId` no es nulo, solo avisa si es `cotizacionId`), pero
+era **inalcanzable**: ni el formulario de Datos › Asignaciones ni el importador de Excel
+generaban nunca una fila con `cotizacion_id` cargado (confirmado: 0 filas en la base real). El
+usuario, dada la opción de corregir el instructivo o construir la funcionalidad, eligió construirla.
+
+- **`PanelAsignaciones.tsx` (Datos › Asignaciones):** se agregó un selector "Asignar a"
+  (Proyecto / Cotización) al formulario de alta/edición, análogo al de "Como cargar la
+  dedicación". Según la opción elegida, el desplegable siguiente lista proyectos activos o
+  cotizaciones en estado no terminal (`esTerminal`, D-tabla `estado_cotizacion`) — mismo criterio
+  que ya existía para ocultar proyectos cerrados. El backend (`crud.ts`, `reglas.ts`) no cambió:
+  ya aceptaba `cotizacionId` desde que existe el modelo de cotizaciones (D29).
+- **Tope del 100 % por destino (D-sección 8.1), generalizado:** la regla del lado del cliente que
+  evita que la suma de dedicaciones directas de un mismo proyecto supere el 100 % ahora aplica
+  igual a una cotización — mismo razonamiento (varias personas en un mismo destino no compiten
+  entre sí, pero entre todas no tiene sentido pedir más horas de las que el destino necesita).
+- **La tabla de Asignaciones ahora lista ambos tipos** (antes solo mostraba las de proyecto,
+  aunque el modelo ya soportaba las de cotización): columna "Destino" con una etiqueta
+  "cotizacion" cuando corresponde, para distinguirlas de un vistazo.
+
+## D36 — Quién aporta al pool que cubre un proyecto, en el Gantt (a pedido explícito del usuario, 2026-09-22)
+
+El usuario preguntó si los proyectos que se cubren con el pool (sin nadie asignado a mano) podían
+mostrar en el Gantt a las personas que efectivamente les aportan horas. Investigación: el motor ya
+trackea `horasPoolPorOrigen` por item y semana, pero solo a nivel de **clave de pool** (área o
+subárea), no por persona individual — no hay un cálculo previo que se pueda reusar tal cual.
+
+- **Se descartó una barra por persona:** el reparto del pool se recalcula semana a semana según
+  quién tiene capacidad libre y cuántos proyectos compiten por prioridad — una persona puede
+  aportarle a un proyecto una semana y a otro la siguiente. Una barra continua de "fecha desde a
+  fecha hasta" (como las de asignación directa) sería engañosa, no un dato real.
+- **Alternativa acordada con el usuario: un tooltip de la semana actual**, no una barra. Nueva
+  función `proyectosSoloPool` (`src/motor/vistas.ts`): para cada item `soloPool` (sección D-motor,
+  nunca tuvo asignación directa en el horizonte), cruza `horasPoolPorOrigen` del item con
+  `horasAlPool` de cada colaborador cuya área/subárea coincide con esa clave, y lista además qué
+  otros proyectos comparten la misma clave de pool esa semana. No es una aproximación: es la
+  atribución exacta que el motor ya calculó, solo desagregada un nivel más (de "pool del área X"
+  a "estas personas, dentro del pool del área X").
+- **`VistaGantt.tsx`:** nueva sección debajo de la línea de tiempo, "Cubiertos por el pool, sin
+  asignación directa", con un chip por proyecto/cotización y el detalle en el `title` nativo
+  (mismo patrón liviano que ya usan las barras del Gantt, sin agregar un componente de tooltip
+  nuevo). `/api/vista/gantt` devuelve este listado junto a `filas`, ya filtrado por Área/Subárea
+  igual que el resto de la vista.
 
 ---
 

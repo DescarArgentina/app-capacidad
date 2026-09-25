@@ -235,7 +235,7 @@ export function aplicarImportacion(
     const buscarProyecto = db.prepare<[string], { id: string }>('SELECT id FROM proyecto WHERE nombre = ?');
     const insertarProyecto = db.prepare(
       `INSERT INTO proyecto
-         (id, nombre, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
+         (id, nombre, cliente_id, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
           fecha_fin_real, peso_prioridad, observaciones, creado_por, creado_en)
        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
@@ -281,10 +281,10 @@ export function aplicarImportacion(
     const buscarCotizacion = db.prepare<[string], { id: string }>('SELECT id FROM cotizacion WHERE nombre = ?');
     const insertarCotizacion = db.prepare(
       `INSERT INTO cotizacion
-         (id, nombre, cliente, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
-          peso_prioridad, probabilidad_ingreso, estado, observaciones, proyecto_convertido_id,
+         (id, nombre, cliente_id, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
+          peso_prioridad, estado, observaciones, proyecto_convertido_id,
           creado_por, creado_en)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?, ?)`,
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
     );
     for (const c of plan.cotizaciones) {
       const areaId = obtenerArea(c.area);

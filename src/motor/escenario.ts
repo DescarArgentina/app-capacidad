@@ -7,7 +7,7 @@
  * un solo algoritmo de cálculo, no uno "para cotizaciones".
  */
 
-import type { Asignacion, Cotizacion, DatosModelo, ISODate, Proyecto } from './tipos';
+import type { Asignacion, Cotizacion, DatosModelo, ISODate, Pausa, Proyecto } from './tipos';
 
 export type TipoItem = 'proyecto' | 'cotizacion';
 
@@ -34,6 +34,12 @@ export interface ItemPlanificable {
   horasPresupuestadas: number | null;
   porcentajeAvance: number | null;
   horasConsumidas: number | null;
+  /** Facturacion (solo proyectos; `null` en cotizaciones, igual que el resto del
+   *  seguimiento manual). No participa de ningun calculo del motor. */
+  porcentajeFacturacion: number | null;
+  facturacionModificadoEn: string | null;
+  /** Historial de pausas (D32; solo proyectos, siempre vacio en cotizaciones). */
+  pausas: readonly Pausa[];
 }
 
 export interface Escenario {
@@ -85,6 +91,9 @@ function itemDeProyecto(p: Proyecto): ItemPlanificable {
     horasPresupuestadas: p.horasPresupuestadas,
     porcentajeAvance: p.porcentajeAvance,
     horasConsumidas: p.horasConsumidas,
+    porcentajeFacturacion: p.porcentajeFacturacion,
+    facturacionModificadoEn: p.facturacionModificadoEn,
+    pausas: p.pausas,
   };
 }
 
@@ -107,6 +116,9 @@ function itemDeCotizacion(c: Cotizacion): ItemPlanificable {
     horasPresupuestadas: null,
     porcentajeAvance: null,
     horasConsumidas: null,
+    porcentajeFacturacion: null,
+    facturacionModificadoEn: null,
+    pausas: [],
   };
 }
 

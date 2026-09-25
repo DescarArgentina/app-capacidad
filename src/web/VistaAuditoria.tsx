@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { traerAuditoria, type FilaAuditoria } from './api';
-import { Buscador } from './datos/primitivos';
+import { Buscador, useOrden } from './datos/primitivos';
 import { SelectorMultiple } from './SelectorMultiple';
 import { useAutoRefresh } from './useAutoRefresh';
 
@@ -99,6 +99,19 @@ export function VistaAuditoria() {
     });
   }, [filas, busqueda, entidades, acciones, usuarios]);
 
+  // Campos planos con la etiqueta en español ya resuelta, para poder ordenar la tabla
+  // por lo que el usuario realmente ve (y no por el código interno de la fila cruda).
+  const filasOrdenables = useMemo(
+    () =>
+      filtradas.map((f) => ({
+        ...f,
+        entidadEtiqueta: ETIQUETA_ENTIDAD[f.entidad] ?? f.entidad,
+        accionEtiqueta: ETIQUETA_ACCION[f.accion] ?? f.accion,
+      })),
+    [filtradas],
+  );
+  const { ordenadas, encabezado } = useOrden(filasOrdenables, 'fecha', false);
+
   return (
     <>
       <section className="panel">
@@ -149,7 +162,7 @@ export function VistaAuditoria() {
           Auditoría ({filtradas.length}
           {filas !== null && filtradas.length !== filas.length ? ` de ${filas.length}` : ''})
         </h2>
-        <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 13 }}>
+        <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 16.5 }}>
           Se muestran los últimos {filas?.length ?? 0} cambios registrados. No hay borrado ni edición
           acá: es un historial de solo lectura.
         </p>
@@ -157,23 +170,23 @@ export function VistaAuditoria() {
           <table className="datos">
             <thead>
               <tr>
-                <th style={{ textAlign: 'left' }}>Fecha</th>
-                <th style={{ textAlign: 'left' }}>Usuario</th>
-                <th style={{ textAlign: 'left' }}>Entidad</th>
-                <th style={{ textAlign: 'left' }}>Acción</th>
-                <th style={{ textAlign: 'left' }}>Detalle</th>
-                <th style={{ textAlign: 'left' }}>Id</th>
+                {encabezado('fecha', 'Fecha', { className: 'alinear-izquierda' })}
+                {encabezado('usuarioNombre', 'Usuario', { className: 'alinear-izquierda' })}
+                {encabezado('entidadEtiqueta', 'Entidad', { className: 'alinear-izquierda' })}
+                {encabezado('accionEtiqueta', 'Acción', { className: 'alinear-izquierda' })}
+                {encabezado('detalle', 'Detalle', { className: 'alinear-izquierda' })}
+                {encabezado('entidadId', 'Id', { className: 'alinear-izquierda' })}
               </tr>
             </thead>
             <tbody>
-              {filtradas.map((f) => (
+              {ordenadas.map((f) => (
                 <tr key={f.id}>
                   <td style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>{formatoFecha(f.fecha)}</td>
                   <td style={{ textAlign: 'left' }}>{f.usuarioNombre}</td>
-                  <td style={{ textAlign: 'left' }}>{ETIQUETA_ENTIDAD[f.entidad] ?? f.entidad}</td>
-                  <td style={{ textAlign: 'left' }}>{ETIQUETA_ACCION[f.accion] ?? f.accion}</td>
+                  <td style={{ textAlign: 'left' }}>{f.entidadEtiqueta}</td>
+                  <td style={{ textAlign: 'left' }}>{f.accionEtiqueta}</td>
                   <td style={{ textAlign: 'left' }}>{f.detalle ?? <span style={{ color: 'var(--texto-tenue)' }}>—</span>}</td>
-                  <td style={{ textAlign: 'left', fontSize: 11, color: 'var(--texto-tenue)' }} title={f.entidadId}>
+                  <td style={{ textAlign: 'left', fontSize: 14, color: 'var(--texto-tenue)' }} title={f.entidadId}>
                     {f.entidadId.slice(0, 8)}
                   </td>
                 </tr>

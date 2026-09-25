@@ -128,7 +128,23 @@ src/motor/                  motor unico de calculo (secciones 4 a 12)
   motor.ts                  el calculo: reparto, pool, fechas, sobreasignacion
 src/importador/             lectura y validacion del Excel (seccion 22)
 src/servidor/               base de datos, lectura del modelo, informe
-scripts/                    herramientas de diagnostico del Excel
+No vigente/                 material de referencia y herramientas ya usadas, no
+                             hace falta para que la app funcione (ver mas abajo)
+```
+
+### La carpeta "No vigente"
+
+Guarda cosas que ya cumplieron su función pero no son necesarias para que la
+aplicación funcione: no hace falta copiarla si trasladás la app a otra
+computadora o a un servidor.
+
+```
+No vigente/scripts/                          herramientas de diagnostico del Excel,
+                                              usadas durante la construccion de la app
+No vigente/Archivos power bi para validacion/  Excel, .pbix y codigo DAX/M del
+                                                reporte original, usados solo para
+                                                validar la app contra el reporte
+                                                anterior
 ```
 
 ## Requisitos

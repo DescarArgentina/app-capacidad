@@ -25,8 +25,9 @@ import {
   type RespuestaCotizaciones,
 } from './api';
 import { borrarCotizacion, ErrorServidor } from './datos/api';
-import { Confirmacion, type PedidoConfirmacion } from './datos/primitivos';
+import { Confirmacion, type PedidoConfirmacion, useOrden } from './datos/primitivos';
 import { formatearFecha, formatearFechaOSino } from './formato';
+import type { RangoFechas } from './rangoFechas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { useAutoRefresh } from './useAutoRefresh';
 
@@ -38,25 +39,29 @@ function sumarSemanas(semana: string, cantidad: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function filtroInicial(semanaActual: string): FiltroVista {
-  return {
-    areas: [],
-    subareas: [],
-    itemIds: [],
-    estados: [],
-    desde: sumarSemanas(semanaActual, -8),
-    hasta: sumarSemanas(semanaActual, 52),
-  };
-}
+type FiltroBase = Omit<FiltroVista, 'desde' | 'hasta'>;
+
+const FILTRO_BASE_VACIO: FiltroBase = { areas: [], subareas: [], itemIds: [], estados: [] };
 
 interface Props {
   contexto: Contexto;
+  /** Desde/Hasta compartido con el Tablero (sección 25): se recuerda entre visitas y
+   * cambiarlo acá también se ve reflejado allá. */
+  rangoFechas: RangoFechas;
+  onCambiarRangoFechas: (rango: RangoFechas) => void;
   onDatosCambiados: () => void;
   onEditarCotizacion: (id: string) => void;
 }
 
-export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizacion }: Props) {
-  const [filtro, setFiltro] = useState<FiltroVista>(() => filtroInicial(contexto.semanaActual));
+export function VistaCotizaciones({
+  contexto,
+  rangoFechas,
+  onCambiarRangoFechas,
+  onDatosCambiados,
+  onEditarCotizacion,
+}: Props) {
+  const [filtroBase, setFiltroBase] = useState<FiltroBase>(FILTRO_BASE_VACIO);
+  const filtro: FiltroVista = { ...filtroBase, desde: rangoFechas.desde, hasta: rangoFechas.hasta };
   const [seleccionadas, setSeleccionadas] = useState<string[]>([]);
   const [datos, setDatos] = useState<RespuestaCotizaciones | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +167,8 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
     if (p.fechaFinEstimadaSinCotizaciones === null && p.fechaFinEstimadaConCotizaciones === null) return false;
     return true;
   });
+  const ordenCotizaciones = useOrden(filas, 'fechaInicio');
+  const ordenImpacto = useOrden(impactoProyectos, 'nombre');
   return (
     <>
       <Confirmacion pedido={confirmacion} onCerrar={() => setConfirmacion(null)} />
@@ -173,13 +180,13 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
             etiqueta="Area"
             opciones={contexto.opciones.areas}
             seleccion={filtro.areas}
-            onCambio={(areas) => setFiltro((f) => ({ ...f, areas }))}
+            onCambio={(areas) => setFiltroBase((f) => ({ ...f, areas }))}
           />
           <SelectorMultiple
             etiqueta="Subarea"
             opciones={contexto.opciones.subareas}
             seleccion={filtro.subareas}
-            onCambio={(subareas) => setFiltro((f) => ({ ...f, subareas }))}
+            onCambio={(subareas) => setFiltroBase((f) => ({ ...f, subareas }))}
             anchoMinimo={230}
           />
           <div className="campo" style={{ minWidth: 145 }}>
@@ -187,8 +194,8 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
             <input
               id="desde-cot"
               type="date"
-              value={filtro.desde ?? ''}
-              onChange={(e) => setFiltro((f) => ({ ...f, desde: e.target.value || null }))}
+              value={rangoFechas.desde ?? ''}
+              onChange={(e) => onCambiarRangoFechas({ ...rangoFechas, desde: e.target.value || null })}
             />
           </div>
           <div className="campo" style={{ minWidth: 145 }}>
@@ -196,14 +203,20 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
             <input
               id="hasta-cot"
               type="date"
-              value={filtro.hasta ?? ''}
-              onChange={(e) => setFiltro((f) => ({ ...f, hasta: e.target.value || null }))}
+              value={rangoFechas.hasta ?? ''}
+              onChange={(e) => onCambiarRangoFechas({ ...rangoFechas, hasta: e.target.value || null })}
             />
           </div>
           <button
             type="button"
             className="enlace-tenue"
-            onClick={() => setFiltro(filtroInicial(contexto.semanaActual))}
+            onClick={() => {
+              setFiltroBase(FILTRO_BASE_VACIO);
+              onCambiarRangoFechas({
+                desde: sumarSemanas(contexto.semanaActual, -8),
+                hasta: sumarSemanas(contexto.semanaActual, 52),
+              });
+            }}
           >
             Restablecer filtros
           </button>
@@ -217,7 +230,7 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
         <>
           <section className="panel">
             <h2>Cotizaciones ({filas.length})</h2>
-            <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 13 }}>
+            <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 16.5 }}>
               Tildá una o varias para incorporarlas al cálculo: se recalcula todo automáticamente, usando
               la capacidad real disponible como base (esta pestaña nunca afecta el cálculo de los proyectos
               reales del Tablero ni de Colaboradores).
@@ -227,19 +240,19 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
                 <thead>
                   <tr>
                     <th></th>
-                    <th style={{ textAlign: 'left' }}>Cotizacion</th>
-                    <th style={{ textAlign: 'left' }}>Area</th>
-                    <th>Horas potenciales</th>
-                    <th>Inicio estimado</th>
-                    <th>Fecha limite</th>
-                    <th>Fecha estimada de fin</th>
-                    <th>Cumple</th>
-                    <th style={{ textAlign: 'left' }}>Estado</th>
+                    {ordenCotizaciones.encabezado('nombre', 'Cotizacion', { className: 'alinear-izquierda' })}
+                    {ordenCotizaciones.encabezado('area', 'Area', { className: 'alinear-izquierda' })}
+                    {ordenCotizaciones.encabezado('horasTotales', 'Horas potenciales')}
+                    {ordenCotizaciones.encabezado('fechaInicio', 'Inicio estimado')}
+                    {ordenCotizaciones.encabezado('fechaDeadline', 'Fecha limite')}
+                    {ordenCotizaciones.encabezado('fechaFinEstimada', 'Fecha estimada de fin')}
+                    {ordenCotizaciones.encabezado('cumpleDeadline', 'Cumple')}
+                    {ordenCotizaciones.encabezado('estado', 'Estado', { className: 'alinear-izquierda' })}
                     <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filas.map((c) => (
+                  {ordenCotizaciones.ordenadas.map((c) => (
                     <tr key={c.id}>
                       <td>
                         <input
@@ -252,7 +265,7 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
                       <td style={{ textAlign: 'left' }}>
                         {c.nombre}
                         {c.cliente !== null && (
-                          <div style={{ color: 'var(--texto-tenue)', fontSize: 11.5 }}>{c.cliente}</div>
+                          <div style={{ color: 'var(--texto-tenue)', fontSize: 14.5 }}>{c.cliente}</div>
                         )}
                       </td>
                       <td style={{ textAlign: 'left' }}>
@@ -348,11 +361,11 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
                     <XAxis
                       dataKey="semana"
                       tickFormatter={(v: string) => formatearFecha(v)}
-                      tick={{ fontSize: 11, fill: 'var(--texto-suave)' }}
+                      tick={{ fontSize: 14, fill: 'var(--texto-suave)' }}
                       stroke="var(--borde-fuerte)"
                     />
                     <YAxis
-                      tick={{ fontSize: 11, fill: 'var(--texto-suave)' }}
+                      tick={{ fontSize: 14, fill: 'var(--texto-suave)' }}
                       stroke="var(--borde-fuerte)"
                       tickFormatter={(v: number) => horas.format(v)}
                     />
@@ -360,9 +373,27 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
                       labelFormatter={(label) => formatearFecha(String(label))}
                       formatter={(value, name) => [`${horas.format(Number(value))} h`, String(name)]}
                     />
-                    <Bar dataKey="horasProyectos" stackId="s" name="Proyectos reales" fill="var(--ocupado)" />
-                    <Bar dataKey="horasCotizaciones" stackId="s" name="Cotizaciones" fill="var(--cotizacion)" />
-                    <Bar dataKey="horasLibres" stackId="s" name="Libres" fill="var(--capacidad)" />
+                    <Bar
+                      dataKey="horasProyectos"
+                      stackId="s"
+                      name="Proyectos reales"
+                      fill="var(--ocupado)"
+                      isAnimationActive={false}
+                    />
+                    <Bar
+                      dataKey="horasCotizaciones"
+                      stackId="s"
+                      name="Cotizaciones"
+                      fill="var(--cotizacion)"
+                      isAnimationActive={false}
+                    />
+                    <Bar
+                      dataKey="horasLibres"
+                      stackId="s"
+                      name="Libres"
+                      fill="var(--capacidad)"
+                      isAnimationActive={false}
+                    />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -385,7 +416,7 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
 
           <section className="panel">
             <h2>Impacto en proyectos reales ({impactoProyectos.length})</h2>
-            <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 13 }}>
+            <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 16.5 }}>
               Compara, proyecto por proyecto, la fecha estimada de fin sin incorporar ninguna cotizacion
               contra la fecha con las cotizaciones tildadas incorporadas. Solo se listan los que cambian.
             </p>
@@ -393,15 +424,15 @@ export function VistaCotizaciones({ contexto, onDatosCambiados, onEditarCotizaci
               <table className="datos">
                 <thead>
                   <tr>
-                    <th style={{ textAlign: 'left' }}>Proyecto</th>
-                    <th style={{ textAlign: 'left' }}>Area</th>
-                    <th>Fin sin cotizaciones</th>
-                    <th>Fin con cotizaciones</th>
-                    <th>Diferencia</th>
+                    {ordenImpacto.encabezado('nombre', 'Proyecto', { className: 'alinear-izquierda' })}
+                    {ordenImpacto.encabezado('area', 'Area', { className: 'alinear-izquierda' })}
+                    {ordenImpacto.encabezado('fechaFinEstimadaSinCotizaciones', 'Fin sin cotizaciones')}
+                    {ordenImpacto.encabezado('fechaFinEstimadaConCotizaciones', 'Fin con cotizaciones')}
+                    {ordenImpacto.encabezado('diasDeDiferencia', 'Diferencia')}
                   </tr>
                 </thead>
                 <tbody>
-                  {impactoProyectos.map((p) => (
+                  {ordenImpacto.ordenadas.map((p) => (
                     <tr key={p.id}>
                       <td style={{ textAlign: 'left' }}>{p.nombre}</td>
                       <td style={{ textAlign: 'left' }}>

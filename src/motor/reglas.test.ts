@@ -48,6 +48,9 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
     pesoPrioridad: null,
     porcentajeAvance: null,
     horasConsumidas: null,
+    porcentajeFacturacion: null,
+    facturacionModificadoEn: null,
+    pausas: [],
     ...over,
   };
 }
@@ -64,7 +67,6 @@ function cotizacion(id: string): Cotizacion {
     fechaInicio: W1,
     fechaDeadline: '2026-03-31',
     pesoPrioridad: null,
-    probabilidadIngreso: null,
     estado: 'Cotizada',
     observaciones: null,
     proyectoConvertidoId: null,

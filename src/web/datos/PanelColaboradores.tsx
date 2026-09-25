@@ -3,7 +3,11 @@
 import { useMemo, useState } from 'react';
 
 import {
+  actualizarArea,
   actualizarColaborador,
+  actualizarSubarea,
+  borrarArea,
+  borrarSubarea,
   crearArea,
   crearColaborador,
   crearSubarea,
@@ -13,12 +17,13 @@ import {
   type ColaboradorListado,
   type TodoLosDatos,
 } from './api';
+import { useRegistrarDeshacer } from '../deshacer';
 import { formatearFecha, formatearFechaOSino } from '../formato';
+import { SelectorUnico } from '../SelectorMultiple';
 import {
   Buscador,
   CampoFecha,
   CampoNumero,
-  CampoSelect,
   CampoTexto,
   Mensajes,
   useOrden,
@@ -58,6 +63,7 @@ function borradorVacio(hoy: string): Borrador {
 }
 
 export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Props) {
+  const registrarDeshacer = useRegistrarDeshacer();
   const [borrador, setBorrador] = useState<Borrador>(() => borradorVacio(hoy));
   const [busqueda, setBusqueda] = useState('');
   const [filtroArea, setFiltroArea] = useState<string | null>(null);
@@ -67,6 +73,10 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
   const [guardando, setGuardando] = useState(false);
   const [nuevaArea, setNuevaArea] = useState<string | null>(null);
   const [nuevaSubarea, setNuevaSubarea] = useState<string | null>(null);
+  const [renombrarAreaId, setRenombrarAreaId] = useState<string | null>(null);
+  const [renombrarAreaTexto, setRenombrarAreaTexto] = useState('');
+  const [renombrarSubareaId, setRenombrarSubareaId] = useState<string | null>(null);
+  const [renombrarSubareaTexto, setRenombrarSubareaTexto] = useState('');
 
   const opcionesArea: Opcion[] = datos.areas.map((a) => ({ valor: a.id, etiqueta: a.nombre }));
   const opcionesSubarea: Opcion[] = useMemo(() => {
@@ -139,9 +149,29 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
       if (borrador.id === null) {
         await crearColaborador(entrada);
         setAvisos([`Se dio de alta a ${entrada.nombre}.`]);
+        // Sin deshacer: no existe un borrado fisico de colaboradores (solo baja
+        // logica), asi que un alta no tiene una accion inversa limpia.
       } else {
+        const antes = datos.colaboradores.find((c) => c.id === borrador.id);
         await actualizarColaborador(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
         setAvisos([`Se guardaron los cambios de ${entrada.nombre}.`]);
+        if (antes !== undefined) {
+          const idEditado = borrador.id;
+          registrarDeshacer({
+            descripcion: `edición de colaborador "${antes.nombre}"`,
+            deshacer: async () => {
+              await actualizarColaborador(idEditado, {
+                nombre: antes.nombre,
+                areaId: antes.areaId,
+                subareaId: antes.subareaId,
+                horasPorSemana: antes.horasPorSemana,
+                fechaAlta: antes.fechaAlta,
+                fechaBaja: antes.fechaBaja,
+              });
+              await onRecargar();
+            },
+          });
+        }
       }
       setBorrador(borradorVacio(hoy));
       await onRecargar();
@@ -165,6 +195,13 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
           await darDeBajaColaborador(c.id, fechaBaja!);
           await onRecargar();
           setAvisos([`${c.nombre} quedo con fecha de baja ${formatearFecha(fechaBaja!)}.`]);
+          registrarDeshacer({
+            descripcion: `baja de "${c.nombre}"`,
+            deshacer: async () => {
+              await reactivarColaborador(c.id);
+              await onRecargar();
+            },
+          });
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -175,13 +212,86 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
 
   const reactivar = async (c: ColaboradorListado): Promise<void> => {
     try {
+      const fechaBajaAnterior = c.fechaBaja;
       await reactivarColaborador(c.id);
       await onRecargar();
       setAvisos([`Se quito la fecha de baja de ${c.nombre}.`]);
+      if (fechaBajaAnterior !== null) {
+        registrarDeshacer({
+          descripcion: `reactivacion de "${c.nombre}"`,
+          deshacer: async () => {
+            await darDeBajaColaborador(c.id, fechaBajaAnterior);
+            await onRecargar();
+          },
+        });
+      }
     } catch (e) {
       const error = e as ErrorServidor;
       setErrores(error.errores.length > 0 ? error.errores : [error.message]);
     }
+  };
+
+  const guardarRenombreArea = async (id: string): Promise<void> => {
+    try {
+      await actualizarArea(id, renombrarAreaTexto);
+      setRenombrarAreaId(null);
+      await onRecargar();
+      setAvisos(['Area renombrada.']);
+    } catch (e) {
+      const error = e as ErrorServidor;
+      setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+    }
+  };
+
+  const pedirBorrarArea = (a: { id: string; nombre: string }): void => {
+    onConfirmar({
+      titulo: `Borrar area "${a.nombre}"`,
+      mensaje: 'Esta accion no se puede deshacer.',
+      textoConfirmar: 'Borrar',
+      alConfirmar: async () => {
+        try {
+          await borrarArea(a.id);
+          if (borrador.areaId === a.id) setBorrador((b) => ({ ...b, areaId: null, subareaId: null }));
+          if (filtroArea === a.id) setFiltroArea(null);
+          await onRecargar();
+          setAvisos([`Area "${a.nombre}" borrada.`]);
+        } catch (e) {
+          const error = e as ErrorServidor;
+          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+        }
+      },
+    });
+  };
+
+  const guardarRenombreSubarea = async (id: string): Promise<void> => {
+    try {
+      await actualizarSubarea(id, renombrarSubareaTexto);
+      setRenombrarSubareaId(null);
+      await onRecargar();
+      setAvisos(['Subarea renombrada.']);
+    } catch (e) {
+      const error = e as ErrorServidor;
+      setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+    }
+  };
+
+  const pedirBorrarSubarea = (s: { id: string; nombre: string }): void => {
+    onConfirmar({
+      titulo: `Borrar subarea "${s.nombre}"`,
+      mensaje: 'Esta accion no se puede deshacer.',
+      textoConfirmar: 'Borrar',
+      alConfirmar: async () => {
+        try {
+          await borrarSubarea(s.id);
+          if (borrador.subareaId === s.id) setBorrador((b) => ({ ...b, subareaId: null }));
+          await onRecargar();
+          setAvisos([`Subarea "${s.nombre}" borrada.`]);
+        } catch (e) {
+          const error = e as ErrorServidor;
+          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+        }
+      },
+    });
   };
 
   return (
@@ -205,7 +315,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
               onCambio={(nombre) => setBorrador((b) => ({ ...b, nombre }))}
               ayuda="Nombre completo, como aparece en el resto del sistema."
             />
-            <CampoSelect
+            <SelectorUnico
               etiqueta="Area"
               requerido
               valor={borrador.areaId}
@@ -213,7 +323,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
               textoVacio="Elegir area..."
               onCambio={(areaId) => setBorrador((b) => ({ ...b, areaId, subareaId: null }))}
             />
-            <CampoSelect
+            <SelectorUnico
               etiqueta="Subarea"
               valor={borrador.subareaId}
               opciones={opcionesSubarea}
@@ -344,6 +454,97 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
                 </span>
               ))}
           </div>
+
+          <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--borde)' }}>
+            <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--texto-suave)', marginBottom: 8 }}>
+              Areas y subareas cargadas
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {datos.areas.map((a) => (
+                <div key={a.id}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {renombrarAreaId === a.id ? (
+                      <>
+                        <input
+                          type="text"
+                          value={renombrarAreaTexto}
+                          onChange={(e) => setRenombrarAreaTexto(e.target.value)}
+                          style={{ flex: '0 0 220px' }}
+                        />
+                        <button type="button" className="boton-fila" onClick={() => void guardarRenombreArea(a.id)}>
+                          Guardar
+                        </button>
+                        <button type="button" className="enlace-tenue" onClick={() => setRenombrarAreaId(null)}>
+                          Cancelar
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span style={{ flex: '0 0 220px', fontWeight: 600 }}>{a.nombre}</span>
+                        <button
+                          type="button"
+                          className="boton-fila"
+                          onClick={() => {
+                            setRenombrarAreaId(a.id);
+                            setRenombrarAreaTexto(a.nombre);
+                          }}
+                        >
+                          Renombrar
+                        </button>
+                        <button type="button" className="boton-fila peligro" onClick={() => pedirBorrarArea(a)}>
+                          Borrar
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {a.subareas.map((s) => (
+                    <div
+                      key={s.id}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 24, marginTop: 4 }}
+                    >
+                      {renombrarSubareaId === s.id ? (
+                        <>
+                          <input
+                            type="text"
+                            value={renombrarSubareaTexto}
+                            onChange={(e) => setRenombrarSubareaTexto(e.target.value)}
+                            style={{ flex: '0 0 196px' }}
+                          />
+                          <button
+                            type="button"
+                            className="boton-fila"
+                            onClick={() => void guardarRenombreSubarea(s.id)}
+                          >
+                            Guardar
+                          </button>
+                          <button type="button" className="enlace-tenue" onClick={() => setRenombrarSubareaId(null)}>
+                            Cancelar
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ flex: '0 0 196px', color: 'var(--texto-suave)' }}>{s.nombre}</span>
+                          <button
+                            type="button"
+                            className="boton-fila"
+                            onClick={() => {
+                              setRenombrarSubareaId(s.id);
+                              setRenombrarSubareaTexto(s.nombre);
+                            }}
+                          >
+                            Renombrar
+                          </button>
+                          <button type="button" className="boton-fila peligro" onClick={() => pedirBorrarSubarea(s)}>
+                            Borrar
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -351,14 +552,14 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
         <h2>Colaboradores ({visibles.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
           <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Nombre, area o subarea" />
-          <CampoSelect
+          <SelectorUnico
             etiqueta="Area"
             valor={filtroArea}
             opciones={opcionesArea}
             textoVacio="Todas"
             onCambio={setFiltroArea}
           />
-          <CampoSelect
+          <SelectorUnico
             etiqueta="Estado"
             valor={filtroEstado}
             opciones={[

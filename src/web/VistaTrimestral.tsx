@@ -6,28 +6,40 @@
  *  - tarjeta de horas disponibles totales del período (y de la capacidad ocupada);
  *  - factor estacional, en un pivot Área × Trimestre (a pedido del usuario, igual en
  *    diseño al tablero de referencia existente en Power BI);
- *  - filtros por Área/Subárea y período.
+ *  - filtros por Área/Subárea y por Trimestre.
+ *
+ * A diferencia de Resumen semanal y Detalle por proyecto, esta vista NO tiene selector
+ * de Período (Desde/Hasta), aunque sí comparte Área/Subárea con el resto del Tablero (a
+ * pedido del usuario): un "Desde"/"Hasta" que no coincide con un límite de trimestre
+ * fiscal corta el primer o el último trimestre a la mitad, mostrando una barra mucho
+ * más baja que no refleja una caída real de capacidad — solo que ese trimestre quedó
+ * incompleto en el rango filtrado. El mismo problema puede pasar sin ningún filtro de
+ * fechas: el trimestre en el borde del horizonte de proyección (parámetro "Horizonte de
+ * proyección") también queda a medias. Por eso, además de no tener Desde/Hasta, esta
+ * vista descarta cualquier trimestre que no reciba TODAS las semanas que le
+ * corresponderían si estuviera completo (`semanasEnTrimestre`, sección de calendario) —
+ * nunca se muestra una barra corta que en realidad es un trimestre recortado.
  *
  * Todos los números vienen del motor único a través de la capa de vistas. Este
  * archivo no calcula capacidad, ocupación ni el factor estacional (sección 24.5).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bar, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
+import { semanasEnTrimestre } from '../motor/calendario';
 import type { FiltroVista } from '../motor/vistas';
 import { traerVistaTrimestral, type Contexto, type RespuestaTrimestral } from './api';
+import { actualizarParametro, ErrorServidor } from './datos/api';
+import { useOrden } from './datos/primitivos';
+import { useRegistrarDeshacer } from './deshacer';
 import { formatearFecha } from './formato';
+import { subareasFiltradas } from './opcionesFiltradas';
 import { SelectorMultiple } from './SelectorMultiple';
+import { SelectorVista, type VistaTablero } from './SelectorVista';
 import { useAutoRefresh } from './useAutoRefresh';
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
-
-function sumarSemanas(semana: string, cantidad: number): string {
-  const d = new Date(`${semana}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + cantidad * 7);
-  return d.toISOString().slice(0, 10);
-}
 
 function formatoFactor(v: number | null | undefined): string {
   return v === null || v === undefined ? '—' : `${(v * 100).toFixed(2)} %`;
@@ -37,27 +49,55 @@ interface Props {
   contexto: Contexto;
   /**
    * Compartido con Resumen semanal y Detalle por proyecto (a pedido del usuario), pero
-   * solo para Area/Subarea/Periodo: esta vista no tiene selector de Estado ni de
-   * Proyecto, asi que itemIds/estados se ignoran aca aunque vengan seteados desde otra
+   * solo para Area/Subarea: esta vista no tiene Desde/Hasta ni selector de Estado o de
+   * Proyecto, asi que esos campos se ignoran aca aunque vengan seteados desde otra
    * pestana (decision del usuario, para que el filtro nunca actue "invisible").
    */
   filtro: FiltroVista;
   onCambiarFiltro: (actualizar: (previo: FiltroVista) => FiltroVista) => void;
+  /** Selector de Vista, mostrado al lado de Filtros (a pedido del usuario). */
+  vista: VistaTablero;
+  onCambiarVista: (vista: VistaTablero) => void;
+  /** Para refrescar el contexto de la app despues de guardar el objetivo trimestral. */
+  onDatosCambiados: () => void;
 }
 
-export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
+export function VistaTrimestral({
+  contexto,
+  filtro,
+  onCambiarFiltro,
+  vista,
+  onCambiarVista,
+  onDatosCambiados,
+}: Props) {
+  const registrarDeshacer = useRegistrarDeshacer();
   const [datos, setDatos] = useState<RespuestaTrimestral | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
   const [trimestresElegidos, setTrimestresElegidos] = useState<string[]>([]);
   const peticion = useRef(0);
 
+  // Objetivo de horas ocupadas por trimestre (a pedido del usuario): valor propio,
+  // independiente del semanal, editable con doble click desde aca mismo.
+  const objetivoTrimestre = contexto.parametros.objetivoHorasTrimestre;
+  const [editandoObjetivo, setEditandoObjetivo] = useState(false);
+  const [textoObjetivo, setTextoObjetivo] = useState('');
+  const [guardandoObjetivo, setGuardandoObjetivo] = useState(false);
+  const [errorObjetivo, setErrorObjetivo] = useState<string | null>(null);
+
   const recargar = useCallback(async () => {
     const propia = ++peticion.current;
     setCargando(true);
     try {
-      const filtroEfectivo: FiltroVista = { ...filtro, itemIds: [], estados: [] };
-      const respuesta = await traerVistaTrimestral({ filtro: filtroEfectivo, cotizacionesIncluidas: [], hoy: contexto.hoy });
+      // Sin recorte de fecha (ver comentario del archivo): siempre se piden TODAS las
+      // semanas que calculo el motor unico, para que ningun trimestre quede a medias.
+      const filtroEfectivo: FiltroVista = { ...filtro, itemIds: [], estados: [], desde: null, hasta: null };
+      const respuesta = await traerVistaTrimestral({
+        filtro: filtroEfectivo,
+        cotizacionesIncluidas: [],
+        hoy: contexto.hoy,
+        objetivoHorasTrimestre: objetivoTrimestre,
+      });
       if (propia !== peticion.current) return;
       setDatos(respuesta);
       setError(null);
@@ -67,23 +107,107 @@ export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
     } finally {
       if (propia === peticion.current) setCargando(false);
     }
-  }, [filtro, contexto.hoy]);
+  }, [filtro, contexto.hoy, objetivoTrimestre]);
 
   useEffect(() => {
     void recargar();
   }, [recargar]);
   useAutoRefresh(recargar);
 
-  const opcionesTrimestre = (datos?.trimestres ?? []).map((t) => ({ valor: t.clave, etiqueta: t.clave }));
-  const filas = (datos?.trimestres ?? [])
+  // Subarea se acota por el Area elegida (a pedido del usuario, filtros sincronizados).
+  const subareasDisponibles = useMemo(
+    () => subareasFiltradas(contexto.opciones, filtro),
+    [contexto.opciones, filtro.areas],
+  );
+  useEffect(() => {
+    const validas = new Set(subareasDisponibles.map((s) => s.valor));
+    const podada = filtro.subareas.filter((s) => validas.has(s));
+    if (podada.length !== filtro.subareas.length) {
+      onCambiarFiltro((f) => ({ ...f, subareas: podada }));
+    }
+  }, [subareasDisponibles]);
+
+  const empezarEdicionObjetivo = (): void => {
+    setTextoObjetivo(String(objetivoTrimestre));
+    setErrorObjetivo(null);
+    setEditandoObjetivo(true);
+  };
+
+  const confirmarObjetivo = async (): Promise<void> => {
+    const limpio = textoObjetivo.trim();
+    const nuevo = Number(limpio.replace(',', '.'));
+    if (limpio === '' || !Number.isFinite(nuevo) || nuevo < 0) {
+      setErrorObjetivo('Tiene que ser un numero mayor o igual a cero.');
+      return;
+    }
+    if (nuevo === objetivoTrimestre) {
+      setEditandoObjetivo(false);
+      return;
+    }
+    const anterior = objetivoTrimestre;
+    setGuardandoObjetivo(true);
+    setErrorObjetivo(null);
+    try {
+      await actualizarParametro('objetivo_horas_trimestre', { valor: nuevo });
+      setEditandoObjetivo(false);
+      onDatosCambiados();
+      registrarDeshacer({
+        descripcion: 'edición de "Objetivo de horas ocupadas (h/trimestre)"',
+        deshacer: async () => {
+          await actualizarParametro('objetivo_horas_trimestre', { valor: anterior });
+          onDatosCambiados();
+        },
+      });
+    } catch (e) {
+      setErrorObjetivo((e as ErrorServidor).message);
+    } finally {
+      setGuardandoObjetivo(false);
+    }
+  };
+
+  // Se descarta cualquier trimestre incompleto (ver comentario del archivo): ni
+  // siquiera aparece como opcion para elegir en el filtro de Trimestre.
+  const trimestresCompletos = (datos?.trimestres ?? []).filter(
+    (t) => t.semanas === semanasEnTrimestre(t.anio, t.numeroTrimestre),
+  );
+  const opcionesTrimestre = trimestresCompletos.map((t) => ({ valor: t.clave, etiqueta: t.clave }));
+  const filas = trimestresCompletos
     .filter((t) => trimestresElegidos.length === 0 || trimestresElegidos.includes(t.clave))
-    .map((t) => ({ ...t, etiqueta: `${t.clave}` }));
+    .map((t) => ({
+      ...t,
+      etiqueta: `${t.clave}`,
+      // Campo plano para poder ordenar la tabla por esta columna (es un valor calculado,
+      // no una propiedad propia de la fila).
+      porcentajeOcupacion: t.capacidadTotal > 0 ? (t.horasOcupadas / t.capacidadTotal) * 100 : null,
+    }));
   const totalCapacidad = filas.reduce((s, f) => s + f.capacidadTotal, 0);
   const totalOcupadas = filas.reduce((s, f) => s + f.horasOcupadas, 0);
+  const prorrateado = datos?.objetivoProrrateado === true;
+  const proporcionMedia =
+    !prorrateado || filas.length === 0 || objetivoTrimestre <= 0
+      ? 1
+      : filas.reduce((s, f) => s + f.objetivoHoras / objetivoTrimestre, 0) / filas.length;
+
+  // Idem: cada trimestre fiscal como campo plano propio, para poder ordenar por Q1..Q4.
+  // La fila "Total Empresa" se ordena aparte y siempre va al final (es un resumen, no un
+  // area mas: mezclarla en el ordenamiento la haria saltar de lugar segun la columna elegida).
+  const filasFactorEstacionalTodas = (datos?.factorEstacionalPorArea ?? []).map((fila) => ({
+    ...fila,
+    q1: fila.porTrimestre[1] ?? null,
+    q2: fila.porTrimestre[2] ?? null,
+    q3: fila.porTrimestre[3] ?? null,
+    q4: fila.porTrimestre[4] ?? null,
+  }));
+  const filasFactorEstacional = filasFactorEstacionalTodas.filter((f) => !f.esTotalEmpresa);
+  const filaTotalEmpresa = filasFactorEstacionalTodas.find((f) => f.esTotalEmpresa);
+
+  const ordenFactor = useOrden(filasFactorEstacional, 'area');
+  const ordenDetalle = useOrden(filas, 'clave');
 
   return (
     <>
-      <section className="panel">
+      <SelectorVista vista={vista} onCambiarVista={onCambiarVista} />
+      <section className="panel panel-filtros">
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
           <SelectorMultiple
@@ -94,7 +218,7 @@ export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
           />
           <SelectorMultiple
             etiqueta="Subarea"
-            opciones={contexto.opciones.subareas}
+            opciones={subareasDisponibles}
             seleccion={filtro.subareas}
             onCambio={(subareas) => onCambiarFiltro((f) => ({ ...f, subareas }))}
             anchoMinimo={230}
@@ -107,40 +231,52 @@ export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
             textoVacio="Todos"
             anchoMinimo={200}
           />
-          <div className="campo" style={{ minWidth: 145 }}>
-            <label htmlFor="desde-tri">Periodo desde</label>
-            <input
-              id="desde-tri"
-              type="date"
-              value={filtro.desde ?? ''}
-              onChange={(e) => onCambiarFiltro((f) => ({ ...f, desde: e.target.value || null }))}
-            />
-          </div>
-          <div className="campo" style={{ minWidth: 145 }}>
-            <label htmlFor="hasta-tri">Periodo hasta</label>
-            <input
-              id="hasta-tri"
-              type="date"
-              value={filtro.hasta ?? ''}
-              onChange={(e) => onCambiarFiltro((f) => ({ ...f, hasta: e.target.value || null }))}
-            />
-          </div>
           <button
             type="button"
             className="enlace-tenue"
             onClick={() => {
-              onCambiarFiltro((f) => ({
-                ...f,
-                areas: [],
-                subareas: [],
-                desde: sumarSemanas(contexto.semanaActual, -52),
-                hasta: sumarSemanas(contexto.semanaActual, 52),
-              }));
+              onCambiarFiltro((f) => ({ ...f, areas: [], subareas: [] }));
               setTrimestresElegidos([]);
             }}
           >
             Restablecer filtros
           </button>
+
+          <div className="campo" style={{ minWidth: 190, marginLeft: 'auto' }}>
+            <label>Objetivo trimestral</label>
+            {!editandoObjetivo ? (
+              <button
+                type="button"
+                className="selector-boton"
+                title="Doble click para editar"
+                onDoubleClick={empezarEdicionObjetivo}
+              >
+                {horas.format(objetivoTrimestre)} h
+              </button>
+            ) : (
+              <input
+                type="number"
+                autoFocus
+                min={0}
+                step="any"
+                disabled={guardandoObjetivo}
+                value={textoObjetivo}
+                onChange={(e) => setTextoObjetivo(e.target.value)}
+                onBlur={() => void confirmarObjetivo()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void confirmarObjetivo();
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setEditandoObjetivo(false);
+                  }
+                }}
+              />
+            )}
+            {errorObjetivo !== null && <div className="error-celda">{errorObjetivo}</div>}
+          </div>
         </div>
       </section>
 
@@ -169,8 +305,8 @@ export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
             </div>
             <div className="tarjeta">
               <div className="etiqueta">Trimestre en curso</div>
-              <div className="valor" style={{ fontSize: 20 }}>
-                T{datos.numeroTrimestreActual}
+              <div className="valor" style={{ fontSize: 25 }}>
+                Q{datos.numeroTrimestreActual}
               </div>
               <div className="nota">Semana en curso: {formatearFecha(contexto.semanaActual)}</div>
             </div>
@@ -183,9 +319,9 @@ export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={filas} margin={{ top: 8, right: 16, left: 8, bottom: 4 }}>
                     <CartesianGrid stroke="var(--borde)" vertical={false} />
-                    <XAxis dataKey="etiqueta" tick={{ fontSize: 12, fill: 'var(--texto-suave)' }} stroke="var(--borde-fuerte)" />
+                    <XAxis dataKey="etiqueta" tick={{ fontSize: 15.5, fill: 'var(--texto-suave)' }} stroke="var(--borde-fuerte)" />
                     <YAxis
-                      tick={{ fontSize: 11, fill: 'var(--texto-suave)' }}
+                      tick={{ fontSize: 14, fill: 'var(--texto-suave)' }}
                       stroke="var(--borde-fuerte)"
                       tickFormatter={(v: number) => horas.format(v)}
                     />
@@ -195,6 +331,15 @@ export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
                     />
                     <Bar dataKey="horasOcupadas" stackId="t" name="Ocupadas" fill="var(--ocupado)" maxBarSize={60} />
                     <Bar dataKey="horasLibres" stackId="t" name="Libres" fill="var(--capacidad)" maxBarSize={60} />
+                    <Line
+                      type="monotone"
+                      dataKey="objetivoHoras"
+                      name="Objetivo"
+                      stroke="var(--equilibrio)"
+                      strokeWidth={2}
+                      dot={false}
+                      activeDot={false}
+                    />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -208,89 +353,104 @@ export function VistaTrimestral({ contexto, filtro, onCambiarFiltro }: Props) {
                 <span className="muestra" style={{ background: 'var(--capacidad)' }} />
                 Horas libres
               </span>
+              <span className="clave">
+                <span className="muestra linea" />
+                Objetivo ({horas.format(objetivoTrimestre)} h/trimestre
+                {prorrateado && `, prorrateado al ${(proporcionMedia * 100).toFixed(0)} %`})
+              </span>
             </div>
           </section>
 
-          <section className="panel">
-            <h2>Factor estacional por Área</h2>
-            <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 13 }}>
-              Calculado por el sistema a partir del historial de licencias, ausencias y feriados
-              (sección 9): horas efectivamente disponibles sobre horas base teóricas, promediado por
-              trimestre fiscal (T1 = set-oct-nov, T2 = dic-ene-feb, T3 = mar-abr-may, T4 = jun-jul-ago).
-              Sin historial todavía, se muestra 100 %.
-            </p>
-            <div className="tabla-envoltorio">
-              <table className="datos">
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left' }}>Area</th>
-                    <th>Q1</th>
-                    <th>Q2</th>
-                    <th>Q3</th>
-                    <th>Q4</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {datos.factorEstacionalPorArea.map((fila) => (
-                    <tr key={fila.area} style={fila.esTotalEmpresa ? { fontWeight: 600 } : undefined}>
-                      <td style={{ textAlign: 'left' }}>{fila.area}</td>
-                      <td>{formatoFactor(fila.porTrimestre[1])}</td>
-                      <td>{formatoFactor(fila.porTrimestre[2])}</td>
-                      <td>{formatoFactor(fila.porTrimestre[3])}</td>
-                      <td>{formatoFactor(fila.porTrimestre[4])}</td>
-                    </tr>
-                  ))}
-                  {datos.factorEstacionalPorArea.length === 0 && (
+          <div className="fila-dos-columnas">
+            <section className="panel">
+              <h2>Factor estacional por Área</h2>
+              <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 16.5 }}>
+                Calculado por el sistema a partir del historial de licencias, ausencias y feriados
+                (sección 9): horas efectivamente disponibles sobre horas base teóricas, promediado por
+                trimestre fiscal (Q1 = set-oct-nov, Q2 = dic-ene-feb, Q3 = mar-abr-may, Q4 = jun-jul-ago).
+              </p>
+              <div className="tabla-envoltorio">
+                <table className="datos">
+                  <thead>
                     <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                        Todavia no hay historial suficiente para calcular el factor estacional.
-                      </td>
+                      {ordenFactor.encabezado('area', 'Area')}
+                      {ordenFactor.encabezado('q1', 'Q1')}
+                      {ordenFactor.encabezado('q2', 'Q2')}
+                      {ordenFactor.encabezado('q3', 'Q3')}
+                      {ordenFactor.encabezado('q4', 'Q4')}
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                  </thead>
+                  <tbody>
+                    {ordenFactor.ordenadas.map((fila) => (
+                      <tr key={fila.area}>
+                        <td style={{ textAlign: 'left' }}>{fila.area}</td>
+                        <td>{formatoFactor(fila.q1)}</td>
+                        <td>{formatoFactor(fila.q2)}</td>
+                        <td>{formatoFactor(fila.q3)}</td>
+                        <td>{formatoFactor(fila.q4)}</td>
+                      </tr>
+                    ))}
+                    {filaTotalEmpresa !== undefined && (
+                      <tr key={filaTotalEmpresa.area} style={{ fontWeight: 600 }}>
+                        <td style={{ textAlign: 'left' }}>{filaTotalEmpresa.area}</td>
+                        <td>{formatoFactor(filaTotalEmpresa.q1)}</td>
+                        <td>{formatoFactor(filaTotalEmpresa.q2)}</td>
+                        <td>{formatoFactor(filaTotalEmpresa.q3)}</td>
+                        <td>{formatoFactor(filaTotalEmpresa.q4)}</td>
+                      </tr>
+                    )}
+                    {datos.factorEstacionalPorArea.length === 0 && (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                          Todavia no hay historial suficiente para calcular el factor estacional.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
 
-          <section className="panel">
-            <h2>Detalle por trimestre</h2>
-            <div className="tabla-envoltorio">
-              <table className="datos">
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left' }}>Trimestre</th>
-                    <th>Capacidad</th>
-                    <th>Ocupadas</th>
-                    <th>Libres</th>
-                    <th>% ocupacion</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filas.map((f) => (
-                    <tr key={f.clave} className={f.esActual ? 'actual' : undefined}>
-                      <td style={{ textAlign: 'left' }}>
-                        {f.clave}
-                        {f.esActual && ' · en curso'}
-                      </td>
-                      <td>{horas.format(f.capacidadTotal)}</td>
-                      <td>{horas.format(f.horasOcupadas)}</td>
-                      <td>{horas.format(f.horasLibres)}</td>
-                      <td>
-                        {f.capacidadTotal > 0 ? `${((f.horasOcupadas / f.capacidadTotal) * 100).toFixed(1)} %` : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                  {filas.length === 0 && (
+            <section className="panel">
+              <h2>Detalle por trimestre</h2>
+              <div className="tabla-envoltorio">
+                <table className="datos">
+                  <thead>
                     <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                        {cargando ? 'Calculando...' : 'El filtro no deja ningun trimestre.'}
-                      </td>
+                      {ordenDetalle.encabezado('clave', 'Trimestre')}
+                      {ordenDetalle.encabezado('capacidadTotal', 'Capacidad')}
+                      {ordenDetalle.encabezado('horasOcupadas', 'Ocupadas')}
+                      {ordenDetalle.encabezado('horasLibres', 'Libres')}
+                      {ordenDetalle.encabezado('porcentajeOcupacion', '% ocupacion')}
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                  </thead>
+                  <tbody>
+                    {ordenDetalle.ordenadas.map((f) => (
+                      <tr key={f.clave} className={f.esActual ? 'actual' : undefined}>
+                        <td style={{ textAlign: 'left' }}>
+                          {f.clave}
+                          {f.esActual && ' · en curso'}
+                        </td>
+                        <td>{horas.format(f.capacidadTotal)}</td>
+                        <td>{horas.format(f.horasOcupadas)}</td>
+                        <td>{horas.format(f.horasLibres)}</td>
+                        <td>
+                          {f.porcentajeOcupacion !== null ? `${f.porcentajeOcupacion.toFixed(1)} %` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                    {filas.length === 0 && (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                          {cargando ? 'Calculando...' : 'El filtro no deja ningun trimestre.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </>
       )}
 

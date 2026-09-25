@@ -12,7 +12,9 @@ import {
   lunesDe,
   numeroTrimestreDe,
   rangoTocaSemana,
+  restarIntervalos,
   semanasDesde,
+  semanasEnTrimestre,
   semanasEntre,
   sumarDias,
   trimestreDe,
@@ -162,15 +164,15 @@ describe('fecha exacta de finalizacion dentro de la semana (seccion 10)', () => 
 
 describe('trimestres fiscales, arrancan en septiembre (base del factor estacional, D8)', () => {
   it('Q1 = set-oct-nov, Q2 = dic-ene-feb, Q3 = mar-abr-may, Q4 = jun-jul-ago', () => {
-    expect(trimestreDe('2025-09-01')).toEqual({ anio: 2026, numero: 1, clave: '2026-T1' });
-    expect(trimestreDe('2025-11-30')).toEqual({ anio: 2026, numero: 1, clave: '2026-T1' });
-    expect(trimestreDe('2025-12-01')).toEqual({ anio: 2026, numero: 2, clave: '2026-T2' });
-    expect(trimestreDe('2026-01-01')).toEqual({ anio: 2026, numero: 2, clave: '2026-T2' });
-    expect(trimestreDe('2026-02-28')).toEqual({ anio: 2026, numero: 2, clave: '2026-T2' });
-    expect(trimestreDe('2026-03-01')).toEqual({ anio: 2026, numero: 3, clave: '2026-T3' });
-    expect(trimestreDe('2026-05-31')).toEqual({ anio: 2026, numero: 3, clave: '2026-T3' });
-    expect(trimestreDe('2026-06-01')).toEqual({ anio: 2026, numero: 4, clave: '2026-T4' });
-    expect(trimestreDe('2026-08-31')).toEqual({ anio: 2026, numero: 4, clave: '2026-T4' });
+    expect(trimestreDe('2025-09-01')).toEqual({ anio: 2026, numero: 1, clave: '2026-Q1' });
+    expect(trimestreDe('2025-11-30')).toEqual({ anio: 2026, numero: 1, clave: '2026-Q1' });
+    expect(trimestreDe('2025-12-01')).toEqual({ anio: 2026, numero: 2, clave: '2026-Q2' });
+    expect(trimestreDe('2026-01-01')).toEqual({ anio: 2026, numero: 2, clave: '2026-Q2' });
+    expect(trimestreDe('2026-02-28')).toEqual({ anio: 2026, numero: 2, clave: '2026-Q2' });
+    expect(trimestreDe('2026-03-01')).toEqual({ anio: 2026, numero: 3, clave: '2026-Q3' });
+    expect(trimestreDe('2026-05-31')).toEqual({ anio: 2026, numero: 3, clave: '2026-Q3' });
+    expect(trimestreDe('2026-06-01')).toEqual({ anio: 2026, numero: 4, clave: '2026-Q4' });
+    expect(trimestreDe('2026-08-31')).toEqual({ anio: 2026, numero: 4, clave: '2026-Q4' });
   });
 
   it('el año fiscal se nombra por el año en que termina (agosto), no en el que arranca', () => {
@@ -184,5 +186,106 @@ describe('trimestres fiscales, arrancan en septiembre (base del factor estaciona
     expect(numeroTrimestreDe('2024-08-15')).toBe(4); // agosto: Q4 fiscal (jun-jul-ago)
     expect(numeroTrimestreDe('2026-08-15')).toBe(4);
     expect(numeroTrimestreDe('2026-09-15')).toBe(1); // septiembre: arranca el Q1 fiscal
+  });
+
+  it('semanasEnTrimestre coincide con contar a mano, agrupando por trimestre, un rango largo de semanas', () => {
+    const semanas = semanasEntre('2024-01-01', '2028-12-31');
+    const conteo = new Map<string, number>();
+    for (const s of semanas) {
+      const t = trimestreDe(s);
+      conteo.set(t.clave, (conteo.get(t.clave) ?? 0) + 1);
+    }
+    const claves = [...conteo.keys()].sort();
+    // Se descarta el primer y el ultimo trimestre del rango de prueba: seguro estan
+    // recortados por los bordes de ese rango, no son un caso valido para comparar.
+    for (const clave of claves.slice(1, -1)) {
+      const [anioTexto, numeroTexto] = clave.split('-Q');
+      expect(semanasEnTrimestre(Number(anioTexto), Number(numeroTexto))).toBe(conteo.get(clave));
+    }
+  });
+
+  it('semanasEnTrimestre da 13 o 14 semanas segun como caigan los lunes ese anio', () => {
+    for (let numero = 1; numero <= 4; numero++) {
+      expect(semanasEnTrimestre(2026, numero)).toBeGreaterThanOrEqual(13);
+      expect(semanasEnTrimestre(2026, numero)).toBeLessThanOrEqual(14);
+    }
+  });
+});
+
+describe('restarIntervalos: tramos activos de un rango con exclusiones (pausas, D32)', () => {
+  const BASE_ABIERTO = { desde: '2026-01-01', hasta: null };
+  const BASE_CERRADO = { desde: '2026-01-01', hasta: '2026-01-31' };
+
+  it('sin exclusiones, devuelve el rango base sin tocar', () => {
+    expect(restarIntervalos(BASE_ABIERTO, [])).toEqual([BASE_ABIERTO]);
+    expect(restarIntervalos(BASE_CERRADO, [])).toEqual([BASE_CERRADO]);
+  });
+
+  it('una pausa cerrada en el medio parte el rango en dos tramos activos', () => {
+    const r = restarIntervalos(BASE_CERRADO, [{ desde: '2026-01-10', hasta: '2026-01-15' }]);
+    expect(r).toEqual([
+      { desde: '2026-01-01', hasta: '2026-01-09' },
+      { desde: '2026-01-16', hasta: '2026-01-31' },
+    ]);
+  });
+
+  it('una pausa todavia activa (hasta null) corta el rango ahi: no hay tramo despues', () => {
+    const r = restarIntervalos(BASE_ABIERTO, [{ desde: '2026-01-10', hasta: null }]);
+    expect(r).toEqual([{ desde: '2026-01-01', hasta: '2026-01-09' }]);
+  });
+
+  it('una pausa que arranca el mismo dia que el rango no deja tramo antes', () => {
+    const r = restarIntervalos(BASE_CERRADO, [{ desde: '2026-01-01', hasta: '2026-01-05' }]);
+    expect(r).toEqual([{ desde: '2026-01-06', hasta: '2026-01-31' }]);
+  });
+
+  it('una pausa que termina el mismo dia que el rango no deja tramo despues', () => {
+    const r = restarIntervalos(BASE_CERRADO, [{ desde: '2026-01-25', hasta: '2026-01-31' }]);
+    expect(r).toEqual([{ desde: '2026-01-01', hasta: '2026-01-24' }]);
+  });
+
+  it('una pausa que cubre todo el rango lo deja vacio', () => {
+    const r = restarIntervalos(BASE_CERRADO, [{ desde: '2025-12-01', hasta: '2026-02-28' }]);
+    expect(r).toEqual([]);
+  });
+
+  it('una pausa totalmente fuera del rango (antes o despues) no le hace nada', () => {
+    expect(restarIntervalos(BASE_CERRADO, [{ desde: '2025-01-01', hasta: '2025-06-01' }])).toEqual([
+      BASE_CERRADO,
+    ]);
+    expect(restarIntervalos(BASE_CERRADO, [{ desde: '2026-06-01', hasta: '2026-12-31' }])).toEqual([
+      BASE_CERRADO,
+    ]);
+  });
+
+  it('varias pausas separadas dejan varios tramos activos, en orden', () => {
+    const r = restarIntervalos(BASE_CERRADO, [
+      { desde: '2026-01-20', hasta: '2026-01-22' },
+      { desde: '2026-01-10', hasta: '2026-01-12' },
+    ]);
+    expect(r).toEqual([
+      { desde: '2026-01-01', hasta: '2026-01-09' },
+      { desde: '2026-01-13', hasta: '2026-01-19' },
+      { desde: '2026-01-23', hasta: '2026-01-31' },
+    ]);
+  });
+
+  it('pausas superpuestas o adyacentes se combinan sin dejar huecos ni tramos vacios', () => {
+    const r = restarIntervalos(BASE_CERRADO, [
+      { desde: '2026-01-10', hasta: '2026-01-15' },
+      { desde: '2026-01-13', hasta: '2026-01-20' }, // se superpone con la anterior
+    ]);
+    expect(r).toEqual([
+      { desde: '2026-01-01', hasta: '2026-01-09' },
+      { desde: '2026-01-21', hasta: '2026-01-31' },
+    ]);
+  });
+
+  it('una pausa abierta seguida de otra exclusion (caso imposible en la practica) no revive el rango', () => {
+    const r = restarIntervalos(BASE_ABIERTO, [
+      { desde: '2026-01-10', hasta: null },
+      { desde: '2026-02-01', hasta: '2026-02-10' },
+    ]);
+    expect(r).toEqual([{ desde: '2026-01-01', hasta: '2026-01-09' }]);
   });
 });

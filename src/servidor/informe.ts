@@ -158,7 +158,7 @@ try {
   for (const f of factores) {
     const etiqueta = `${f.area}${f.subarea === null ? ' (toda el area)' : ` / ${f.subarea}`}`;
     console.log(
-      `  ${etiqueta.padEnd(36)}  T${f.numeroTrimestre}   ${f.factor.toFixed(3)}` +
+      `  ${etiqueta.padEnd(36)}  Q${f.numeroTrimestre}   ${f.factor.toFixed(3)}` +
         ` ${String(f.n).padStart(4)}  ${f.horasBaseHistoricas.toFixed(0).padStart(6)}  ${f.horasNetasHistoricas.toFixed(0).padStart(8)}`,
     );
   }

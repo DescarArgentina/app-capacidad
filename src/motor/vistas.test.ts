@@ -22,6 +22,7 @@ import {
   impactoEnProyectosReales,
   opcionesDeFiltro,
   pivotFactorEstacionalPorArea,
+  proyectosSoloPool,
   resumenSemanal,
   resumenTrimestral,
   tablaFactoresEstacionales,
@@ -32,6 +33,7 @@ import {
 const W1 = '2026-01-05';
 const OPCIONES = { hoy: W1, horizonteSemanas: 6 };
 const OBJETIVO = 680; // objetivo de horas ocupadas por semana (D22 revisada)
+const OBJETIVO_TRIMESTRE = 8840; // objetivo de horas ocupadas por trimestre (valor propio, no derivado del semanal)
 
 function colaborador(id: string, over: Partial<Colaborador> = {}): Colaborador {
   return {
@@ -61,6 +63,9 @@ function proyecto(id: string, over: Partial<Proyecto> = {}): Proyecto {
     pesoPrioridad: null,
     porcentajeAvance: null,
     horasConsumidas: null,
+    porcentajeFacturacion: null,
+    facturacionModificadoEn: null,
+    pausas: [],
     ...over,
   };
 }
@@ -91,7 +96,6 @@ function cotizacion(id: string, over: Partial<Cotizacion> = {}): Cotizacion {
     fechaInicio: W1,
     fechaDeadline: null,
     pesoPrioridad: null,
-    probabilidadIngreso: null,
     estado: 'Cotizada',
     observaciones: null,
     proyectoConvertidoId: null,
@@ -506,7 +510,7 @@ describe('separacion de horas de cotizacion (vista 20.3)', () => {
         {
           id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },
       ],
     });
@@ -577,6 +581,23 @@ describe('detalleProyectos: traduce sin recalcular (seccion 24.5)', () => {
     expect(filas.find((f) => f.id === 'term')!.estado).toBe('terminado');
   });
 
+  it('un proyecto pausado (D32) tiene estado "pausado", distinto de "en curso" (a pedido del usuario)', () => {
+    const conPausa = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('pausado', { pausas: [{ id: 'pa1', desde: W1, hasta: null }] }),
+        proyecto('activo'),
+      ],
+    });
+    const r = calcularModoReal(conPausa, OPCIONES);
+    const filas = detalleProyectos(r, FILTRO_VACIO);
+    expect(filas.find((f) => f.id === 'pausado')!.estado).toBe('pausado');
+    expect(filas.find((f) => f.id === 'activo')!.estado).toBe('en curso');
+
+    const soloPausados = detalleProyectos(r, filtro({ estados: ['pausado'] }));
+    expect(soloPausados.map((f) => f.id)).toEqual(['pausado']);
+  });
+
   it('filtra por area/subarea y por estado, igual que el resumen semanal', () => {
     const r = calcularModoReal(d, OPCIONES);
     const soloDiseño = detalleProyectos(r, filtro({ areas: ['Diseño'] }));
@@ -599,7 +620,7 @@ describe('detalleProyectos: traduce sin recalcular (seccion 24.5)', () => {
         {
           id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 100, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },
       ],
     });
@@ -621,6 +642,23 @@ describe('detalleProyectos: traduce sin recalcular (seccion 24.5)', () => {
       filtro({ desde: '2026-01-01', hasta: '2026-03-01' }),
     );
     expect(filas.map((f) => f.id)).toEqual(['nuevo']);
+  });
+
+  it('si se elige un proyecto puntual, el recorte por periodo se ignora (a pedido del usuario)', () => {
+    // "viejo" arranca bien afuera del rango Desde/Hasta: sin este comportamiento daria
+    // "0 resultados" pese a haberlo elegido a mano en el filtro de Proyecto.
+    const conVarios = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('viejo', { fechaInicio: '2025-12-01' }),
+        proyecto('nuevo', { fechaInicio: '2026-02-02' }),
+      ],
+    });
+    const filas = detalleProyectos(
+      calcularModoReal(conVarios, OPCIONES),
+      filtro({ itemIds: ['viejo'], desde: '2026-01-01', hasta: '2026-03-01' }),
+    );
+    expect(filas.map((f) => f.id)).toEqual(['viejo']);
   });
 
   it('ordena por fecha de inicio', () => {
@@ -765,7 +803,7 @@ describe('resumenTrimestral: agrupa por trimestre lo que ya calculo el motor', (
 
   it('la suma de los trimestres reconstruye el total del agregado semanal del motor', () => {
     const r = calcularModoReal(d, OPCIONES_LARGAS);
-    const resumen = resumenTrimestral(r, FILTRO_VACIO);
+    const resumen = resumenTrimestral(r, FILTRO_VACIO, OBJETIVO_TRIMESTRE);
 
     const capacidadTotalMotor = r.agregadoPorSemana.reduce((t, s) => t + s.capacidadTotal, 0);
     const ocupadasTotalMotor = r.agregadoPorSemana.reduce((t, s) => t + s.horasOcupadas, 0);
@@ -778,14 +816,14 @@ describe('resumenTrimestral: agrupa por trimestre lo que ya calculo el motor', (
 
   it('marca exactamente un trimestre como el actual', () => {
     const r = calcularModoReal(d, OPCIONES_LARGAS);
-    const resumen = resumenTrimestral(r, FILTRO_VACIO);
+    const resumen = resumenTrimestral(r, FILTRO_VACIO, OBJETIVO_TRIMESTRE);
     expect(resumen.trimestres.filter((t) => t.esActual)).toHaveLength(1);
     expect(resumen.numeroTrimestreActual).toBe(2); // W1 = 2026-01-05, T2 fiscal (dic-ene-feb)
   });
 
   it('horasLibres nunca es negativa, aunque la ocupacion supere la capacidad de un trimestre parcial', () => {
     const r = calcularModoReal(d, OPCIONES_LARGAS);
-    const resumen = resumenTrimestral(r, FILTRO_VACIO);
+    const resumen = resumenTrimestral(r, FILTRO_VACIO, OBJETIVO_TRIMESTRE);
     expect(resumen.trimestres.every((t) => t.horasLibres >= 0)).toBe(true);
     expect(resumen.trimestres.every((t) => t.horasLibres === Math.max(0, t.capacidadTotal - t.horasOcupadas))).toBe(
       true,
@@ -794,18 +832,55 @@ describe('resumenTrimestral: agrupa por trimestre lo que ya calculo el motor', (
 
   it('filtrar por area reduce la capacidad total sin perder la coherencia', () => {
     const r = calcularModoReal(d, OPCIONES_LARGAS);
-    const total = resumenTrimestral(r, FILTRO_VACIO);
-    const filtrado = resumenTrimestral(r, filtro({ areas: ['Area inexistente'] }));
+    const total = resumenTrimestral(r, FILTRO_VACIO, OBJETIVO_TRIMESTRE);
+    const filtrado = resumenTrimestral(r, filtro({ areas: ['Area inexistente'] }), OBJETIVO_TRIMESTRE);
     expect(filtrado.trimestres.every((t) => t.capacidadTotal === 0)).toBe(true);
     expect(total.trimestres.some((t) => t.capacidadTotal > 0)).toBe(true);
   });
 
   it('respeta el recorte Desde/Hasta', () => {
     const r = calcularModoReal(d, OPCIONES_LARGAS);
-    const acotado = resumenTrimestral(r, filtro({ desde: W1, hasta: '2026-01-19' }));
+    const acotado = resumenTrimestral(r, filtro({ desde: W1, hasta: '2026-01-19' }), OBJETIVO_TRIMESTRE);
     // Solo semanas de enero: un unico trimestre (T2 fiscal, dic-ene-feb).
     expect(acotado.trimestres).toHaveLength(1);
     expect(acotado.trimestres[0]!.numeroTrimestre).toBe(2);
+  });
+});
+
+describe('el objetivo trimestral se prorratea al filtrar personas (a pedido del usuario)', () => {
+  const d = datos({
+    colaboradores: [
+      colaborador('juan', { subarea: 'Procesos' }),
+      colaborador('ana', { subarea: 'Analisis' }),
+      colaborador('luz', { area: 'Diseño', subarea: null }),
+    ],
+    proyectos: [proyecto('p1', { horasPresupuestadas: 100000 })],
+  });
+
+  it('es un valor propio, distinto del semanal, y sin filtro no se prorratea', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const resumen = resumenTrimestral(r, FILTRO_VACIO, OBJETIVO_TRIMESTRE);
+    expect(resumen.objetivoHorasTrimestre).toBe(OBJETIVO_TRIMESTRE);
+    expect(resumen.objetivoProrrateado).toBe(false);
+    expect(resumen.trimestres.every((t) => t.objetivoHoras === OBJETIVO_TRIMESTRE)).toBe(true);
+  });
+
+  it('filtrando un area, el objetivo trimestral baja en proporcion a la capacidad de esa area', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const soloDiseño = resumenTrimestral(r, filtro({ areas: ['Diseño'] }), OBJETIVO_TRIMESTRE);
+    expect(soloDiseño.objetivoProrrateado).toBe(true);
+    // Tres personas de 45 h: Diseño (Luz) aporta 1/3 de la capacidad base de la empresa.
+    expect(soloDiseño.trimestres.every((t) => t.objetivoHoras > 0)).toBe(true);
+    expect(soloDiseño.trimestres.every((t) => t.objetivoHoras < OBJETIVO_TRIMESTRE)).toBe(true);
+    for (const t of soloDiseño.trimestres) {
+      expect(t.objetivoHoras).toBeCloseTo(OBJETIVO_TRIMESTRE / 3, 1);
+    }
+  });
+
+  it('un objetivo de 0 lo desactiva sin romper nada', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const resumen = resumenTrimestral(r, FILTRO_VACIO, 0);
+    expect(resumen.trimestres.every((t) => t.objetivoHoras === 0)).toBe(true);
   });
 });
 
@@ -945,7 +1020,7 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
         {
           id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 100, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          probabilidadIngreso: null, estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
         },
       ],
       asignacionesCotizacion: [
@@ -1007,6 +1082,93 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
     expect(filas).toHaveLength(2);
     expect(filas[0]!.fechaFin).toBe('2026-02-02'); // el corte propio del primer tramo
     expect(filas[1]!.fechaFin).toBe('2026-06-01'); // sin corte propio: cae al deadline del item
+  });
+
+  it('incluye las pausas del proyecto (D32), recortadas a la ventana de la barra', () => {
+    const conPausaCerrada = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', {
+          fechaFinReal: '2026-03-01',
+          pausas: [{ id: 'pa1', desde: '2026-01-12', hasta: '2026-01-26' }],
+        }),
+      ],
+      asignaciones: [asignacion('a1', 'juan', 'p1', null)],
+    });
+    const r = calcularModoReal(conPausaCerrada, OPCIONES);
+    const filas = filasGantt(conPausaCerrada, r, FILTRO_GANTT_VACIO);
+    expect(filas[0]!.pausas).toEqual([{ desde: '2026-01-12', hasta: '2026-01-26' }]);
+  });
+
+  it('una pausa todavia activa (sin reanudar) se recorta hasta el fin de la barra', () => {
+    const conPausaAbierta = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [
+        proyecto('p1', {
+          fechaFinReal: '2026-03-01',
+          pausas: [{ id: 'pa1', desde: '2026-01-12', hasta: null }],
+        }),
+      ],
+      asignaciones: [asignacion('a1', 'juan', 'p1', null)],
+    });
+    const r = calcularModoReal(conPausaAbierta, OPCIONES);
+    const filas = filasGantt(conPausaAbierta, r, FILTRO_GANTT_VACIO);
+    expect(filas[0]!.pausas).toEqual([{ desde: '2026-01-12', hasta: '2026-03-01' }]);
+  });
+
+  it('sin pausas, la lista viene vacia', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const filas = filasGantt(d, r, FILTRO_GANTT_VACIO);
+    expect(filas.every((f) => f.pausas.length === 0)).toBe(true);
+  });
+});
+
+describe('proyectosSoloPool: quien le aporta al pool que cubre un item sin asignacion directa', () => {
+  it('lista los items soloPool con quien les aporta horas al pool esta semana', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1')],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+    const resultado = proyectosSoloPool(r, FILTRO_GANTT_VACIO);
+    expect(resultado).toHaveLength(1);
+    expect(resultado[0]!.itemId).toBe('p1');
+    expect(resultado[0]!.contribuyentes.map((c) => c.colaborador)).toEqual(['juan']);
+    expect(resultado[0]!.contribuyentes[0]!.horas).toBeGreaterThan(0);
+    expect(resultado[0]!.proyectos).toEqual([]);
+  });
+
+  it('un item con alguna asignacion directa en el horizonte no aparece (no es soloPool)', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1', { horasPresupuestadas: 999_999 })],
+      asignaciones: [asignacion('a1', 'juan', 'p1', 0.1)],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+    const resultado = proyectosSoloPool(r, FILTRO_GANTT_VACIO);
+    expect(resultado.find((p) => p.itemId === 'p1')).toBeUndefined();
+  });
+
+  it('dos items sin asignacion directa que comparten pool se listan entre si como "proyectos"', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan')],
+      proyectos: [proyecto('p1'), proyecto('p2')],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+    const resultado = proyectosSoloPool(r, FILTRO_GANTT_VACIO);
+    expect(resultado).toHaveLength(2);
+    const p1 = resultado.find((p) => p.itemId === 'p1')!;
+    expect(p1.proyectos.map((x) => x.itemId)).toEqual(['p2']);
+  });
+
+  it('filtra por area/subarea igual que el resto del Gantt', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan'), colaborador('ana', { area: 'Diseño', subarea: null })],
+      proyectos: [proyecto('p1'), proyecto('p2', { area: 'Diseño', subarea: null })],
+    });
+    const r = calcularModoReal(d, OPCIONES);
+    const soloDiseño = proyectosSoloPool(r, filtroGantt({ areas: ['Diseño'] }));
+    expect(soloDiseño.map((p) => p.itemId)).toEqual(['p2']);
   });
 });
 

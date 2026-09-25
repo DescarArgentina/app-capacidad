@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { actualizarParametro, ErrorServidor, type ParametroListado, type TodoLosDatos } from './api';
+import { useRegistrarDeshacer } from '../deshacer';
+
 
 interface Props {
   datos: TodoLosDatos;
@@ -11,6 +13,7 @@ interface Props {
 
 const ETIQUETAS: Record<string, string> = {
   objetivo_horas_semana: 'Objetivo de horas ocupadas (h/semana)',
+  objetivo_horas_trimestre: 'Objetivo de horas ocupadas (h/trimestre)',
   eficiencia_base: 'Eficiencia base (0 a 1)',
   horizonte_semanas: 'Horizonte de proyeccion (semanas)',
   jornada_estandar_semanal: 'Jornada estandar semanal (h)',
@@ -23,6 +26,7 @@ function Fila({
   parametro: ParametroListado;
   onGuardado: () => Promise<void>;
 }) {
+  const registrarDeshacer = useRegistrarDeshacer();
   const [texto, setTexto] = useState(String(parametro.valor));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +79,7 @@ function Fila({
       setError('Tiene que ser un numero.');
       return;
     }
+    const valorAnterior = parametro.valor;
     setGuardando(true);
     setError(null);
     try {
@@ -82,6 +87,13 @@ function Fila({
       ignorarProximoValor.current = true;
       setConflictoValor(false);
       await onGuardado();
+      registrarDeshacer({
+        descripcion: `edición de "${ETIQUETAS[parametro.clave] ?? parametro.clave}"`,
+        deshacer: async () => {
+          await actualizarParametro(parametro.clave, { valor: valorAnterior });
+          await onGuardado();
+        },
+      });
     } catch (e) {
       setError((e as ErrorServidor).message);
     } finally {
@@ -124,7 +136,7 @@ function Fila({
                 if (e.key === 'Escape') cancelarDescripcion();
               }}
               autoFocus
-              style={{ fontSize: 12.5, minHeight: 50 }}
+              style={{ fontSize: 16, minHeight: 50 }}
             />
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -140,7 +152,7 @@ function Fila({
               </button>
             </div>
             {conflictoDescripcion && (
-              <div style={{ color: '#9a5b12', fontSize: 11.5 }}>
+              <div style={{ color: '#9a5b12', fontSize: 14.5 }}>
                 Alguien más cambió esta aclaración mientras la editabas. Si guardás ahora, va a
                 fallar — cancelá y volvé a abrirla para ver la versión más reciente.
               </div>
@@ -156,7 +168,7 @@ function Fila({
             {parametro.descripcion ?? <em>(sin aclaracion — doble click para agregar una)</em>}
           </div>
         )}
-        {error !== null && <div style={{ color: 'var(--alerta)', fontSize: 12, marginTop: 3 }}>{error}</div>}
+        {error !== null && <div style={{ color: 'var(--alerta)', fontSize: 15.5, marginTop: 3 }}>{error}</div>}
       </td>
       <td>
         <input
@@ -167,7 +179,7 @@ function Fila({
           style={{ width: 110, textAlign: 'right' }}
         />
         {conflictoValor && (
-          <div style={{ color: '#9a5b12', fontSize: 11, marginTop: 3 }}>
+          <div style={{ color: '#9a5b12', fontSize: 14, marginTop: 3 }}>
             Alguien más cambió este valor mientras lo editabas. Guardar va a fallar.
           </div>
         )}
@@ -191,9 +203,10 @@ export function PanelParametros({ datos, onRecargar }: Props) {
     <section className="panel">
       <h2>Parametros generales</h2>
       <div className="cuerpo">
-        <p style={{ color: 'var(--texto-suave)', fontSize: 13, marginTop: 0 }}>
+        <p style={{ color: 'var(--texto-suave)', fontSize: 16.5, marginTop: 0 }}>
           Estos valores los usa el motor unico de calculo en toda la aplicacion. El objetivo de
-          horas tambien se puede editar directamente desde el Tablero.
+          horas por trimestre tambien se puede editar con doble click directamente desde el
+          Resumen trimestral.
         </p>
         <div className="tabla-envoltorio">
           <table className="datos">

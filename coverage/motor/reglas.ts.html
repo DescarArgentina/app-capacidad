@@ -1,0 +1,1171 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for motor/reglas.ts</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../prettify.css" />
+    <link rel="stylesheet" href="../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../index.html">All files</a> / <a href="index.html">motor</a> reglas.ts</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">96.87% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>217/224</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">85.96% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>98/114</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">100% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>10/10</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">96.87% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>217/224</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line high'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a>
+<a name='L88'></a><a href='#L88'>88</a>
+<a name='L89'></a><a href='#L89'>89</a>
+<a name='L90'></a><a href='#L90'>90</a>
+<a name='L91'></a><a href='#L91'>91</a>
+<a name='L92'></a><a href='#L92'>92</a>
+<a name='L93'></a><a href='#L93'>93</a>
+<a name='L94'></a><a href='#L94'>94</a>
+<a name='L95'></a><a href='#L95'>95</a>
+<a name='L96'></a><a href='#L96'>96</a>
+<a name='L97'></a><a href='#L97'>97</a>
+<a name='L98'></a><a href='#L98'>98</a>
+<a name='L99'></a><a href='#L99'>99</a>
+<a name='L100'></a><a href='#L100'>100</a>
+<a name='L101'></a><a href='#L101'>101</a>
+<a name='L102'></a><a href='#L102'>102</a>
+<a name='L103'></a><a href='#L103'>103</a>
+<a name='L104'></a><a href='#L104'>104</a>
+<a name='L105'></a><a href='#L105'>105</a>
+<a name='L106'></a><a href='#L106'>106</a>
+<a name='L107'></a><a href='#L107'>107</a>
+<a name='L108'></a><a href='#L108'>108</a>
+<a name='L109'></a><a href='#L109'>109</a>
+<a name='L110'></a><a href='#L110'>110</a>
+<a name='L111'></a><a href='#L111'>111</a>
+<a name='L112'></a><a href='#L112'>112</a>
+<a name='L113'></a><a href='#L113'>113</a>
+<a name='L114'></a><a href='#L114'>114</a>
+<a name='L115'></a><a href='#L115'>115</a>
+<a name='L116'></a><a href='#L116'>116</a>
+<a name='L117'></a><a href='#L117'>117</a>
+<a name='L118'></a><a href='#L118'>118</a>
+<a name='L119'></a><a href='#L119'>119</a>
+<a name='L120'></a><a href='#L120'>120</a>
+<a name='L121'></a><a href='#L121'>121</a>
+<a name='L122'></a><a href='#L122'>122</a>
+<a name='L123'></a><a href='#L123'>123</a>
+<a name='L124'></a><a href='#L124'>124</a>
+<a name='L125'></a><a href='#L125'>125</a>
+<a name='L126'></a><a href='#L126'>126</a>
+<a name='L127'></a><a href='#L127'>127</a>
+<a name='L128'></a><a href='#L128'>128</a>
+<a name='L129'></a><a href='#L129'>129</a>
+<a name='L130'></a><a href='#L130'>130</a>
+<a name='L131'></a><a href='#L131'>131</a>
+<a name='L132'></a><a href='#L132'>132</a>
+<a name='L133'></a><a href='#L133'>133</a>
+<a name='L134'></a><a href='#L134'>134</a>
+<a name='L135'></a><a href='#L135'>135</a>
+<a name='L136'></a><a href='#L136'>136</a>
+<a name='L137'></a><a href='#L137'>137</a>
+<a name='L138'></a><a href='#L138'>138</a>
+<a name='L139'></a><a href='#L139'>139</a>
+<a name='L140'></a><a href='#L140'>140</a>
+<a name='L141'></a><a href='#L141'>141</a>
+<a name='L142'></a><a href='#L142'>142</a>
+<a name='L143'></a><a href='#L143'>143</a>
+<a name='L144'></a><a href='#L144'>144</a>
+<a name='L145'></a><a href='#L145'>145</a>
+<a name='L146'></a><a href='#L146'>146</a>
+<a name='L147'></a><a href='#L147'>147</a>
+<a name='L148'></a><a href='#L148'>148</a>
+<a name='L149'></a><a href='#L149'>149</a>
+<a name='L150'></a><a href='#L150'>150</a>
+<a name='L151'></a><a href='#L151'>151</a>
+<a name='L152'></a><a href='#L152'>152</a>
+<a name='L153'></a><a href='#L153'>153</a>
+<a name='L154'></a><a href='#L154'>154</a>
+<a name='L155'></a><a href='#L155'>155</a>
+<a name='L156'></a><a href='#L156'>156</a>
+<a name='L157'></a><a href='#L157'>157</a>
+<a name='L158'></a><a href='#L158'>158</a>
+<a name='L159'></a><a href='#L159'>159</a>
+<a name='L160'></a><a href='#L160'>160</a>
+<a name='L161'></a><a href='#L161'>161</a>
+<a name='L162'></a><a href='#L162'>162</a>
+<a name='L163'></a><a href='#L163'>163</a>
+<a name='L164'></a><a href='#L164'>164</a>
+<a name='L165'></a><a href='#L165'>165</a>
+<a name='L166'></a><a href='#L166'>166</a>
+<a name='L167'></a><a href='#L167'>167</a>
+<a name='L168'></a><a href='#L168'>168</a>
+<a name='L169'></a><a href='#L169'>169</a>
+<a name='L170'></a><a href='#L170'>170</a>
+<a name='L171'></a><a href='#L171'>171</a>
+<a name='L172'></a><a href='#L172'>172</a>
+<a name='L173'></a><a href='#L173'>173</a>
+<a name='L174'></a><a href='#L174'>174</a>
+<a name='L175'></a><a href='#L175'>175</a>
+<a name='L176'></a><a href='#L176'>176</a>
+<a name='L177'></a><a href='#L177'>177</a>
+<a name='L178'></a><a href='#L178'>178</a>
+<a name='L179'></a><a href='#L179'>179</a>
+<a name='L180'></a><a href='#L180'>180</a>
+<a name='L181'></a><a href='#L181'>181</a>
+<a name='L182'></a><a href='#L182'>182</a>
+<a name='L183'></a><a href='#L183'>183</a>
+<a name='L184'></a><a href='#L184'>184</a>
+<a name='L185'></a><a href='#L185'>185</a>
+<a name='L186'></a><a href='#L186'>186</a>
+<a name='L187'></a><a href='#L187'>187</a>
+<a name='L188'></a><a href='#L188'>188</a>
+<a name='L189'></a><a href='#L189'>189</a>
+<a name='L190'></a><a href='#L190'>190</a>
+<a name='L191'></a><a href='#L191'>191</a>
+<a name='L192'></a><a href='#L192'>192</a>
+<a name='L193'></a><a href='#L193'>193</a>
+<a name='L194'></a><a href='#L194'>194</a>
+<a name='L195'></a><a href='#L195'>195</a>
+<a name='L196'></a><a href='#L196'>196</a>
+<a name='L197'></a><a href='#L197'>197</a>
+<a name='L198'></a><a href='#L198'>198</a>
+<a name='L199'></a><a href='#L199'>199</a>
+<a name='L200'></a><a href='#L200'>200</a>
+<a name='L201'></a><a href='#L201'>201</a>
+<a name='L202'></a><a href='#L202'>202</a>
+<a name='L203'></a><a href='#L203'>203</a>
+<a name='L204'></a><a href='#L204'>204</a>
+<a name='L205'></a><a href='#L205'>205</a>
+<a name='L206'></a><a href='#L206'>206</a>
+<a name='L207'></a><a href='#L207'>207</a>
+<a name='L208'></a><a href='#L208'>208</a>
+<a name='L209'></a><a href='#L209'>209</a>
+<a name='L210'></a><a href='#L210'>210</a>
+<a name='L211'></a><a href='#L211'>211</a>
+<a name='L212'></a><a href='#L212'>212</a>
+<a name='L213'></a><a href='#L213'>213</a>
+<a name='L214'></a><a href='#L214'>214</a>
+<a name='L215'></a><a href='#L215'>215</a>
+<a name='L216'></a><a href='#L216'>216</a>
+<a name='L217'></a><a href='#L217'>217</a>
+<a name='L218'></a><a href='#L218'>218</a>
+<a name='L219'></a><a href='#L219'>219</a>
+<a name='L220'></a><a href='#L220'>220</a>
+<a name='L221'></a><a href='#L221'>221</a>
+<a name='L222'></a><a href='#L222'>222</a>
+<a name='L223'></a><a href='#L223'>223</a>
+<a name='L224'></a><a href='#L224'>224</a>
+<a name='L225'></a><a href='#L225'>225</a>
+<a name='L226'></a><a href='#L226'>226</a>
+<a name='L227'></a><a href='#L227'>227</a>
+<a name='L228'></a><a href='#L228'>228</a>
+<a name='L229'></a><a href='#L229'>229</a>
+<a name='L230'></a><a href='#L230'>230</a>
+<a name='L231'></a><a href='#L231'>231</a>
+<a name='L232'></a><a href='#L232'>232</a>
+<a name='L233'></a><a href='#L233'>233</a>
+<a name='L234'></a><a href='#L234'>234</a>
+<a name='L235'></a><a href='#L235'>235</a>
+<a name='L236'></a><a href='#L236'>236</a>
+<a name='L237'></a><a href='#L237'>237</a>
+<a name='L238'></a><a href='#L238'>238</a>
+<a name='L239'></a><a href='#L239'>239</a>
+<a name='L240'></a><a href='#L240'>240</a>
+<a name='L241'></a><a href='#L241'>241</a>
+<a name='L242'></a><a href='#L242'>242</a>
+<a name='L243'></a><a href='#L243'>243</a>
+<a name='L244'></a><a href='#L244'>244</a>
+<a name='L245'></a><a href='#L245'>245</a>
+<a name='L246'></a><a href='#L246'>246</a>
+<a name='L247'></a><a href='#L247'>247</a>
+<a name='L248'></a><a href='#L248'>248</a>
+<a name='L249'></a><a href='#L249'>249</a>
+<a name='L250'></a><a href='#L250'>250</a>
+<a name='L251'></a><a href='#L251'>251</a>
+<a name='L252'></a><a href='#L252'>252</a>
+<a name='L253'></a><a href='#L253'>253</a>
+<a name='L254'></a><a href='#L254'>254</a>
+<a name='L255'></a><a href='#L255'>255</a>
+<a name='L256'></a><a href='#L256'>256</a>
+<a name='L257'></a><a href='#L257'>257</a>
+<a name='L258'></a><a href='#L258'>258</a>
+<a name='L259'></a><a href='#L259'>259</a>
+<a name='L260'></a><a href='#L260'>260</a>
+<a name='L261'></a><a href='#L261'>261</a>
+<a name='L262'></a><a href='#L262'>262</a>
+<a name='L263'></a><a href='#L263'>263</a>
+<a name='L264'></a><a href='#L264'>264</a>
+<a name='L265'></a><a href='#L265'>265</a>
+<a name='L266'></a><a href='#L266'>266</a>
+<a name='L267'></a><a href='#L267'>267</a>
+<a name='L268'></a><a href='#L268'>268</a>
+<a name='L269'></a><a href='#L269'>269</a>
+<a name='L270'></a><a href='#L270'>270</a>
+<a name='L271'></a><a href='#L271'>271</a>
+<a name='L272'></a><a href='#L272'>272</a>
+<a name='L273'></a><a href='#L273'>273</a>
+<a name='L274'></a><a href='#L274'>274</a>
+<a name='L275'></a><a href='#L275'>275</a>
+<a name='L276'></a><a href='#L276'>276</a>
+<a name='L277'></a><a href='#L277'>277</a>
+<a name='L278'></a><a href='#L278'>278</a>
+<a name='L279'></a><a href='#L279'>279</a>
+<a name='L280'></a><a href='#L280'>280</a>
+<a name='L281'></a><a href='#L281'>281</a>
+<a name='L282'></a><a href='#L282'>282</a>
+<a name='L283'></a><a href='#L283'>283</a>
+<a name='L284'></a><a href='#L284'>284</a>
+<a name='L285'></a><a href='#L285'>285</a>
+<a name='L286'></a><a href='#L286'>286</a>
+<a name='L287'></a><a href='#L287'>287</a>
+<a name='L288'></a><a href='#L288'>288</a>
+<a name='L289'></a><a href='#L289'>289</a>
+<a name='L290'></a><a href='#L290'>290</a>
+<a name='L291'></a><a href='#L291'>291</a>
+<a name='L292'></a><a href='#L292'>292</a>
+<a name='L293'></a><a href='#L293'>293</a>
+<a name='L294'></a><a href='#L294'>294</a>
+<a name='L295'></a><a href='#L295'>295</a>
+<a name='L296'></a><a href='#L296'>296</a>
+<a name='L297'></a><a href='#L297'>297</a>
+<a name='L298'></a><a href='#L298'>298</a>
+<a name='L299'></a><a href='#L299'>299</a>
+<a name='L300'></a><a href='#L300'>300</a>
+<a name='L301'></a><a href='#L301'>301</a>
+<a name='L302'></a><a href='#L302'>302</a>
+<a name='L303'></a><a href='#L303'>303</a>
+<a name='L304'></a><a href='#L304'>304</a>
+<a name='L305'></a><a href='#L305'>305</a>
+<a name='L306'></a><a href='#L306'>306</a>
+<a name='L307'></a><a href='#L307'>307</a>
+<a name='L308'></a><a href='#L308'>308</a>
+<a name='L309'></a><a href='#L309'>309</a>
+<a name='L310'></a><a href='#L310'>310</a>
+<a name='L311'></a><a href='#L311'>311</a>
+<a name='L312'></a><a href='#L312'>312</a>
+<a name='L313'></a><a href='#L313'>313</a>
+<a name='L314'></a><a href='#L314'>314</a>
+<a name='L315'></a><a href='#L315'>315</a>
+<a name='L316'></a><a href='#L316'>316</a>
+<a name='L317'></a><a href='#L317'>317</a>
+<a name='L318'></a><a href='#L318'>318</a>
+<a name='L319'></a><a href='#L319'>319</a>
+<a name='L320'></a><a href='#L320'>320</a>
+<a name='L321'></a><a href='#L321'>321</a>
+<a name='L322'></a><a href='#L322'>322</a>
+<a name='L323'></a><a href='#L323'>323</a>
+<a name='L324'></a><a href='#L324'>324</a>
+<a name='L325'></a><a href='#L325'>325</a>
+<a name='L326'></a><a href='#L326'>326</a>
+<a name='L327'></a><a href='#L327'>327</a>
+<a name='L328'></a><a href='#L328'>328</a>
+<a name='L329'></a><a href='#L329'>329</a>
+<a name='L330'></a><a href='#L330'>330</a>
+<a name='L331'></a><a href='#L331'>331</a>
+<a name='L332'></a><a href='#L332'>332</a>
+<a name='L333'></a><a href='#L333'>333</a>
+<a name='L334'></a><a href='#L334'>334</a>
+<a name='L335'></a><a href='#L335'>335</a>
+<a name='L336'></a><a href='#L336'>336</a>
+<a name='L337'></a><a href='#L337'>337</a>
+<a name='L338'></a><a href='#L338'>338</a>
+<a name='L339'></a><a href='#L339'>339</a>
+<a name='L340'></a><a href='#L340'>340</a>
+<a name='L341'></a><a href='#L341'>341</a>
+<a name='L342'></a><a href='#L342'>342</a>
+<a name='L343'></a><a href='#L343'>343</a>
+<a name='L344'></a><a href='#L344'>344</a>
+<a name='L345'></a><a href='#L345'>345</a>
+<a name='L346'></a><a href='#L346'>346</a>
+<a name='L347'></a><a href='#L347'>347</a>
+<a name='L348'></a><a href='#L348'>348</a>
+<a name='L349'></a><a href='#L349'>349</a>
+<a name='L350'></a><a href='#L350'>350</a>
+<a name='L351'></a><a href='#L351'>351</a>
+<a name='L352'></a><a href='#L352'>352</a>
+<a name='L353'></a><a href='#L353'>353</a>
+<a name='L354'></a><a href='#L354'>354</a>
+<a name='L355'></a><a href='#L355'>355</a>
+<a name='L356'></a><a href='#L356'>356</a>
+<a name='L357'></a><a href='#L357'>357</a>
+<a name='L358'></a><a href='#L358'>358</a>
+<a name='L359'></a><a href='#L359'>359</a>
+<a name='L360'></a><a href='#L360'>360</a>
+<a name='L361'></a><a href='#L361'>361</a>
+<a name='L362'></a><a href='#L362'>362</a>
+<a name='L363'></a><a href='#L363'>363</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">17x</span>
+<span class="cline-any cline-yes">17x</span>
+<span class="cline-any cline-yes">17x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-yes">283x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">131x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">131x</span>
+<span class="cline-any cline-yes">131x</span>
+<span class="cline-any cline-yes">131x</span>
+<span class="cline-any cline-yes">123x</span>
+<span class="cline-any cline-yes">123x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">84x</span>
+<span class="cline-any cline-yes">84x</span>
+<span class="cline-any cline-yes">84x</span>
+<span class="cline-any cline-yes">84x</span>
+<span class="cline-any cline-yes">14x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">65x</span>
+<span class="cline-any cline-yes">65x</span>
+<span class="cline-any cline-yes">65x</span>
+<span class="cline-any cline-yes">65x</span>
+<span class="cline-any cline-yes">65x</span>
+<span class="cline-any cline-yes">64x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-yes">64x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">7092x</span>
+<span class="cline-any cline-yes">7092x</span>
+<span class="cline-any cline-yes">7092x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">467x</span>
+<span class="cline-any cline-yes">467x</span>
+<span class="cline-any cline-yes">428x</span>
+<span class="cline-any cline-yes">428x</span>
+<span class="cline-any cline-yes">467x</span>
+<span class="cline-any cline-yes">467x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-yes">6886x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">415x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-yes">7071x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6877x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-yes">206x</span>
+<span class="cline-any cline-yes">194x</span>
+<span class="cline-any cline-yes">194x</span>
+<span class="cline-any cline-yes">155x</span>
+<span class="cline-any cline-yes">155x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6877x</span>
+<span class="cline-any cline-yes">6877x</span>
+<span class="cline-any cline-yes">312x</span>
+<span class="cline-any cline-yes">6777x</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-yes">6881x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">258x</span>
+<span class="cline-any cline-yes">258x</span>
+<span class="cline-any cline-yes">258x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-yes">129x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-yes">83x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">80x</span>
+<span class="cline-any cline-yes">13x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">12x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-yes">13x</span>
+<span class="cline-any cline-yes">80x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">1x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">81x</span>
+<span class="cline-any cline-yes">81x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">13x</span>
+<span class="cline-any cline-yes">13x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">69x</span>
+<span class="cline-any cline-yes">69x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">82x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-yes">2x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">67x</span>
+<span class="cline-any cline-yes">67x</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">/**
+ * Reglas de validación que se aplican al guardar, no al recalcular (sección 21).
+ *
+ * Viven acá, junto al motor, para que el panel de carga y el importador de Excel usen
+ * exactamente las mismas: no debe ser posible cargar desde una pantalla un dato que
+ * otra rechazaría (sección 24.6).
+ */
+&nbsp;
+import {
+  diasHabilesDeSemanaEn,
+  diferenciaEnDias,
+  lunesDe,
+  rangoTocaSemana,
+  semanasEntre,
+  sumarDias,
+  type Rango,
+} from './calendario';
+import {
+  calcularCapacidadSemanal,
+  claveAusencia,
+  indexarAusencias,
+  indexarExcepciones,
+} from './capacidad';
+import { calcularFactoresEstacionales, factorEstacionalAplicable } from './estacional';
+import type { Asignacion, Colaborador, DatosModelo, ISODate, SemanaISO } from './tipos';
+&nbsp;
+/** Cuántas semanas hacia adelante se revisa una asignación de vigencia abierta. */
+const SEMANAS_MAXIMAS_A_REVISAR = 104;
+&nbsp;
+export interface ViolacionSobreasignacion {
+  semana: SemanaISO;
+  /** Ocupación total pedida, en %. Siempre mayor que 100. */
+  porcentajeTotal: number;
+  excesoPuntos: number;
+  /** Capacidad efectiva de la persona en esa semana. */
+  capacidadHoras: number;
+  /** Horas que la persona tiene realmente libres antes de esta asignación. */
+  horasLibres: number;
+  /** Horas por las que el pedido se excede. */
+  horasDeExceso: number;
+  /** Qué le está pidiendo cada asignación en esa semana. */
+  detalle: Array&lt;{ asignacionId: string; nombre: string; porcentaje: number }&gt;;
+}
+&nbsp;
+export interface AsignacionPropuesta {
+  /** Presente cuando se está editando una asignación existente: se la excluye del cálculo. */
+  id?: string;
+  colaboradorId: string;
+  proyectoId: string | null;
+  cotizacionId: string | null;
+  fechaDesde: ISODate;
+  fechaHasta: ISODate | null;
+  modo: 'porcentaje' | 'horas';
+  pesoDedicacion: number | null;
+  horasAsignadas: number | null;
+}
+&nbsp;
+export interface ResultadoValidacion {
+  /** `true` si el guardado puede seguir adelante. */
+  valido: boolean;
+  /** Motivos que impiden guardar. */
+  errores: string[];
+  /** Situaciones a mostrar sin bloquear (por ejemplo, en cotizaciones). */
+  avisos: string[];
+  violaciones: ViolacionSobreasignacion[];
+}
+&nbsp;
+// ---------------------------------------------------------------------------
+// Validaciones de campos (sección 21)
+// ---------------------------------------------------------------------------
+&nbsp;
+const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
+&nbsp;
+export function validarRangoDeFechas(
+  desde: ISODate | null,
+  hasta: ISODate | null,
+  etiquetaDesde = 'Fecha desde',
+  etiquetaHasta = 'Fecha hasta',
+): string[] {
+  const errores: string[] = [];
+  if (desde !== null &amp;&amp; !RE_FECHA.test(desde)) errores.push(`${etiquetaDesde} no es una fecha valida.`);
+  if (hasta !== null &amp;&amp; !RE_FECHA.test(hasta)) <span class="branch-0 cbranch-no" title="branch not covered" >errores.push(`${etiquetaHasta} no es una fecha valida.`);</span>
+  if (
+    desde !== null &amp;&amp;
+    hasta !== null &amp;&amp;
+    RE_FECHA.test(desde) &amp;&amp;
+    RE_FECHA.test(hasta) &amp;&amp;
+    diferenciaEnDias(desde, hasta) &lt; 0
+  ) {
+    errores.push(`${etiquetaDesde} (${desde}) no puede ser posterior a ${etiquetaHasta.toLowerCase()} (${hasta}).`);
+  }
+  return errores;
+}
+&nbsp;
+export function validarHorasPositivas(valor: number | null, etiqueta: string, obligatorio: boolean): string[] {
+  if (valor === null) {
+    return obligatorio ? [`${etiqueta} es obligatorio.`] : [];
+  }
+  if (!Number.isFinite(valor)) <span class="branch-0 cbranch-no" title="branch not covered" >return [`${etiqueta} no es un numero.`];</span>
+  if (valor &lt; 0) return [`${etiqueta} no puede ser negativo.`];
+  if (obligatorio &amp;&amp; valor === 0) return [`${etiqueta} no puede ser cero.`];
+  return [];
+}
+&nbsp;
+/**
+ * Sección 21: no se puede asignar un colaborador a un proyecto en un rango de fechas
+ * donde ya tiene fecha de baja cargada.
+ */
+export function validarContraFechaDeBaja(
+  colaborador: Colaborador,
+  fechaDesde: ISODate,
+): string[] {
+  if (colaborador.fechaBaja === null) return [];
+  if (diferenciaEnDias(colaborador.fechaBaja, fechaDesde) &gt; 0) {
+    return [
+      `${colaborador.nombre} tiene fecha de baja ${colaborador.fechaBaja}, anterior al inicio de la asignacion (${fechaDesde}).`,
+    ];
+  }
+  return [];
+}
+&nbsp;
+// ---------------------------------------------------------------------------
+// Regla de sobreasignación (secciones 7.1 y 7.2, con el criterio de D18)
+// ---------------------------------------------------------------------------
+&nbsp;
+/**
+ * Cierre efectivo de una asignación de vigencia abierta, para poder revisarla.
+ *
+ * El resultado nunca puede ser anterior a `fechaDesde`: si el proyecto tiene una
+ * fecha límite o de fin real que ya quedó en el pasado respecto del inicio de esta
+ * asignación (por ejemplo, se está cargando una asignación nueva sobre un proyecto
+ * cuyo deadline ya venció), devolver esa fecha pasada dejaría la ventana de revisión
+ * vacía y la sobreasignación se saltearía en silencio. En ese caso se usa al menos
+ * la propia semana de `fechaDesde`, para que esa semana sí se valide.
+ */
+function cierreEfectivo(propuesta: AsignacionPropuesta, datos: DatosModelo): ISODate {
+  const candidato = ((): ISODate =&gt; {
+    if (propuesta.fechaHasta !== null) return propuesta.fechaHasta;
+    if (propuesta.proyectoId !== null) {
+      const proyecto = datos.proyectos.find((p) =&gt; p.id === propuesta.proyectoId);
+      if (proyecto?.fechaFinReal != null) <span class="branch-0 cbranch-no" title="branch not covered" >return proyecto.fechaFinReal;</span>
+      if (proyecto?.fechaDeadline != null) return proyecto.fechaDeadline;
+    }
+    if (propuesta.cotizacionId !== null) <span class="branch-0 cbranch-no" title="branch not covered" >{</span>
+<span class="cstat-no" title="statement not covered" >      const cotizacion = datos.cotizaciones.find((c) =&gt; c.id === propuesta.cotizacionId);</span>
+<span class="cstat-no" title="statement not covered" >      if (cotizacion?.fechaDeadline != null) return cotizacion.fechaDeadline;</span>
+<span class="cstat-no" title="statement not covered" >    }</span>
+    return sumarDias(propuesta.fechaDesde, SEMANAS_MAXIMAS_A_REVISAR * 7);
+  })();
+  return diferenciaEnDias(propuesta.fechaDesde, candidato) &lt; 0 ? propuesta.fechaDesde : candidato;
+}
+&nbsp;
+function rangoDeAsignacion(a: Asignacion | AsignacionPropuesta): Rango {
+  return { desde: a.fechaDesde, hasta: a.fechaHasta };
+}
+&nbsp;
+function nombreDelDestino(a: Asignacion | AsignacionPropuesta, datos: DatosModelo): string {
+  if (a.proyectoId !== null) {
+    return datos.proyectos.find((p) =&gt; p.id === a.proyectoId)?.<span class="branch-0 cbranch-no" title="branch not covered" >nombre ?? 'proyecto';</span>
+  }
+  return datos.cotizaciones.find((c) =&gt; c.id === a.cotizacionId)?.<span class="branch-0 cbranch-no" title="branch not covered" >nombre ?? 'cotizacion';</span>
+}
+&nbsp;
+/**
+ * Comprueba la regla del 100 % para una asignación que se está por guardar.
+ *
+ * Según D18, la violación existe cuando la suma de los pesos **explícitos** de esa
+ * persona supera 1,00 en alguna semana. Las asignaciones sin peso se reparten lo que
+ * quedó libre, así que por sí solas nunca sobreasignan.
+ *
+ * Una dedicación cargada en horas se convierte a porcentaje con la capacidad efectiva
+ * real de esa persona en ese período puntual (sección 6).
+ */
+export function validarSobreasignacion(
+  datos: DatosModelo,
+  propuesta: AsignacionPropuesta,
+  hoy: ISODate,
+): ViolacionSobreasignacion[] {
+  const colaborador = datos.colaboradores.find((c) =&gt; c.id === propuesta.colaboradorId);
+  if (colaborador === undefined) <span class="branch-0 cbranch-no" title="branch not covered" >return [];</span>
+&nbsp;
+  const indices = {
+    ausencias: indexarAusencias(datos.ausencias),
+    excepciones: indexarExcepciones(datos.excepciones),
+  };
+  const semanaActual = lunesDe(hoy);
+  const factores = calcularFactoresEstacionales(datos, semanaActual, indices);
+&nbsp;
+  const capacidadDe = (semana: SemanaISO): { horas: number; porDia: number; dias: number } =&gt; {
+    const detalle = calcularCapacidadSemanal({
+      colaborador,
+      semana,
+      ausencia: indices.ausencias.get(claveAusencia(colaborador.id, semana)),
+      horasExcepcion: indices.excepciones.get(semana) ?? 0,
+      parametros: datos.parametros,
+      semanaActual,
+      factorEstacional: factorEstacionalAplicable(factores, colaborador, semana),
+    });
+    const dias = detalle.diasActivos.length;
+    return {
+      horas: detalle.horasEfectivas,
+      porDia: dias === 0 ? 0 : detalle.horasEfectivas / dias,
+      dias,
+    };
+  };
+&nbsp;
+  // Solo las asignaciones CONFIRMADAS de esa persona compiten en esta validación: una
+  // asignación real no se rechaza por lo que pida una cotización (sección 7.2).
+  const existentes = datos.asignaciones.filter(
+    (a) =&gt; a.colaboradorId === propuesta.colaboradorId &amp;&amp; a.id !== propuesta.id,
+  );
+&nbsp;
+  const desde = lunesDe(propuesta.fechaDesde);
+  const hasta = cierreEfectivo(propuesta, datos);
+  const semanas = semanasEntre(desde, hasta).slice(0, SEMANAS_MAXIMAS_A_REVISAR);
+&nbsp;
+  const pesoEn = (
+    a: Asignacion | AsignacionPropuesta,
+    semana: SemanaISO,
+    capacidad: { porDia: number },
+  ): number | null =&gt; {
+    if (a.modo === 'porcentaje') return a.pesoDedicacion;
+    // Cargada en horas: se convierte usando la capacidad real del rango completo.
+    const horas = a.<span class="branch-0 cbranch-no" title="branch not covered" >horasAsignadas ?? 0;</span>
+    let disponible = 0;
+    for (const s of semanasEntre(lunesDe(a.fechaDesde), a.<span class="branch-0 cbranch-no" title="branch not covered" >fechaHasta ?? hasta)</span>) {
+      const dias = diasHabilesDeSemanaEn(s, rangoDeAsignacion(a)).length;
+      if (dias === 0) <span class="branch-0 cbranch-no" title="branch not covered" >continue;</span>
+      disponible += capacidadDe(s).porDia * dias;
+    }
+    void semana;
+    void capacidad;
+    return disponible &lt;= <span class="branch-0 cbranch-no" title="branch not covered" >0 ? null : h</span>oras / disponible;
+  };
+&nbsp;
+  const violaciones: ViolacionSobreasignacion[] = [];
+&nbsp;
+  for (const semana of semanas) {
+    if (!rangoTocaSemana(semana, rangoDeAsignacion(propuesta))) <span class="branch-0 cbranch-no" title="branch not covered" >continue;</span>
+    const capacidad = capacidadDe(semana);
+    if (capacidad.dias === 0) continue;
+&nbsp;
+    const activas: Array&lt;{ id: string; nombre: string; peso: number }&gt; = [];
+&nbsp;
+    for (const a of existentes) {
+      if (!rangoTocaSemana(semana, rangoDeAsignacion(a))) continue;
+      const peso = pesoEn(a, semana, capacidad);
+      if (peso === null) continue; // sin peso explicito: se lleva el remanente, no sobreasigna
+      activas.push({ id: a.id, nombre: nombreDelDestino(a, datos), peso });
+    }
+&nbsp;
+    const pesoPropuesto = pesoEn(propuesta, semana, capacidad);
+    if (pesoPropuesto === null) continue;
+    activas.push({
+      id: propuesta.id ?? 'nueva',
+      nombre: nombreDelDestino(propuesta, datos),
+      peso: pesoPropuesto,
+    });
+&nbsp;
+    const suma = activas.reduce((t, a) =&gt; t + a.peso, 0);
+    if (suma &lt;= 1 + 1e-9) continue;
+&nbsp;
+    const sumaPrevia = suma - pesoPropuesto;
+    violaciones.push({
+      semana,
+      porcentajeTotal: suma * 100,
+      excesoPuntos: (suma - 1) * 100,
+      capacidadHoras: capacidad.horas,
+      horasLibres: Math.max(0, capacidad.horas * (1 - sumaPrevia)),
+      horasDeExceso: capacidad.horas * (suma - 1),
+      detalle: activas.map((a) =&gt; ({
+        asignacionId: a.id,
+        nombre: a.nombre,
+        porcentaje: a.peso * 100,
+      })),
+    });
+  }
+&nbsp;
+  return violaciones;
+}
+&nbsp;
+/**
+ * Valida una asignación completa antes de guardarla.
+ *
+ * - Si es CONFIRMADA (cuelga de un proyecto), la sobreasignación **bloquea** el
+ *   guardado y el mensaje dice cuánta capacidad libre queda y por cuánto se excede
+ *   (sección 7.1).
+ * - Si es POTENCIAL (cuelga de una cotización), la sobreasignación solo **avisa**:
+ *   mostrar el riesgo es justamente para lo que existe el módulo (sección 7.2).
+ */
+export function validarAsignacion(
+  datos: DatosModelo,
+  propuesta: AsignacionPropuesta,
+  hoy: ISODate,
+): ResultadoValidacion {
+  const errores: string[] = [];
+  const avisos: string[] = [];
+&nbsp;
+  const colaborador = datos.colaboradores.find((c) =&gt; c.id === propuesta.colaboradorId);
+  if (colaborador === undefined) {
+    errores.push('El colaborador indicado no existe.');
+  }
+  if ((propuesta.proyectoId === null) === (propuesta.cotizacionId === null)) {
+    errores.push('La asignacion tiene que colgar de un proyecto o de una cotizacion, no de ambos.');
+  }
+  if (propuesta.proyectoId !== null &amp;&amp; !datos.proyectos.some((p) =&gt; p.id === propuesta.proyectoId)) {
+    errores.push('El proyecto indicado no existe.');
+  }
+  if (propuesta.cotizacionId !== null &amp;&amp; !datos.cotizaciones.some((c) =&gt; c.id === propuesta.cotizacionId)) <span class="branch-0 cbranch-no" title="branch not covered" >{</span>
+<span class="cstat-no" title="statement not covered" >    errores.push('La cotizacion indicada no existe.');</span>
+<span class="cstat-no" title="statement not covered" >  }</span>
+&nbsp;
+  errores.push(...validarRangoDeFechas(propuesta.fechaDesde, propuesta.fechaHasta, 'Fecha desde', 'Fecha hasta'));
+&nbsp;
+  if (propuesta.modo === 'porcentaje') {
+    if (propuesta.pesoDedicacion !== null) {
+      if (!Number.isFinite(propuesta.pesoDedicacion) || propuesta.pesoDedicacion &lt; 0) {
+        errores.push('La dedicacion no puede ser negativa.');
+      } else if (propuesta.pesoDedicacion &gt; 1) {
+        errores.push('La dedicacion se carga en escala 0 a 1: un 50 % es 0,5.');
+      }
+    }
+    if (propuesta.horasAsignadas !== null) <span class="branch-0 cbranch-no" title="branch not covered" >{</span>
+<span class="cstat-no" title="statement not covered" >      errores.push('Con dedicacion por porcentaje no se cargan horas asignadas.');</span>
+<span class="cstat-no" title="statement not covered" >    }</span>
+  } else {
+    errores.push(...validarHorasPositivas(propuesta.horasAsignadas, 'Horas asignadas', true));
+    if (propuesta.pesoDedicacion !== null) {
+      errores.push('Con dedicacion por horas no se carga porcentaje.');
+    }
+  }
+&nbsp;
+  if (colaborador !== undefined) {
+    errores.push(...validarContraFechaDeBaja(colaborador, propuesta.fechaDesde));
+  }
+&nbsp;
+  if (errores.length &gt; 0) {
+    return { valido: false, errores, avisos, violaciones: [] };
+  }
+&nbsp;
+  const violaciones = validarSobreasignacion(datos, propuesta, hoy);
+  const esConfirmada = propuesta.proyectoId !== null;
+&nbsp;
+  if (violaciones.length &gt; 0) {
+    const peor = violaciones.reduce((p, v) =&gt; (v.excesoPuntos &gt; p.<span class="branch-0 cbranch-no" title="branch not covered" >excesoPuntos ? v : p</span>));
+    const mensaje =
+      `${colaborador?.<span class="branch-0 cbranch-no" title="branch not covered" >nombre ?? 'El colaborador'}</span> quedaria al ${peor.porcentajeTotal.toFixed(0)} % ` +
+      `en la semana del ${peor.semana}: excede en ${peor.excesoPuntos.toFixed(0)} puntos ` +
+      `(${peor.horasDeExceso.toFixed(1)} h). Capacidad libre real esa semana: ` +
+      `${peor.horasLibres.toFixed(1)} h de ${peor.capacidadHoras.toFixed(1)} h. ` +
+      `Afecta ${violaciones.length} semana(s).`;
+&nbsp;
+    if (esConfirmada) {
+      // Sección 7.1: no hay forma de forzar el guardado.
+      errores.push(`${mensaje} Ajusta el porcentaje o las fechas antes de guardar.`);
+      return { valido: false, errores, avisos, violaciones };
+    }
+    avisos.push(mensaje);
+  }
+&nbsp;
+  return { valido: true, errores, avisos, violaciones };
+}
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-09-23T17:57:32.206Z
+            </div>
+        <script src="../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../sorter.js"></script>
+        <script src="../block-navigation.js"></script>
+    </body>
+</html>
+    

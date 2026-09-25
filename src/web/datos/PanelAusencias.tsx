@@ -18,18 +18,18 @@ import {
   type AusenciaListada,
   type TodoLosDatos,
 } from './api';
+import { useRegistrarDeshacer } from '../deshacer';
 import { formatearFecha } from '../formato';
 import {
   Buscador,
   CampoFecha,
   CampoNumero,
-  CampoSelect,
   Mensajes,
   useOrden,
   type Opcion,
   type PedidoConfirmacion,
 } from './primitivos';
-import { SelectorMultiple } from '../SelectorMultiple';
+import { SelectorMultiple, SelectorUnico } from '../SelectorMultiple';
 
 interface Props {
   datos: TodoLosDatos;
@@ -44,6 +44,7 @@ function horasVacias(datos: TodoLosDatos): Record<string, number | null> {
 }
 
 export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
+  const registrarDeshacer = useRegistrarDeshacer();
   const [modo, setModo] = useState<ModoCarga>('individual');
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [modificadoEnEditando, setModificadoEnEditando] = useState<string | null>(null);
@@ -121,11 +122,34 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
         horasExtra: horasExtra ?? 0,
       };
       if (editandoId === null) {
-        await crearAusencia(entrada);
+        const { id } = await crearAusencia(entrada);
         setAvisos(['Ausencia cargada.']);
+        registrarDeshacer({
+          descripcion: 'alta de ausencia',
+          deshacer: async () => {
+            await borrarAusencia(id);
+            await onRecargar();
+          },
+        });
       } else {
+        const antes = datos.ausencias.find((a) => a.id === editandoId);
         await actualizarAusencia(editandoId, { ...entrada, modificadoEn: modificadoEnEditando });
         setAvisos(['Ausencia actualizada.']);
+        if (antes !== undefined) {
+          const idEditada = editandoId;
+          registrarDeshacer({
+            descripcion: `edición de ausencia de "${antes.colaborador}"`,
+            deshacer: async () => {
+              await actualizarAusencia(idEditada, {
+                colaboradorId: antes.colaboradorId,
+                fecha: antes.semana,
+                horasPorTipo: antes.horasPorTipo,
+                horasExtra: antes.horasExtra,
+              });
+              await onRecargar();
+            },
+          });
+        }
       }
       limpiarFormulario();
       await onRecargar();
@@ -174,13 +198,25 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
   const pedirBorrado = (a: AusenciaListada): void => {
     onConfirmar({
       titulo: `Borrar la ausencia de ${a.colaborador}`,
-      mensaje: `Se va a borrar la ausencia de la semana ${formatearFecha(a.semana)} (${a.horasTotales} h). Esta accion no se puede deshacer.`,
+      mensaje: `Se va a borrar la ausencia de la semana ${formatearFecha(a.semana)} (${a.horasTotales} h).`,
       textoConfirmar: 'Borrar',
       alConfirmar: async () => {
         try {
           await borrarAusencia(a.id);
           await onRecargar();
           setAvisos(['Ausencia borrada.']);
+          registrarDeshacer({
+            descripcion: `borrado de ausencia de "${a.colaborador}"`,
+            deshacer: async () => {
+              await crearAusencia({
+                colaboradorId: a.colaboradorId,
+                fecha: a.semana,
+                horasPorTipo: a.horasPorTipo,
+                horasExtra: a.horasExtra,
+              });
+              await onRecargar();
+            },
+          });
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -230,7 +266,7 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
 
           <div className="formulario">
             {modo === 'individual' || editandoId !== null ? (
-              <CampoSelect
+              <SelectorUnico
                 etiqueta="Colaborador"
                 requerido
                 valor={colaboradorId}
@@ -303,10 +339,10 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
       </section>
 
       <section className="panel">
-        <h2>Ausencias ({visibles.length} de {datos.ausencias.length})</h2>
+        <h2>Ajustes de horas ({visibles.length} de {datos.ausencias.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
           <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Colaborador, area o subarea" />
-          <CampoSelect
+          <SelectorUnico
             etiqueta="Area"
             valor={filtroArea}
             opciones={opcionesArea}
@@ -361,7 +397,7 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
           </table>
         </div>
         {ordenadas.length > 300 && (
-          <div className="cuerpo" style={{ paddingTop: 0, color: 'var(--texto-tenue)', fontSize: 12.5 }}>
+          <div className="cuerpo" style={{ paddingTop: 0, color: 'var(--texto-tenue)', fontSize: 16 }}>
             Mostrando las primeras 300 de {ordenadas.length}. Usa el buscador para acotar.
           </div>
         )}

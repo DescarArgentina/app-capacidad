@@ -210,16 +210,28 @@ describe('factor estacional: cuando se aplica y cuando no (D15, seccion 9)', () 
     expect(d.horasEfectivas).toBeCloseTo(27, 10); // el dato concreto le gana a la estimacion
   });
 
-  it('NO se aplica a una semana futura con feriado cargado', () => {
+  it('SI se aplica a una semana futura con feriado cargado pero sin ausencia (D15 revisado)', () => {
+    // Un feriado es un dato fijo y conocido de antemano, distinto de una ausencia real: no
+    // alcanza para suprimir el factor estacional, que sigue proyectando si ademas hay una
+    // licencia esa semana. Calculo esperado: (45 - 9) x 1 (eficiencia) x 0.8 (factor) = 28.8.
     const d = capacidad({
       semana: futura,
       horasExcepcion: 9,
       factorEstacional: 0.8,
       sinRegistroDeAusencia: true,
     });
+    expect(d.tieneDatosCargados).toBe(false);
+    expect(d.factorEstacionalAplicado).toBe(true);
+    expect(d.horasEfectivas).toBeCloseTo(28.8, 10); // (45 - 9) x 0.8
+  });
+
+  it('NO se aplica a una semana futura con ausencia real cargada, feriado o no', () => {
+    // Calculo esperado: (45 - 9 feriado - 5 ausencia) x 1 (eficiencia) x 1 (factor NO se
+    // aplica, hay ausencia real) = 31.
+    const d = capacidad({ semana: futura, horasExcepcion: 9, horasAusencia: 5, factorEstacional: 0.8 });
     expect(d.tieneDatosCargados).toBe(true);
     expect(d.factorEstacionalAplicado).toBe(false);
-    expect(d.horasEfectivas).toBeCloseTo(36, 10); // 45 - 9, sin factor encima
+    expect(d.horasEfectivas).toBeCloseTo(31, 10); // 45 - 9 - 5, sin factor encima
   });
 });
 

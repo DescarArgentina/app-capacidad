@@ -15,6 +15,7 @@
 
 import { diferenciaEnDias, sumarDias, trimestreDe } from './calendario';
 import {
+  clavePoolDeColaborador,
   partesDeClavePool,
   type ResultadoItem,
   type ResultadoMotor,
@@ -24,7 +25,7 @@ import type { FactorEstacional } from './estacional';
 import type { Asignacion, Cotizacion, DatosModelo, ISODate, SemanaISO } from './tipos';
 
 /** Estado de un item a los efectos de los filtros de la sección 20.1. */
-export type EstadoItemVista = 'en curso' | 'terminado' | 'cotizacion';
+export type EstadoItemVista = 'en curso' | 'pausado' | 'terminado' | 'cotizacion';
 
 export interface FiltroVista {
   /** Áreas a incluir. Vacío = todas. */
@@ -115,7 +116,16 @@ export interface OpcionFiltro {
 export interface OpcionesDeFiltro {
   areas: OpcionFiltro[];
   subareas: OpcionFiltro[];
-  items: Array<OpcionFiltro & { estado: EstadoItemVista; area: string; subarea: string | null }>;
+  items: Array<
+    OpcionFiltro & {
+      estado: EstadoItemVista;
+      area: string;
+      subarea: string | null;
+      numeroPresupuesto: string | null;
+      nombre: string;
+      cliente: string | null;
+    }
+  >;
 }
 
 // ---------------------------------------------------------------------------
@@ -138,16 +148,31 @@ function pasaAreaSubarea(
   return true;
 }
 
+/**
+ * "Pausado" (D32) es un estado propio: mientras está pausado no cuenta como "en curso"
+ * a los efectos de este filtro. "Cotizacion" sigue existiendo para cuando el escenario
+ * sí incorpora cotizaciones (sección 11) — pero no se ofrece como opción en los filtros
+ * del Tablero (a pedido del usuario, ver `ESTADOS` en VistaSemanal/VistaDetalleProyectos):
+ * esas vistas siempre piden el escenario con `cotizacionesIncluidas: []`, así que ningún
+ * item ahí puede tener ese estado.
+ */
 export function estadoDeItem(item: {
   tipo: 'proyecto' | 'cotizacion';
   fechaFinReal: string | null;
+  pausas: readonly { hasta: string | null }[];
 }): EstadoItemVista {
   if (item.tipo === 'cotizacion') return 'cotizacion';
-  return item.fechaFinReal === null ? 'en curso' : 'terminado';
+  if (item.fechaFinReal !== null) return 'terminado';
+  return item.pausas.some((p) => p.hasta === null) ? 'pausado' : 'en curso';
 }
 
 function pasaItem(
-  item: { id: string; tipo: 'proyecto' | 'cotizacion'; fechaFinReal: string | null },
+  item: {
+    id: string;
+    tipo: 'proyecto' | 'cotizacion';
+    fechaFinReal: string | null;
+    pausas: readonly { hasta: string | null }[];
+  },
   filtro: FiltroVista,
 ): boolean {
   if (filtro.itemIds.length > 0 && !filtro.itemIds.includes(item.id)) return false;
@@ -329,11 +354,16 @@ export function opcionesDeFiltro(resultado: ResultadoMotor): OpcionesDeFiltro {
         valor: i.id,
         // Numero de presupuesto - Nombre - Cliente (D30): cualquiera de los tres puede
         // faltar (numero de presupuesto es opcional, cliente tambien), se omite el que
-        // no este en vez de dejar un guion colgado.
+        // no este en vez de dejar un guion colgado. Ademas de la etiqueta combinada (para
+        // no romper usos existentes) se exponen los tres campos sueltos: la interfaz
+        // ahora filtra cada uno por separado (a pedido del usuario).
         etiqueta: [i.numeroPresupuesto, i.nombre, i.cliente].filter((v) => v !== null && v !== '').join(' - '),
         estado: estadoDeItem(i),
         area: i.area,
         subarea: i.subarea,
+        numeroPresupuesto: i.numeroPresupuesto,
+        nombre: i.nombre,
+        cliente: i.cliente,
       }))
       .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es')),
   };
@@ -374,6 +404,8 @@ export function eficienciaProyecto(
 export interface FilaDetalleProyecto {
   id: string;
   nombre: string;
+  numeroPresupuesto: string | null;
+  cliente: string | null;
   area: string;
   subarea: string | null;
   estado: EstadoItemVista;
@@ -393,12 +425,25 @@ export interface FilaDetalleProyecto {
   horasConsumidas: number | null;
   horasFinalesEstimadas: number | null;
   eficiencia: number | null;
+  /** Hs a facturar solicitadas por areas de servicio (columna "Facturacion"). No
+   *  participa de ningun calculo del motor. */
+  porcentajeFacturacion: number | null;
+  facturacionModificadoEn: string | null;
+  /** Pausa activa (D32), si la tiene: todavia no se reanudo. */
+  pausaActiva: { id: string; desde: ISODate } | null;
+}
+
+function pausaActivaDe(item: Pick<ResultadoItem, 'pausas'>): { id: string; desde: ISODate } | null {
+  const abierta = item.pausas.find((p) => p.hasta === null);
+  return abierta === undefined ? null : { id: abierta.id, desde: abierta.desde };
 }
 
 function filaDetalle(item: ResultadoItem): FilaDetalleProyecto {
   return {
     id: item.id,
     nombre: item.nombre,
+    numeroPresupuesto: item.numeroPresupuesto,
+    cliente: item.cliente,
     area: item.area,
     subarea: item.subarea,
     estado: estadoDeItem(item),
@@ -417,6 +462,9 @@ function filaDetalle(item: ResultadoItem): FilaDetalleProyecto {
     horasConsumidas: item.horasConsumidas,
     horasFinalesEstimadas: horasFinalesEstimadas(item),
     eficiencia: eficienciaProyecto(item),
+    porcentajeFacturacion: item.porcentajeFacturacion,
+    facturacionModificadoEn: item.facturacionModificadoEn,
+    pausaActiva: pausaActivaDe(item),
   };
 }
 
@@ -429,12 +477,19 @@ export function detalleProyectos(
   resultado: ResultadoMotor,
   filtro: FiltroVista,
 ): FilaDetalleProyecto[] {
+  // El recorte "Desde/Hasta" de esta vista es por período: se queda con los proyectos
+  // cuya fecha de inicio cae dentro del rango (no por semana calculada, como en el
+  // resumen semanal). Si el usuario ya eligió uno o varios proyectos puntuales en el
+  // filtro de Proyecto, ese recorte por período se ignora — a pedido del usuario, para
+  // no dejar "0 resultados" sin explicación cuando el proyecto elegido arrancó fuera
+  // del rango vigente.
+  const aplicaPeriodo = filtro.itemIds.length === 0;
   return resultado.items
-    // El recorte "Desde/Hasta" de esta vista es por período: se queda con los
-    // proyectos cuya fecha de inicio cae dentro del rango (no por semana calculada,
-    // como en el resumen semanal).
     .filter(
-      (i) => pasaAreaSubarea(i.area, i.subarea, filtro) && pasaItem(i, filtro) && pasaSemana(i.fechaInicio, filtro),
+      (i) =>
+        pasaAreaSubarea(i.area, i.subarea, filtro) &&
+        pasaItem(i, filtro) &&
+        (!aplicaPeriodo || pasaSemana(i.fechaInicio, filtro)),
     )
     .map(filaDetalle)
     .sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio));
@@ -469,7 +524,7 @@ export function tablaFactoresEstacionales(
 // ---------------------------------------------------------------------------
 
 export interface FilaTrimestre {
-  /** Clave estable, ej. "2026-T3". */
+  /** Clave estable, ej. "2026-Q3". */
   clave: string;
   anio: number;
   numeroTrimestre: number;
@@ -478,11 +533,21 @@ export interface FilaTrimestre {
   capacidadTotal: number;
   horasOcupadas: number;
   horasLibres: number;
+  /** Objetivo trimestral (propio, D22 revisada a nivel trimestre), prorrateado si el filtro recorta personas. */
+  objetivoHoras: number;
+  /** Cuantas semanas de este trimestre entraron en la suma (a pedido del usuario, para
+   * poder distinguir un trimestre completo de uno recortado por el filtro de fechas o
+   * por el borde del horizonte de proyeccion, y no mostrarlo como si fuera una caida
+   * real de capacidad). */
+  semanas: number;
 }
 
 export interface ResumenTrimestral {
   trimestres: FilaTrimestre[];
   numeroTrimestreActual: number;
+  objetivoHorasTrimestre: number;
+  /** `true` si el filtro recorta personas y por lo tanto el objetivo se prorratea. */
+  objetivoProrrateado: boolean;
 }
 
 /** Una fila del pivot Área × Trimestre (una por Área, más la fila de toda la empresa). */
@@ -498,19 +563,33 @@ export interface FilaPivotFactor {
  * en septiembre, no en enero) la misma capacidad y ocupación que calcula el motor único
  * semana a semana. No recalcula nada: solo suma lo que ya está calculado (sección 24.5).
  */
-export function resumenTrimestral(resultado: ResultadoMotor, filtro: FiltroVista): ResumenTrimestral {
+export function resumenTrimestral(
+  resultado: ResultadoMotor,
+  filtro: FiltroVista,
+  objetivoHorasTrimestre: number,
+): ResumenTrimestral {
   const semanas = resultado.semanas.filter((s) => pasaSemana(s, filtro));
   const indice = new Map(semanas.map((s, i) => [s, i]));
 
   const capacidad = new Array<number>(semanas.length).fill(0);
   const ocupadas = new Array<number>(semanas.length).fill(0);
+  // Horas base (sin descontar ausencias, feriados, eficiencia ni factor estacional):
+  // solo se usan para prorratear el objetivo por Area/Subarea (D22), igual que en el
+  // resumen semanal — no para la capacidad real que se muestra.
+  const capacidadBase = new Array<number>(semanas.length).fill(0);
+  const capacidadBaseSinFiltro = new Array<number>(semanas.length).fill(0);
 
   // Capacidad: personas que pasan el filtro de Área/Subárea (igual que 20.1).
   for (const colaborador of resultado.colaboradores) {
-    if (!pasaAreaSubarea(colaborador.area, colaborador.subarea, filtro)) continue;
+    const pasa = pasaAreaSubarea(colaborador.area, colaborador.subarea, filtro);
     for (const s of colaborador.porSemana) {
       const i = indice.get(s.semana);
-      if (i !== undefined) capacidad[i]! += s.capacidad.horasEfectivas;
+      if (i === undefined) continue;
+      capacidadBaseSinFiltro[i]! += s.capacidad.horasBase;
+      if (pasa) {
+        capacidad[i]! += s.capacidad.horasEfectivas;
+        capacidadBase[i]! += s.capacidad.horasBase;
+      }
     }
   }
 
@@ -543,36 +622,57 @@ export function resumenTrimestral(resultado: ResultadoMotor, filtro: FiltroVista
 
   const porTrimestre = new Map<
     string,
-    { anio: number; numero: number; capacidad: number; ocupadas: number }
+    {
+      anio: number;
+      numero: number;
+      capacidad: number;
+      ocupadas: number;
+      base: number;
+      baseSinFiltro: number;
+      semanas: number;
+    }
   >();
   for (const [i, semana] of semanas.entries()) {
     const t = trimestreDe(semana);
     let acc = porTrimestre.get(t.clave);
     if (acc === undefined) {
-      acc = { anio: t.anio, numero: t.numero, capacidad: 0, ocupadas: 0 };
+      acc = { anio: t.anio, numero: t.numero, capacidad: 0, ocupadas: 0, base: 0, baseSinFiltro: 0, semanas: 0 };
       porTrimestre.set(t.clave, acc);
     }
     acc.capacidad += capacidad[i]!;
     acc.ocupadas += ocupadas[i]!;
+    acc.base += capacidadBase[i]!;
+    acc.baseSinFiltro += capacidadBaseSinFiltro[i]!;
+    acc.semanas += 1;
   }
 
   const actual = trimestreDe(resultado.semanaActual);
+  const objetivo = Math.max(0, objetivoHorasTrimestre);
+  /** El objetivo solo se prorratea si el filtro recorta personas (igual que en 20.1). */
+  const recortaPersonas = filtro.areas.length > 0 || filtro.subareas.length > 0;
 
   const trimestres: FilaTrimestre[] = [...porTrimestre.entries()]
-    .map(([clave, acc]) => ({
-      clave,
-      anio: acc.anio,
-      numeroTrimestre: acc.numero,
-      esActual: clave === actual.clave,
-      capacidadTotal: acc.capacidad,
-      horasOcupadas: acc.ocupadas,
-      horasLibres: Math.max(0, acc.capacidad - acc.ocupadas),
-    }))
+    .map(([clave, acc]) => {
+      const proporcion = !recortaPersonas ? 1 : acc.baseSinFiltro <= 0 ? 0 : acc.base / acc.baseSinFiltro;
+      return {
+        clave,
+        anio: acc.anio,
+        numeroTrimestre: acc.numero,
+        esActual: clave === actual.clave,
+        capacidadTotal: acc.capacidad,
+        horasOcupadas: acc.ocupadas,
+        horasLibres: Math.max(0, acc.capacidad - acc.ocupadas),
+        objetivoHoras: objetivo * proporcion,
+        semanas: acc.semanas,
+      };
+    })
     .sort((a, b) => a.clave.localeCompare(b.clave));
 
   return {
     trimestres,
     numeroTrimestreActual: actual.numero,
+    objetivoHorasTrimestre: objetivo,
+    objetivoProrrateado: recortaPersonas,
   };
 }
 
@@ -639,6 +739,24 @@ export interface FilaGantt {
   /** Fin de la barra: fecha real si ya cerró, si no la estimada por el motor. */
   fechaFin: ISODate;
   estado: EstadoGantt;
+  /** Tramos pausados (D32) dentro de [fechaInicio, fechaFin], para pintarlos distinto en la barra. */
+  pausas: { desde: ISODate; hasta: ISODate }[];
+}
+
+/** Pausas del item recortadas a la ventana [desde, hasta] de una barra del Gantt. */
+function pausasEnRango(
+  pausas: readonly { desde: ISODate; hasta: ISODate | null }[],
+  desde: ISODate,
+  hasta: ISODate,
+): { desde: ISODate; hasta: ISODate }[] {
+  const tramos: { desde: ISODate; hasta: ISODate }[] = [];
+  for (const p of pausas) {
+    const pausaHasta = p.hasta ?? hasta; // sigue pausado: abarca lo que queda de la barra
+    const recorteDesde = p.desde > desde ? p.desde : desde;
+    const recorteHasta = pausaHasta < hasta ? pausaHasta : hasta;
+    if (recorteDesde < recorteHasta) tramos.push({ desde: recorteDesde, hasta: recorteHasta });
+  }
+  return tramos;
 }
 
 export interface FiltroGantt {
@@ -702,12 +820,102 @@ export function filasGantt(
       fechaInicio,
       fechaFin,
       estado: estadoGantt(item),
+      pausas: pausasEnRango(item.pausas, fechaInicio, fechaFin),
     });
   }
 
   return filas.sort(
     (a, b) => a.colaborador.localeCompare(b.colaborador, 'es') || a.fechaInicio.localeCompare(b.fechaInicio),
   );
+}
+
+/** Persona que le aporta horas al pool que cubre un item, en la semana consultada. */
+export interface FilaPoolContribuyente {
+  colaboradorId: string;
+  colaborador: string;
+  horas: number;
+}
+
+/** Otro item (proyecto o cotización) que esa misma semana también se cubre con el mismo pool. */
+export interface FilaPoolProyecto {
+  itemId: string;
+  nombre: string;
+  tipo: 'proyecto' | 'cotizacion';
+  horas: number;
+}
+
+export interface FilaSoloPool {
+  itemId: string;
+  nombre: string;
+  area: string;
+  subarea: string | null;
+  contribuyentes: FilaPoolContribuyente[];
+  proyectos: FilaPoolProyecto[];
+}
+
+/**
+ * Items sin ninguna asignación directa en todo el horizonte (`soloPool`, sección
+ * 20.4): no tienen barra propia en el Gantt porque no hay una persona puntual a la
+ * que atribuírsela. En cambio, para la semana actual, se puede mostrar quién le está
+ * aportando horas al pool que los cubre, y qué otros proyectos/cotizaciones comparten
+ * ese mismo pool esa semana — a pedido del usuario, sin inventar una barra continua
+ * que el reparto semana a semana del pool no sostiene (D12).
+ */
+export function proyectosSoloPool(resultado: ResultadoMotor, filtro: FiltroGantt): FilaSoloPool[] {
+  const semana = resultado.semanaActual;
+
+  const contribuyentesPorClave = new Map<string, FilaPoolContribuyente[]>();
+  for (const colaborador of resultado.colaboradores) {
+    const s = colaborador.porSemana.find((s) => s.semana === semana);
+    if (s === undefined || s.horasAlPool <= 0) continue;
+    const clave = clavePoolDeColaborador(colaborador.area, colaborador.subarea);
+    const lista = contribuyentesPorClave.get(clave) ?? [];
+    lista.push({ colaboradorId: colaborador.id, colaborador: colaborador.nombre, horas: s.horasAlPool });
+    contribuyentesPorClave.set(clave, lista);
+  }
+
+  const proyectosPorClave = new Map<string, FilaPoolProyecto[]>();
+  for (const item of resultado.items) {
+    const s = item.porSemana.find((s) => s.semana === semana);
+    if (s === undefined) continue;
+    for (const [clave, horas] of Object.entries(s.horasPoolPorOrigen)) {
+      if (horas <= 0) continue;
+      const lista = proyectosPorClave.get(clave) ?? [];
+      lista.push({ itemId: item.id, nombre: item.nombre, tipo: item.tipo, horas });
+      proyectosPorClave.set(clave, lista);
+    }
+  }
+
+  return resultado.items
+    .filter((item) => item.soloPool && pasaAreaSubarea(item.area, item.subarea, filtro))
+    .map((item) => {
+      const s = item.porSemana.find((s) => s.semana === semana);
+      const claves = s === undefined ? [] : Object.keys(s.horasPoolPorOrigen);
+
+      const contribuyentes = new Map<string, FilaPoolContribuyente>();
+      for (const clave of claves) {
+        for (const c of contribuyentesPorClave.get(clave) ?? []) contribuyentes.set(c.colaboradorId, c);
+      }
+
+      const proyectos = new Map<string, FilaPoolProyecto>();
+      for (const clave of claves) {
+        for (const p of proyectosPorClave.get(clave) ?? []) {
+          if (p.itemId === item.id) continue;
+          const existente = proyectos.get(p.itemId);
+          proyectos.set(p.itemId, existente === undefined ? p : { ...p, horas: existente.horas + p.horas });
+        }
+      }
+
+      return {
+        itemId: item.id,
+        nombre: item.nombre,
+        area: item.area,
+        subarea: item.subarea,
+        contribuyentes: [...contribuyentes.values()].sort((a, b) => b.horas - a.horas),
+        proyectos: [...proyectos.values()].sort((a, b) => b.horas - a.horas),
+      };
+    })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 }
 
 // ---------------------------------------------------------------------------

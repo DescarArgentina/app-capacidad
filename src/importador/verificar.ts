@@ -150,8 +150,6 @@ try {
     comparar(`${etiqueta}.fechaDeadline`, esperado.fechaDeadline, obtenido.fechaDeadline);
     comparar(`${etiqueta}.pesoPrioridad`, esperado.pesoPrioridad, obtenido.pesoPrioridad);
     comparar(`${etiqueta}.estado`, esperado.estado, obtenido.estado);
-    // La probabilidad de ingreso no viene en el Excel: debe quedar vacia (seccion 15).
-    comparar(`${etiqueta}.probabilidadIngreso`, null, obtenido.probabilidadIngreso);
   }
 
   // -------------------------------------------------------------- asignaciones

@@ -28,20 +28,30 @@ import {
 } from 'recharts';
 
 import type { EstadoItemVista, FiltroVista } from '../motor/vistas';
-import {
-  guardarObjetivo,
-  traerVistaSemanal,
-  type Contexto,
-  type RespuestaSemanal,
-} from './api';
+import { traerVistaSemanal, type Contexto, type RespuestaSemanal } from './api';
 import { formatearFecha } from './formato';
+import {
+  clientesFiltrados,
+  FILTRO_PROYECTO_VACIO,
+  itemIdsPorFiltroProyecto,
+  nombresFiltrados,
+  numerosPresupuestoFiltrados,
+  subareasFiltradas,
+  type FiltroProyecto,
+} from './opcionesFiltradas';
 import { SelectorMultiple } from './SelectorMultiple';
+import { SelectorVista, type VistaTablero } from './SelectorVista';
 import { useAutoRefresh } from './useAutoRefresh';
 
+// "Cotizacion" no se ofrece acá (a pedido del usuario): esta vista siempre pide el
+// escenario con `cotizacionesIncluidas: []`, así que ningún item puede tener ese estado
+// — mostrarlo como opción sería un filtro que nunca encuentra nada. Las cotizaciones
+// solo se filtran/muestran en la pestaña Cotizaciones. "Pausado" (D32) sí es un estado
+// real y filtrable, distinto de "en curso".
 const ESTADOS: Array<{ valor: EstadoItemVista; etiqueta: string }> = [
   { valor: 'en curso', etiqueta: 'En curso' },
+  { valor: 'pausado', etiqueta: 'Pausado' },
   { valor: 'terminado', etiqueta: 'Terminado' },
-  { valor: 'cotizacion', etiqueta: 'Cotizacion' },
 ];
 
 /** Formas disponibles del grafico semanal. La linea de equilibrio y el marcador de
@@ -77,27 +87,35 @@ function sumarSemanas(semana: string, cantidad: number): string {
 
 interface Props {
   contexto: Contexto;
-  onParametrosCambiados: (porcentaje: number) => void;
   /** Compartido con Detalle por proyecto y Resumen trimestral (a pedido del usuario). */
   filtro: FiltroVista;
   onCambiarFiltro: (actualizar: (previo: FiltroVista) => FiltroVista) => void;
+  /** N° de presupuesto / Nombre / Cliente (a pedido del usuario), compartido con Detalle por proyecto. */
+  filtroProyecto: FiltroProyecto;
+  onCambiarFiltroProyecto: (actualizar: (previo: FiltroProyecto) => FiltroProyecto) => void;
+  /** Selector de Vista, mostrado al lado de Filtros (a pedido del usuario). */
+  vista: VistaTablero;
+  onCambiarVista: (vista: VistaTablero) => void;
 }
 
-export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambiarFiltro }: Props) {
-  const guardado = contexto.parametros.objetivoHorasSemana;
-  const [objetivo, setObjetivo] = useState<number>(guardado);
-  const [texto, setTexto] = useState<string>(String(guardado));
+export function VistaSemanal({
+  contexto,
+  filtro,
+  onCambiarFiltro,
+  filtroProyecto,
+  onCambiarFiltroProyecto,
+  vista,
+  onCambiarVista,
+}: Props) {
+  // Se edita solo desde Parametros (Datos): tenerlo tambien acá era redundante (a
+  // pedido del usuario). El valor guardado ya llega actualizado por la misma cadena de
+  // recarga que usa el resto del contexto.
+  const objetivo = contexto.parametros.objetivoHorasSemana;
   const [tipoGrafico, setTipoGrafico] = useState<TipoGrafico>('apiladas');
   const [datos, setDatos] = useState<RespuestaSemanal | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
-  const [guardando, setGuardando] = useState(false);
   const peticion = useRef(0);
-
-  useEffect(() => {
-    setObjetivo(guardado);
-    setTexto(String(guardado));
-  }, [guardado]);
 
   const recargar = useCallback(async () => {
     const propia = ++peticion.current;
@@ -126,28 +144,6 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
   }, [recargar]);
   useAutoRefresh(recargar);
 
-  const aplicarTexto = (): void => {
-    const valor = Number(texto.replace(',', '.'));
-    if (!Number.isFinite(valor) || valor < 0) {
-      setTexto(String(objetivo));
-      return;
-    }
-    setObjetivo(valor);
-  };
-
-  const persistir = async (): Promise<void> => {
-    setGuardando(true);
-    try {
-      const { parametros } = await guardarObjetivo(objetivo);
-      onParametrosCambiados(parametros.objetivoHorasSemana);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setGuardando(false);
-    }
-  };
-
   const filas = useMemo(
     () =>
       (datos?.semanas ?? []).map((s) => ({
@@ -158,17 +154,79 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
   );
 
   const semanaActualEnRango = filas.some((f) => f.esSemanaActual);
-  const promedioObjetivo =
-    filas.length === 0 ? 0 : filas.reduce((t, f) => t + f.objetivoHoras, 0) / filas.length;
   const proporcionMedia =
     filas.length === 0 ? 1 : filas.reduce((t, f) => t + f.proporcionFiltrada, 0) / filas.length;
   const hayCotizaciones = filas.some((f) => f.horasCotizaciones > 0.01);
-  const sinCambiosPorGuardar = objetivo === guardado;
   const prorrateado = datos?.objetivoProrrateado === true;
+
+  // Filtros sincronizados entre si (a pedido del usuario): Subarea se acota por el
+  // Area elegida, y N° de presupuesto / Nombre / Cliente por Area/Subarea/Estado
+  // elegidos (y entre si: elegir un Cliente acota los Nombres y N° disponibles).
+  const subareasDisponibles = useMemo(
+    () => subareasFiltradas(contexto.opciones, filtro),
+    [contexto.opciones, filtro.areas],
+  );
+  const numerosDisponibles = useMemo(
+    () => numerosPresupuestoFiltrados(contexto.opciones, filtro, filtroProyecto),
+    [contexto.opciones, filtro.areas, filtro.subareas, filtro.estados, filtroProyecto],
+  );
+  const nombresDisponibles = useMemo(
+    () => nombresFiltrados(contexto.opciones, filtro, filtroProyecto),
+    [contexto.opciones, filtro.areas, filtro.subareas, filtro.estados, filtroProyecto],
+  );
+  const clientesDisponibles = useMemo(
+    () => clientesFiltrados(contexto.opciones, filtro, filtroProyecto),
+    [contexto.opciones, filtro.areas, filtro.subareas, filtro.estados, filtroProyecto],
+  );
+
+  // Si al acotar las opciones alguna seleccion previa deja de ser valida, se descarta
+  // (si no, quedaria "elegida" pero invisible en la lista, sin forma facil de sacarla).
+  useEffect(() => {
+    const validas = new Set(subareasDisponibles.map((s) => s.valor));
+    const podada = filtro.subareas.filter((s) => validas.has(s));
+    if (podada.length !== filtro.subareas.length) {
+      onCambiarFiltro((f) => ({ ...f, subareas: podada }));
+    }
+  }, [subareasDisponibles]);
+
+  useEffect(() => {
+    const validos = new Set(numerosDisponibles.map((o) => o.valor));
+    const podados = filtroProyecto.numerosPresupuesto.filter((v) => validos.has(v));
+    if (podados.length !== filtroProyecto.numerosPresupuesto.length) {
+      onCambiarFiltroProyecto((f) => ({ ...f, numerosPresupuesto: podados }));
+    }
+  }, [numerosDisponibles]);
+
+  useEffect(() => {
+    const validos = new Set(nombresDisponibles.map((o) => o.valor));
+    const podados = filtroProyecto.nombres.filter((v) => validos.has(v));
+    if (podados.length !== filtroProyecto.nombres.length) {
+      onCambiarFiltroProyecto((f) => ({ ...f, nombres: podados }));
+    }
+  }, [nombresDisponibles]);
+
+  useEffect(() => {
+    const validos = new Set(clientesDisponibles.map((o) => o.valor));
+    const podados = filtroProyecto.clientes.filter((v) => validos.has(v));
+    if (podados.length !== filtroProyecto.clientes.length) {
+      onCambiarFiltroProyecto((f) => ({ ...f, clientes: podados }));
+    }
+  }, [clientesDisponibles]);
+
+  // Los itemIds efectivos (los que de verdad se mandan al motor) son enteramente
+  // derivados de N°/Nombre/Cliente: se recalculan cada vez que cambia cualquiera de
+  // los tres, o el recorte de Area/Subarea/Estado.
+  useEffect(() => {
+    const nuevos = itemIdsPorFiltroProyecto(contexto.opciones, filtro, filtroProyecto);
+    const igual =
+      nuevos.length === filtro.itemIds.length && new Set(nuevos).size === new Set([...nuevos, ...filtro.itemIds]).size;
+    if (!igual) onCambiarFiltro((f) => ({ ...f, itemIds: nuevos }));
+  }, [contexto.opciones, filtro.areas, filtro.subareas, filtro.estados, filtroProyecto]);
 
   return (
     <>
-      <section className="panel">
+      <SelectorVista vista={vista} onCambiarVista={onCambiarVista} />
+      <section className="panel panel-filtros">
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
           <SelectorMultiple
@@ -179,7 +237,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
           />
           <SelectorMultiple
             etiqueta="Subarea"
-            opciones={contexto.opciones.subareas}
+            opciones={subareasDisponibles}
             seleccion={filtro.subareas}
             onCambio={(subareas) => onCambiarFiltro((f) => ({ ...f, subareas }))}
             anchoMinimo={230}
@@ -193,12 +251,29 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
             anchoMinimo={170}
           />
           <SelectorMultiple
-            etiqueta="Proyecto"
-            opciones={contexto.opciones.items}
-            seleccion={filtro.itemIds}
-            onCambio={(itemIds) => onCambiarFiltro((f) => ({ ...f, itemIds }))}
+            etiqueta="N° presupuesto"
+            opciones={numerosDisponibles}
+            seleccion={filtroProyecto.numerosPresupuesto}
+            onCambio={(numerosPresupuesto) => onCambiarFiltroProyecto((f) => ({ ...f, numerosPresupuesto }))}
             textoVacio="Todos"
-            anchoMinimo={230}
+            anchoMinimo={150}
+          />
+          <SelectorMultiple
+            etiqueta="Proyecto"
+            opciones={nombresDisponibles}
+            seleccion={filtroProyecto.nombres}
+            onCambio={(nombres) => onCambiarFiltroProyecto((f) => ({ ...f, nombres }))}
+            textoVacio="Todos"
+            anchoMinimo={200}
+            anchoMaximo={200}
+          />
+          <SelectorMultiple
+            etiqueta="Cliente"
+            opciones={clientesDisponibles}
+            seleccion={filtroProyecto.clientes}
+            onCambio={(clientes) => onCambiarFiltroProyecto((f) => ({ ...f, clientes }))}
+            textoVacio="Todos"
+            anchoMinimo={170}
           />
 
           <div className="campo" style={{ minWidth: 145 }}>
@@ -220,54 +295,10 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
             />
           </div>
 
-          <div className="campo equilibrio" style={{ minWidth: 290 }}>
-            <label htmlFor="objetivo">Objetivo de horas ocupadas</label>
-            <div className="entrada">
-              <input
-                id="objetivo"
-                type="number"
-                min={0}
-                step={10}
-                value={texto}
-                onChange={(e) => setTexto(e.target.value)}
-                onBlur={aplicarTexto}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') aplicarTexto();
-                }}
-              />
-              <span className="signo">h/semana</span>
-              <button
-                type="button"
-                className="boton-primario"
-                onClick={() => void persistir()}
-                disabled={guardando || sinCambiosPorGuardar}
-                title={
-                  sinCambiosPorGuardar
-                    ? 'El valor actual ya esta guardado'
-                    : 'Guardar este objetivo como el valor del modelo'
-                }
-              >
-                {guardando ? 'Guardando...' : 'Guardar'}
-              </button>
-            </div>
-            <span className="equivalencia">
-              {prorrateado ? (
-                <>
-                  Filtro activo: el objetivo se prorratea al{' '}
-                  {(proporcionMedia * 100).toFixed(0)} % de la capacidad de la empresa, o sea{' '}
-                  {horas.format(promedioObjetivo)} h/semana en promedio
-                </>
-              ) : (
-                <>Objetivo para toda la empresa, igual en todas las semanas</>
-              )}
-              {!sinCambiosPorGuardar && ` · guardado: ${horas.format(guardado)} h`}
-            </span>
-          </div>
-
           <button
             type="button"
             className="enlace-tenue"
-            onClick={() =>
+            onClick={() => {
               onCambiarFiltro(() => ({
                 areas: [],
                 subareas: [],
@@ -275,8 +306,9 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
                 estados: [],
                 desde: sumarSemanas(contexto.semanaActual, -26),
                 hasta: sumarSemanas(contexto.semanaActual, 52),
-              }))
-            }
+              }));
+              onCambiarFiltroProyecto(() => FILTRO_PROYECTO_VACIO);
+            }}
           >
             Restablecer filtros
           </button>
@@ -287,37 +319,10 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
 
       {datos !== null && (
         <>
-          <div className="tarjetas">
-            <Tarjeta
-              etiqueta="Horas por vender"
-              valor={datos.kpis.horasPorVender}
-              nota="Capacidad libre en el periodo filtrado"
-            />
-            <Tarjeta
-              etiqueta="Horas ocupadas"
-              valor={datos.kpis.horasOcupadas}
-              nota={`${horasFinas.format(datos.kpis.porcentajeOcupacion)} % de la capacidad`}
-            />
-            <Tarjeta
-              etiqueta="Capacidad total"
-              valor={datos.kpis.capacidadTotal}
-              nota={`${datos.kpis.semanasConsideradas} semanas`}
-            />
-            <Tarjeta
-              etiqueta="Horas p/ vender y llegar al objetivo"
-              valor={datos.kpis.horasFaltantesParaObjetivo}
-              nota={
-                datos.kpis.semanasBajoObjetivo > 0
-                  ? `${datos.kpis.semanasBajoObjetivo} de ${datos.kpis.semanasConsideradas} semanas bajo el objetivo`
-                  : 'Todas las semanas alcanzan el objetivo'
-              }
-              aviso={datos.kpis.horasFaltantesParaObjetivo > 0}
-            />
-          </div>
-
-          <section className="panel">
-            <h2>Horas ocupadas vs. horas disponibles, por semana</h2>
-            <div className="cuerpo" style={{ paddingBottom: 4 }}>
+          <div className="fila-resumen">
+            <section className="panel panel-grafico">
+              <h2>Horas ocupadas vs. horas disponibles, por semana</h2>
+              <div className="cuerpo" style={{ paddingBottom: 4 }}>
               <div className="barra-vista" style={{ marginBottom: 14 }}>
                 <div className="campo" style={{ minWidth: 0 }}>
                   <label>Tipo de grafico</label>
@@ -335,7 +340,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
                     ))}
                   </div>
                 </div>
-                <span style={{ fontSize: 12.5, color: 'var(--texto-tenue)', paddingBottom: 8 }}>
+                <span style={{ fontSize: 16, color: 'var(--texto-tenue)', paddingBottom: 8 }}>
                   {TIPOS_GRAFICO.find((t) => t.id === tipoGrafico)?.ayuda}
                 </span>
               </div>
@@ -345,20 +350,20 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
                     <CartesianGrid stroke="var(--borde)" vertical={false} />
                     <XAxis
                       dataKey="etiqueta"
-                      tick={{ fontSize: 11, fill: 'var(--texto-suave)' }}
+                      tick={{ fontSize: 14, fill: 'var(--texto-suave)' }}
                       stroke="var(--borde-fuerte)"
                       interval="preserveStartEnd"
                       minTickGap={16}
                     />
                     <YAxis
-                      tick={{ fontSize: 11, fill: 'var(--texto-suave)' }}
+                      tick={{ fontSize: 14, fill: 'var(--texto-suave)' }}
                       stroke="var(--borde-fuerte)"
                       tickFormatter={(v: number) => horas.format(v)}
                       label={{
                         value: 'horas',
                         angle: -90,
                         position: 'insideLeft',
-                        style: { fontSize: 11, fill: 'var(--texto-tenue)' },
+                        style: { fontSize: 14, fill: 'var(--texto-tenue)' },
                       }}
                     />
                     <Tooltip content={<Globo />} />
@@ -436,7 +441,7 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
                         label={{
                           value: 'semana en curso',
                           position: 'insideTopRight',
-                          style: { fontSize: 11, fill: 'var(--semana-actual)' },
+                          style: { fontSize: 14, fill: 'var(--semana-actual)' },
                         }}
                       />
                     )}
@@ -480,8 +485,47 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
                 Semana en curso
               </span>
             </div>
-          </section>
+            </section>
 
+            <div className="tarjetas">
+              <Tarjeta
+                etiqueta="Horas por vender"
+                valor={datos.kpis.horasPorVender}
+                nota="Capacidad libre en el periodo filtrado"
+              />
+              <Tarjeta
+                etiqueta="Horas ocupadas"
+                valor={datos.kpis.horasOcupadas}
+                nota={`${horasFinas.format(datos.kpis.porcentajeOcupacion)} % de la capacidad`}
+              />
+              <Tarjeta
+                etiqueta="Capacidad total"
+                valor={datos.kpis.capacidadTotal}
+                nota={`${datos.kpis.semanasConsideradas} semanas`}
+              />
+              <Tarjeta
+                etiqueta="Horas p/ vender y llegar al objetivo"
+                valor={datos.kpis.horasFaltantesParaObjetivo}
+                nota={
+                  datos.kpis.semanasBajoObjetivo > 0
+                    ? `${datos.kpis.semanasBajoObjetivo} de ${datos.kpis.semanasConsideradas} semanas bajo el objetivo`
+                    : 'Todas las semanas alcanzan el objetivo'
+                }
+                aviso={datos.kpis.horasFaltantesParaObjetivo > 0}
+              />
+              <Tarjeta
+                etiqueta="Eficiencia del proyecto"
+                valor={datos.kpis.eficienciaProyecto}
+                unidad="%"
+                formatoValor={(v) => horasFinas.format(v)}
+                nota={
+                  datos.kpis.eficienciaProyecto === null
+                    ? 'Filtrá un unico proyecto con avance cargado'
+                    : 'Hs presupuestadas / hs finales estimadas'
+                }
+              />
+            </div>
+          </div>
         </>
       )}
 
@@ -494,20 +538,24 @@ export function VistaSemanal({ contexto, onParametrosCambiados, filtro, onCambia
 
 interface PropsTarjeta {
   etiqueta: string;
-  valor: number;
+  /** `null` cuando el dato no aplica (ej. Eficiencia sin un unico proyecto filtrado). */
+  valor: number | null;
   unidad?: string;
   nota?: string;
   aviso?: boolean;
   enteroSinUnidad?: boolean;
+  formatoValor?: (valor: number) => string;
 }
 
-function Tarjeta({ etiqueta, valor, unidad, nota, aviso, enteroSinUnidad }: PropsTarjeta) {
+function Tarjeta({ etiqueta, valor, unidad, nota, aviso, enteroSinUnidad, formatoValor }: PropsTarjeta) {
   return (
     <div className={aviso === true ? 'tarjeta aviso' : 'tarjeta'}>
       <div className="etiqueta">{etiqueta}</div>
       <div className="valor">
-        {horas.format(valor)}
-        <span className="unidad">{unidad ?? (enteroSinUnidad === true ? '' : 'h')}</span>
+        {valor === null ? '—' : (formatoValor ?? horas.format)(valor)}
+        {valor !== null && (
+          <span className="unidad">{unidad ?? (enteroSinUnidad === true ? '' : 'h')}</span>
+        )}
       </div>
       {nota !== undefined && <div className="nota">{nota}</div>}
     </div>

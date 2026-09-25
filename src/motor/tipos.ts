@@ -53,6 +53,19 @@ export interface ExcepcionSemanal {
 // Proyectos confirmados y cotizaciones
 // ---------------------------------------------------------------------------
 
+/**
+ * Pausa de un proyecto (D32): mientras esta pausado, el proyecto no consume capacidad
+ * ni cuenta atraso de deadline (es "como si estuviera terminado"), y al reanudarse
+ * retoma exactamente con las horas que le quedaban pendientes, sin perder nada. Un
+ * proyecto puede pausarse y reanudarse varias veces: `hasta` es `null` mientras la
+ * pausa sigue activa (todavia no se reanudo).
+ */
+export interface Pausa {
+  id: string;
+  desde: ISODate;
+  hasta: ISODate | null;
+}
+
 export interface Proyecto {
   id: string;
   nombre: string;
@@ -84,6 +97,17 @@ export interface Proyecto {
    */
   porcentajeAvance: number | null; // escala 0 a 100, no 0 a 1
   horasConsumidas: number | null;
+  /**
+   * Hs a facturar solicitadas por areas de servicio, en % (0 a 100). Al igual que
+   * porcentajeAvance/horasConsumidas, no participa de ningun calculo del motor: es
+   * puramente informativo (Detalle por proyecto, columna "Facturacion").
+   */
+  porcentajeFacturacion: number | null;
+  /** Cuando cambio por ultima vez `porcentajeFacturacion` (no cuando se guardo el
+   *  formulario de seguimiento en general). `null` si nunca se cargo. */
+  facturacionModificadoEn: string | null;
+  /** Historial de pausas (D32). Vacio si nunca se pauso. Ver `Pausa`. */
+  pausas: readonly Pausa[];
 }
 
 export type EstadoCotizacion =
@@ -111,8 +135,6 @@ export interface Cotizacion {
   /** Fecha limite / fecha estimada de entrega solicitada por el cliente. */
   fechaDeadline: ISODate | null;
   pesoPrioridad: number | null;
-  /** Probabilidad de ingreso en %. NUNCA pondera las horas del calculo estandar (seccion 15). */
-  probabilidadIngreso: number | null;
   estado: EstadoCotizacion;
   observaciones: string | null;
   /** Id del proyecto creado al convertirla (seccion 13). */
@@ -163,6 +185,13 @@ export interface Parametros {
    * prorratea en proporcion a la capacidad de lo filtrado sobre la capacidad total.
    */
   objetivoHorasSemana: number;
+  /**
+   * Objetivo de horas ocupadas por trimestre fiscal (seccion 20.5, a pedido del
+   * usuario): un valor propio, independiente del semanal (no se deriva multiplicando
+   * por la cantidad de semanas). Mismo criterio de prorrateo por Area/Subarea que el
+   * semanal, pero calculado a nivel trimestre.
+   */
+  objetivoHorasTrimestre: number;
   /** Cantidad de semanas hacia adelante que proyecta el motor. */
   horizonteSemanas: number;
 }
@@ -175,6 +204,7 @@ export const PARAMETROS_INICIALES: Parametros = {
   eficienciaBase: 1,
   jornadaEstandarSemanal: 45,
   objetivoHorasSemana: 680,
+  objetivoHorasTrimestre: 8840,
   horizonteSemanas: 52,
 };
 

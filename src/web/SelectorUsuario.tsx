@@ -60,7 +60,7 @@ export function SelectorUsuario({ onListo }: { onListo: (usuario: UsuarioActivo)
     <div className="fondo-modal" role="dialog" aria-modal="true">
       <div className="modal">
         <h3>Ingresá tu usuario</h3>
-        {error !== null && <p style={{ color: 'var(--alerta)', fontSize: 13 }}>{error}</p>}
+        {error !== null && <p style={{ color: 'var(--alerta)', fontSize: 16.5 }}>{error}</p>}
         {cargando ? (
           <p style={{ color: 'var(--texto-tenue)' }}>Cargando...</p>
         ) : !agregandoUsuario ? (

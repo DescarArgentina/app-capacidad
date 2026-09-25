@@ -28,6 +28,7 @@ import {
   diasHabilesDeSemanaEn,
   diferenciaEnDias,
   lunesDe,
+  restarIntervalos,
   semanasEntre,
   sumarDias,
   type Rango,
@@ -45,7 +46,7 @@ import {
   factorEstacionalAplicable,
   type FactorEstacional,
 } from './estacional';
-import type { Asignacion, Colaborador, DatosModelo, ISODate, SemanaISO } from './tipos';
+import type { Asignacion, Colaborador, DatosModelo, ISODate, Pausa, SemanaISO } from './tipos';
 
 /** Tolerancia para comparar horas: evita el ruido del punto flotante. */
 const EPS = 1e-9;
@@ -112,6 +113,10 @@ export interface ResultadoItem {
   horasPresupuestadas: number | null;
   porcentajeAvance: number | null;
   horasConsumidas: number | null;
+  porcentajeFacturacion: number | null;
+  facturacionModificadoEn: string | null;
+  /** Historial de pausas (D32; solo proyectos, siempre vacio en cotizaciones). */
+  pausas: readonly Pausa[];
 }
 
 export interface SemanaDeColaborador {
@@ -187,12 +192,17 @@ export interface ResultadoMotor {
 interface AsignacionPreparada {
   itemId: string;
   colaboradorId: string;
-  /** Vigencia efectiva: la de la asignación recortada por la ventana del item. */
-  rango: Rango;
   /**
-   * Vigencia declarada: igual que `rango`, pero SIN el recorte por el fin (real o
-   * estimado) del item. Sirve para detectar si esta asignación alguna vez compartió
-   * fecha con otra de la misma persona que ya concluyó (D18, caso Shapecorp/PRODISMO).
+   * Vigencia efectiva: la de la asignación recortada por los tramos activos del item
+   * (D20 más pausas, D32). Varios tramos porque una pausa en el medio corta la vigencia
+   * en dos (o mas) pedazos separados por el hueco de la pausa.
+   */
+  rangos: Rango[];
+  /**
+   * Vigencia declarada: igual que la efectiva, pero SIN el recorte por el fin (real o
+   * estimado) del item, ni por sus pausas. Sirve para detectar si esta asignación
+   * alguna vez compartió fecha con otra de la misma persona que ya concluyó (D18, caso
+   * Shapecorp/PRODISMO).
    */
   rangoDeclarado: Rango;
   /** Peso en escala 0 a 1. `null` = sin peso, o sea dedicación exclusiva (D18). */
@@ -224,6 +234,27 @@ interface EstadoItem {
 /** Ventana en la que el item consume capacidad. Un proyecto terminado cierra en su fin real (D20). */
 function ventanaItem(item: ItemPlanificable): Rango {
   return { desde: item.fechaInicio, hasta: item.fechaFinReal };
+}
+
+/**
+ * Tramos en los que el item realmente consume capacidad: la ventana general (D20)
+ * menos sus pausas (D32). Sin pausas, es exactamente `[ventanaItem(item)]` — el
+ * comportamiento de siempre, sin cambios.
+ */
+function ventanasActivas(item: ItemPlanificable): Rango[] {
+  return restarIntervalos(
+    ventanaItem(item),
+    item.pausas.map((p) => ({ desde: p.desde, hasta: p.hasta })),
+  );
+}
+
+/** Dias habiles de la semana en los que el item esta activo (no pausado). */
+function diasHabilesActivosDeSemana(semana: SemanaISO, item: ItemPlanificable): ISODate[] {
+  const dias: ISODate[] = [];
+  for (const rango of ventanasActivas(item)) {
+    dias.push(...diasHabilesDeSemanaEn(semana, rango));
+  }
+  return dias;
 }
 
 function dentroDeRango(dia: ISODate, rango: Rango): boolean {
@@ -373,18 +404,28 @@ export function calcular(
   const capacidad = new Map<string, DetalleCapacidadSemanal>();
   for (const colaborador of datos.colaboradores) {
     for (const semana of semanas) {
-      capacidad.set(
-        claveAusencia(colaborador.id, semana),
-        calcularCapacidadSemanal({
-          colaborador,
-          semana,
-          ausencia: indices.ausencias.get(claveAusencia(colaborador.id, semana)),
-          horasExcepcion: indices.excepciones.get(semana) ?? 0,
-          parametros: datos.parametros,
-          semanaActual,
-          factorEstacional: factorEstacionalAplicable(factores, colaborador, semana),
-        }),
-      );
+      const detalle = calcularCapacidadSemanal({
+        colaborador,
+        semana,
+        ausencia: indices.ausencias.get(claveAusencia(colaborador.id, semana)),
+        horasExcepcion: indices.excepciones.get(semana) ?? 0,
+        parametros: datos.parametros,
+        semanaActual,
+        factorEstacional: factorEstacionalAplicable(factores, colaborador, semana),
+      });
+      capacidad.set(claveAusencia(colaborador.id, semana), detalle);
+
+      // Ausencia + feriado no deberian poder superar las horas normales de la persona
+      // esa semana (a pedido del usuario): se puede llegar a 0, pero no pasarse. Hoy la
+      // formula de D7 solo clampea en silencio (`Math.max(0, netas)`); esto avisa
+      // cuando el clamp realmente entro en juego, sin cambiar el calculo en si.
+      if (detalle.horasAusencia + detalle.horasFeriado > detalle.horasBase + EPS) {
+        avisos.push(
+          `${colaborador.nombre} tiene ${(detalle.horasAusencia + detalle.horasFeriado).toFixed(1)} h de ` +
+            `ausencia/feriado cargadas en la semana del ${semana}, mas de las ${detalle.horasBase.toFixed(1)} h ` +
+            `que tiene esa semana.`,
+        );
+      }
     }
   }
 
@@ -441,7 +482,7 @@ export function calcular(
     /** Días hábiles de esta semana en los que cada item está activo. */
     const diasActivosPorItem = new Map<string, ISODate[]>();
     for (const item of escenario.items) {
-      const dias = diasHabilesDeSemanaEn(semana, ventanaItem(item));
+      const dias = diasHabilesActivosDeSemana(semana, item);
       if (dias.length > 0) diasActivosPorItem.set(item.id, dias);
     }
 
@@ -477,7 +518,7 @@ export function calcular(
 
       for (const dia of detalle.diasActivos) {
         const activas = asignaciones.filter((p) => {
-          if (!dentroDeRango(dia, p.rango)) return false;
+          if (!p.rangos.some((r) => dentroDeRango(dia, r))) return false;
           const estado = estados.get(p.itemId);
           // Un item que ya cubrió sus horas deja de consumir: su capacidad vuelve al pool.
           return estado !== undefined && estado.horasRestantes > EPS;
@@ -768,19 +809,17 @@ function prepararAsignaciones(
     const item = itemPorId.get(itemId);
     if (item === undefined) continue;
 
-    const rango = interseccion(
-      { desde: asignacion.fechaDesde, hasta: asignacion.fechaHasta },
-      ventanaItem(item),
-    );
-    // Sin el recorte por el fin del item: sigue "declarada" aunque el item ya haya
-    // concluido, para poder distinguir eso de una asignacion que jamas compartio nada.
-    const rangoDeclarado = interseccion(
-      { desde: asignacion.fechaDesde, hasta: asignacion.fechaHasta },
-      { desde: item.fechaInicio, hasta: null },
-    );
+    const rangoAsignacion = { desde: asignacion.fechaDesde, hasta: asignacion.fechaHasta };
+    // Un tramo por cada ventana activa del item: si hay una pausa en el medio, la
+    // vigencia de la asignacion queda partida en dos (o mas) pedazos (D32).
+    const rangos = ventanasActivas(item).map((v) => interseccion(rangoAsignacion, v));
+    // Sin el recorte por el fin del item ni por sus pausas: sigue "declarada" aunque el
+    // item ya haya concluido, para poder distinguir eso de una asignacion que jamas
+    // compartio nada.
+    const rangoDeclarado = interseccion(rangoAsignacion, { desde: item.fechaInicio, hasta: null });
 
-    const peso = resolverPeso(asignacion, item, rango, semanas, horasPorDia, avisos);
-    preparadas.push({ itemId, colaboradorId: asignacion.colaboradorId, rango, rangoDeclarado, peso });
+    const peso = resolverPeso(asignacion, item, rangos, semanas, horasPorDia, avisos);
+    preparadas.push({ itemId, colaboradorId: asignacion.colaboradorId, rangos, rangoDeclarado, peso });
   }
 
   return preparadas;
@@ -789,7 +828,7 @@ function prepararAsignaciones(
 function resolverPeso(
   asignacion: Asignacion,
   item: ItemPlanificable,
-  rango: Rango,
+  rangos: readonly Rango[],
   semanas: readonly SemanaISO[],
   horasPorDia: (colaboradorId: string, semana: SemanaISO) => number,
   avisos: string[],
@@ -797,7 +836,7 @@ function resolverPeso(
   if (asignacion.modo === 'porcentaje') return asignacion.pesoDedicacion;
 
   const horas = asignacion.horasAsignadas ?? 0;
-  const disponible = capacidadEnRango(asignacion.colaboradorId, rango, semanas, horasPorDia);
+  const disponible = capacidadEnRango(asignacion.colaboradorId, rangos, semanas, horasPorDia);
   if (disponible <= EPS) {
     avisos.push(
       `La asignacion cargada en horas de "${item.nombre}" no se puede convertir a dedicacion: ` +
@@ -815,18 +854,19 @@ function resolverPeso(
   return peso;
 }
 
-/** Capacidad efectiva de una persona dentro de un rango, sumando día hábil por día hábil. */
+/** Capacidad efectiva de una persona dentro de uno o mas tramos, sumando día hábil por día hábil. */
 function capacidadEnRango(
   colaboradorId: string,
-  rango: Rango,
+  rangos: readonly Rango[],
   semanas: readonly SemanaISO[],
   horasPorDia: (colaboradorId: string, semana: SemanaISO) => number,
 ): number {
   let total = 0;
   for (const semana of semanas) {
-    const dias = diasHabilesDeSemanaEn(semana, rango);
-    if (dias.length === 0) continue;
-    total += horasPorDia(colaboradorId, semana) * dias.length;
+    let dias = 0;
+    for (const rango of rangos) dias += diasHabilesDeSemanaEn(semana, rango).length;
+    if (dias === 0) continue;
+    total += horasPorDia(colaboradorId, semana) * dias;
   }
   return total;
 }
@@ -1000,6 +1040,9 @@ function armarResultadoItem(estado: EstadoItem): ResultadoItem {
     horasPresupuestadas: item.horasPresupuestadas,
     porcentajeAvance: item.porcentajeAvance,
     horasConsumidas: item.horasConsumidas,
+    porcentajeFacturacion: item.porcentajeFacturacion,
+    facturacionModificadoEn: item.facturacionModificadoEn,
+    pausas: item.pausas,
   };
 }
 
@@ -1018,7 +1061,7 @@ function acumuladoHasta(estado: EstadoItem, fecha: ISODate): number {
     }
     if (diferenciaEnDias(s.semana, fecha) < 0) break; // la semana arranca después
     const diasHastaFecha = diasHabilesDeSemanaEn(s.semana, { desde: null, hasta: fecha }).length;
-    const diasDeLaSemana = diasHabilesDeSemanaEn(s.semana, ventanaItem(estado.item)).length;
+    const diasDeLaSemana = diasHabilesActivosDeSemana(s.semana, estado.item).length;
     const fraccion = diasDeLaSemana === 0 ? 0 : Math.min(1, diasHastaFecha / diasDeLaSemana);
     total += s.horasTotales * fraccion;
   }

@@ -1,11 +1,13 @@
 /**
  * Factor estacional (seccion 9). Lo calcula el sistema; NUNCA se carga a mano.
  *
- * Implementa D8 (revisado a pedido del usuario, sin ponderacion):
+ * Implementa D8 (revisado a pedido del usuario, sin ponderacion, y revisado de nuevo para
+ * excluir los feriados del historico — ver mas abajo):
  *  - Agregacion por Area / Subarea y numero de trimestre (1..4), para poder proyectar
  *    "los terceros trimestres suelen tener mas licencias" sobre un tercer trimestre futuro.
  *  - Se compara, en las semanas ya transcurridas, las horas efectivamente disponibles
- *    (netas de licencias, ausencias, feriados y horas extra) contra las horas base teoricas.
+ *    (netas de licencias, ausencias y horas extra — los feriados NO participan, ver abajo)
+ *    contra las horas base teoricas.
  *  - El factor aplicable es directamente ese cociente historico, sin importar cuantas
  *    semanas de historia (`n`) lo respalden. Si todavia no hay ninguna semana de
  *    historia, el factor es el neutro 1.00 (no hay dato con el que calcular otra cosa).
@@ -22,7 +24,6 @@ import {
   horasBaseSemana,
   horasNetasSemana,
   type IndiceAusencias,
-  type IndiceExcepciones,
 } from './capacidad';
 import type { Colaborador, DatosModelo, SemanaISO } from './tipos';
 
@@ -74,11 +75,15 @@ interface Acumulador {
  *
  * Solo mira semanas **anteriores** a la semana en curso: las semanas transcurridas son las
  * unicas que tienen datos reales con los que medir el patron.
+ *
+ * No recibe las excepciones (feriados): son un dato fijo y conocido de antemano, que ya se
+ * descuenta exacto en su semana especifica en otra parte del motor, y no deben deformar el
+ * patron de ausencias reales que este factor intenta proyectar (revision de D8/D15).
  */
 export function calcularFactoresEstacionales(
   datos: DatosModelo,
   semanaActual: SemanaISO,
-  indices: { ausencias: IndiceAusencias; excepciones: IndiceExcepciones },
+  indices: { ausencias: IndiceAusencias },
 ): TablaFactoresEstacionales {
   const acumuladores = new Map<string, Acumulador>();
   const semanaTope = lunesDe(semanaActual);
@@ -92,7 +97,6 @@ export function calcularFactoresEstacionales(
 
   for (const semana of semanas) {
     const numeroTrimestre = numeroTrimestreDe(semana);
-    const horasExcepcion = indices.excepciones.get(semana) ?? 0;
 
     for (const colaborador of datos.colaboradores) {
       if (!estaActivoEnSemana(colaborador, semana)) continue;
@@ -101,13 +105,13 @@ export function calcularFactoresEstacionales(
       if (horasBase <= 0) continue;
 
       const ausencia = indices.ausencias.get(claveAusencia(colaborador.id, semana));
-      const horasNetas = horasNetasSemana(
-        colaborador,
-        semana,
-        ausencia,
-        horasExcepcion,
-        datos.parametros,
-      );
+      // Los feriados quedan afuera del cociente historico (a pedido del usuario, revision
+      // de D8/D15): son un dato fijo y conocido de antemano, que ya se descuenta exacto en
+      // su semana especifica (`horasFeriadoSemana`, mas abajo en el motor). Si entraran aca
+      // tambien, su efecto puntual de una semana se untaria sobre todas las semanas del
+      // trimestre, deformando el patron que el factor intenta capturar (el de ausencias
+      // reales, que si es incierto y vale la pena proyectar).
+      const horasNetas = horasNetasSemana(colaborador, semana, ausencia, 0, datos.parametros);
 
       // Se acumula en la clave especifica (area + subarea) y tambien a nivel area,
       // para tener un factor de respaldo cuando una subarea todavia no tiene historia propia.

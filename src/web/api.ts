@@ -5,6 +5,7 @@
 
 import type { AlertaSobreasignacion } from '../motor/motor';
 import type { Parametros } from '../motor/tipos';
+import type { CambiosSeguimientoProyecto } from '../servidor/crud';
 import { encabezadoUsuario } from './usuario';
 import type {
   FilaCotizacion,
@@ -12,6 +13,7 @@ import type {
   FilaGantt,
   FilaImpactoProyecto,
   FilaPivotFactor,
+  FilaSoloPool,
   FiltroGantt,
   FiltroVista,
   OpcionesDeFiltro,
@@ -26,7 +28,6 @@ export interface CotizacionListada {
   horasTotales: number;
   fechaInicio: string;
   fechaDeadline: string | null;
-  probabilidadIngreso: number | null;
   yaConvertida: boolean;
 }
 
@@ -122,13 +123,6 @@ export function traerVistaSemanal(args: {
   });
 }
 
-export function guardarObjetivo(horasSemana: number): Promise<{ parametros: Parametros }> {
-  return pedir<{ parametros: Parametros }>('/api/parametros', {
-    method: 'PUT',
-    body: JSON.stringify({ objetivoHorasSemana: horasSemana }),
-  });
-}
-
 export interface RespuestaProyectos {
   semanaActual: string;
   proyectos: FilaDetalleProyecto[];
@@ -145,6 +139,17 @@ export function traerVistaProyectos(args: {
   });
 }
 
+/** Edición puntual de % avance / hs consumidas, con doble click desde Detalle por proyecto. */
+export function actualizarSeguimientoProyecto(
+  id: string,
+  cambios: CambiosSeguimientoProyecto,
+): Promise<unknown> {
+  return pedir<unknown>(`/api/datos/proyectos/${id}/seguimiento`, {
+    method: 'PUT',
+    body: JSON.stringify(cambios),
+  });
+}
+
 export interface RespuestaTrimestral extends ResumenTrimestral {
   factorEstacionalPorArea: FilaPivotFactor[];
 }
@@ -153,6 +158,7 @@ export function traerVistaTrimestral(args: {
   filtro: FiltroVista;
   cotizacionesIncluidas: string[];
   hoy?: string;
+  objetivoHorasTrimestre?: number;
 }): Promise<RespuestaTrimestral> {
   return pedir<RespuestaTrimestral>('/api/vista/trimestral', {
     method: 'POST',
@@ -163,6 +169,7 @@ export function traerVistaTrimestral(args: {
 export interface RespuestaGantt {
   semanaActual: string;
   filas: FilaGantt[];
+  soloPool: FilaSoloPool[];
 }
 
 export function traerVistaGantt(args: { filtro: FiltroGantt; hoy?: string }): Promise<RespuestaGantt> {

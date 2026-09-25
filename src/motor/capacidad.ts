@@ -8,14 +8,17 @@
  *                          - horas_feriado
  *                          + horas_extra )
  *                        x eficiencia_base
- *                        x factor_estacional      <- solo semanas futuras sin datos cargados
+ *                        x factor_estacional      <- solo semanas futuras sin ausencia cargada
  *
  * y ademas:
  *  - D6: dias habiles lunes a viernes; los sabados trabajados entran como horas extra.
  *  - D14: las horas de un feriado se escalan segun la jornada semanal de cada persona
  *         respecto de la jornada estandar (un part-time no pierde 9 h por un feriado de 9 h).
- *  - D15: el factor estacional se aplica solo a semanas futuras que todavia NO tienen
- *         ausencias ni excepciones cargadas, para no descontar dos veces lo mismo.
+ *  - D15 (revisado a pedido del usuario): el factor estacional se aplica solo a semanas
+ *         futuras que todavia NO tienen una AUSENCIA cargada, para no descontar dos veces
+ *         lo mismo. Un feriado cargado ya no alcanza para suprimirlo: es un dato distinto,
+ *         fijo y conocido de antemano (se descuenta exacto en su semana, ver D14), que no
+ *         dice nada sobre si ademas hay una ausencia real esa semana.
  *  - Los descuentos se aplican siempre sobre horas, nunca sobre porcentajes.
  */
 
@@ -174,7 +177,11 @@ export interface DetalleCapacidadSemanal {
   eficienciaBase: number;
   factorEstacional: number;
   factorEstacionalAplicado: boolean;
-  /** `true` si la semana ya tiene ausencias o excepciones cargadas para esta persona. */
+  /**
+   * `true` si la semana ya tiene una ausencia real cargada para esta persona. Un feriado
+   * cargado NO cuenta (revision de D15, ver mas abajo): es un dato distinto, conocido de
+   * antemano, y no dice nada sobre si ademas hay una ausencia esa semana.
+   */
   tieneDatosCargados: boolean;
   /** `true` si la semana es posterior a la semana en curso. */
   esFutura: boolean;
@@ -212,7 +219,12 @@ export function calcularCapacidadSemanal(args: ArgsCapacidadSemanal): DetalleCap
   // La semana en curso cuenta como transcurrida: usa sus datos reales, sin factor estacional
   // (seccion 9: "los periodos ya transcurridos se calculan siempre con sus datos reales").
   const esFutura = diferenciaEnDias(semanaActual, semana) > 0;
-  const tieneDatosCargados = ausencia !== undefined || horasExcepcion > 0;
+  // Revision de D15 (a pedido del usuario): un feriado cargado NO alcanza para suprimir el
+  // factor estacional. El feriado es un dato fijo y conocido de antemano (ya se descuenta
+  // exacto arriba, en `horasFeriado`); no dice nada sobre si ademas hay una ausencia real
+  // esa semana, que es justamente lo que el factor estacional proyecta. Solo una ausencia
+  // real cargada evita "descontar dos veces lo mismo".
+  const tieneDatosCargados = ausencia !== undefined;
   const factorEstacionalAplicado = esFutura && !tieneDatosCargados;
   const factorEstacional = args.factorEstacional;
 

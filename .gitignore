@@ -13,7 +13,8 @@ dist/
 
 # Archivos de referencia del Power BI de origen (Excel, .pbix, DAX/M), usados solo
 # para validar la app contra el reporte anterior. No son codigo del programa.
-/Archivos power bi para validacion/
+# Viven en "No vigente/" (ver esa carpeta), fuera del arbol de la aplicacion.
+/No vigente/Archivos power bi para validacion/
 
 # Archivos temporales y del sistema
 *.log

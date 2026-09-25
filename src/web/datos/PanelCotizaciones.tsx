@@ -1,7 +1,7 @@
 /**
  * Alta y edición de cotizaciones (sección 21). Datos equivalentes a un proyecto, más
- * probabilidad de ingreso y estado. Las asignaciones potenciales (recursos) se cargan
- * desde la pestaña Cotizaciones, junto al resto del análisis (secciones 14 a 17).
+ * estado. Las asignaciones potenciales (recursos) se cargan desde la pestaña
+ * Cotizaciones, junto al resto del análisis (secciones 14 a 17).
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -11,15 +11,17 @@ import {
   borrarCotizacion,
   crearCotizacion,
   ErrorServidor,
+  revertirConversion,
   type CotizacionListada,
   type TodoLosDatos,
 } from './api';
+import { useRegistrarDeshacer } from '../deshacer';
 import { formatearFecha } from '../formato';
+import { SelectorUnico } from '../SelectorMultiple';
 import {
   Buscador,
   CampoFecha,
   CampoNumero,
-  CampoSelect,
   CampoTexto,
   Mensajes,
   useOrden,
@@ -40,41 +42,46 @@ interface Borrador {
   id: string | null;
   nombre: string;
   numeroPresupuesto: string;
-  cliente: string;
+  clienteId: string | null;
   areaId: string | null;
   subareaId: string | null;
   horasTotales: number | null;
   fechaInicio: string | null;
   fechaDeadline: string | null;
   pesoPrioridad: number | null;
-  probabilidadIngreso: number | null;
   estado: string;
   observaciones: string;
   modificadoEn: string | null;
+  proyectoConvertidoId: string | null;
 }
 
-function vacio(hoy: string, estadoInicial: string): Borrador {
+/** Unica opcion posible al dar de alta: el estado despues es de solo lectura en la
+ * tabla (Borrador o Convertida en proyecto, segun el registro) — a pedido del
+ * usuario, no se elige a mano. */
+const ESTADO_INICIAL = 'Borrador';
+
+function vacio(hoy: string): Borrador {
   return {
     id: null,
     nombre: '',
     numeroPresupuesto: '',
-    cliente: '',
+    clienteId: null,
     areaId: null,
     subareaId: null,
     horasTotales: null,
     fechaInicio: hoy,
     fechaDeadline: null,
     pesoPrioridad: null,
-    probabilidadIngreso: null,
-    estado: estadoInicial,
+    estado: ESTADO_INICIAL,
     observaciones: '',
     modificadoEn: null,
+    proyectoConvertidoId: null,
   };
 }
 
 export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoEdicion }: Props) {
-  const estadoInicial = datos.estadosCotizacion[0]?.nombre ?? 'Borrador';
-  const [borrador, setBorrador] = useState<Borrador>(() => vacio(hoy, estadoInicial));
+  const registrarDeshacer = useRegistrarDeshacer();
+  const [borrador, setBorrador] = useState<Borrador>(() => vacio(hoy));
   const [busqueda, setBusqueda] = useState('');
   const [errores, setErrores] = useState<string[]>([]);
   const [avisos, setAvisos] = useState<string[]>([]);
@@ -85,7 +92,9 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
     const area = datos.areas.find((a) => a.id === borrador.areaId);
     return (area?.subareas ?? []).map((s) => ({ valor: s.id, etiqueta: s.nombre }));
   }, [datos.areas, borrador.areaId]);
-  const opcionesEstado: Opcion[] = datos.estadosCotizacion.map((e) => ({ valor: e.nombre, etiqueta: e.nombre }));
+  const opcionesCliente: Opcion[] = datos.clientes
+    .filter((c) => c.activo)
+    .map((c) => ({ valor: c.id, etiqueta: c.nombre }));
 
   const conflicto = useMemo(() => {
     if (borrador.id === null) return false;
@@ -109,17 +118,17 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
       id: c.id,
       nombre: c.nombre,
       numeroPresupuesto: c.numeroPresupuesto ?? '',
-      cliente: c.cliente ?? '',
+      clienteId: c.clienteId,
       areaId: c.areaId,
       subareaId: c.subareaId,
       horasTotales: c.horasTotales,
       fechaInicio: c.fechaInicio,
       fechaDeadline: c.fechaDeadline,
       pesoPrioridad: c.pesoPrioridad,
-      probabilidadIngreso: c.probabilidadIngreso,
       estado: c.estado,
       observaciones: c.observaciones ?? '',
       modificadoEn: c.modificadoEn,
+      proyectoConvertidoId: c.proyectoConvertidoId,
     });
     setErrores([]);
     setAvisos([]);
@@ -154,25 +163,54 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
       const entrada = {
         nombre: borrador.nombre,
         numeroPresupuesto: borrador.numeroPresupuesto.trim() === '' ? null : borrador.numeroPresupuesto,
-        cliente: borrador.cliente.trim() === '' ? null : borrador.cliente,
+        clienteId: borrador.clienteId,
         areaId: borrador.areaId!,
         subareaId: borrador.subareaId,
         horasTotales: borrador.horasTotales!,
         fechaInicio: borrador.fechaInicio!,
         fechaDeadline: borrador.fechaDeadline,
         pesoPrioridad: borrador.pesoPrioridad,
-        probabilidadIngreso: borrador.probabilidadIngreso,
         estado: borrador.estado,
         observaciones: borrador.observaciones.trim() === '' ? null : borrador.observaciones,
       };
       if (borrador.id === null) {
-        await crearCotizacion(entrada);
+        const { id } = await crearCotizacion(entrada);
         setAvisos([`Cotizacion "${entrada.nombre}" cargada.`]);
+        registrarDeshacer({
+          descripcion: `alta de cotización "${entrada.nombre}"`,
+          deshacer: async () => {
+            await borrarCotizacion(id);
+            await onRecargar();
+          },
+        });
       } else {
+        const antes = datos.cotizaciones.find((c) => c.id === borrador.id);
         await actualizarCotizacion(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
         setAvisos(['Cambios guardados.']);
+        if (antes !== undefined) {
+          const idEditada = borrador.id;
+          registrarDeshacer({
+            descripcion: `edición de cotización "${antes.nombre}"`,
+            deshacer: async () => {
+              await actualizarCotizacion(idEditada, {
+                nombre: antes.nombre,
+                numeroPresupuesto: antes.numeroPresupuesto,
+                clienteId: antes.clienteId,
+                areaId: antes.areaId,
+                subareaId: antes.subareaId,
+                horasTotales: antes.horasTotales,
+                fechaInicio: antes.fechaInicio,
+                fechaDeadline: antes.fechaDeadline,
+                pesoPrioridad: antes.pesoPrioridad,
+                estado: antes.estado,
+                observaciones: antes.observaciones,
+              });
+              await onRecargar();
+            },
+          });
+        }
       }
-      setBorrador(vacio(hoy, estadoInicial));
+      setBorrador(vacio(hoy));
       await onRecargar();
     } catch (e) {
       const error = e as ErrorServidor;
@@ -194,13 +232,56 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
     }
     onConfirmar({
       titulo: `Borrar "${c.nombre}"`,
-      mensaje: 'Esta accion no se puede deshacer. Se borran tambien sus asignaciones potenciales.',
+      mensaje: 'Se borran tambien sus asignaciones potenciales (esas no se recuperan al deshacer).',
       textoConfirmar: 'Borrar',
       alConfirmar: async () => {
         try {
           await borrarCotizacion(c.id);
           await onRecargar();
           setAvisos([`"${c.nombre}" borrada.`]);
+          registrarDeshacer({
+            descripcion: `borrado de cotización "${c.nombre}"`,
+            deshacer: async () => {
+              await crearCotizacion({
+                nombre: c.nombre,
+                numeroPresupuesto: c.numeroPresupuesto,
+                clienteId: c.clienteId,
+                areaId: c.areaId,
+                subareaId: c.subareaId,
+                horasTotales: c.horasTotales,
+                fechaInicio: c.fechaInicio,
+                fechaDeadline: c.fechaDeadline,
+                pesoPrioridad: c.pesoPrioridad,
+                estado: c.estado,
+                observaciones: c.observaciones,
+              });
+              await onRecargar();
+            },
+          });
+        } catch (e) {
+          const error = e as ErrorServidor;
+          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+        }
+      },
+    });
+  };
+
+  const pedirRevertirConversion = (c: Borrador): void => {
+    onConfirmar({
+      titulo: `Revertir la conversion de "${c.nombre}"`,
+      mensaje:
+        'Se borra el proyecto que se creo al convertir (y sus asignaciones confirmadas), y la cotizacion ' +
+        'vuelve a quedar en Borrador. Esta accion no tiene deshacer.',
+      detalle:
+        'Si el proyecto ya tiene mas asignaciones, seguimiento de avance, una pausa, o ya esta cerrado, ' +
+        'el servidor va a rechazar la reversion para no perder ese trabajo.',
+      textoConfirmar: 'Revertir conversion',
+      alConfirmar: async () => {
+        try {
+          await revertirConversion(c.id!);
+          setAvisos([`Se revirtio la conversion de "${c.nombre}": vuelve a ser una cotizacion en Borrador.`]);
+          setBorrador(vacio(hoy));
+          await onRecargar();
         } catch (e) {
           const error = e as ErrorServidor;
           setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -234,12 +315,14 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
               onCambio={(numeroPresupuesto) => setBorrador((b) => ({ ...b, numeroPresupuesto }))}
               ayuda="Opcional: normalmente todavia no tiene, se puede completar mas adelante."
             />
-            <CampoTexto
+            <SelectorUnico
               etiqueta="Cliente"
-              valor={borrador.cliente}
-              onCambio={(cliente) => setBorrador((b) => ({ ...b, cliente }))}
+              valor={borrador.clienteId}
+              opciones={opcionesCliente}
+              textoVacio="Sin cliente"
+              onCambio={(clienteId) => setBorrador((b) => ({ ...b, clienteId }))}
             />
-            <CampoSelect
+            <SelectorUnico
               etiqueta="Area"
               requerido
               valor={borrador.areaId}
@@ -247,7 +330,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
               textoVacio="Elegir area..."
               onCambio={(areaId) => setBorrador((b) => ({ ...b, areaId, subareaId: null }))}
             />
-            <CampoSelect
+            <SelectorUnico
               etiqueta="Subarea"
               valor={borrador.subareaId}
               opciones={opcionesSubarea}
@@ -278,21 +361,6 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
               valor={borrador.fechaDeadline}
               onCambio={(fechaDeadline) => setBorrador((b) => ({ ...b, fechaDeadline }))}
             />
-            <CampoNumero
-              etiqueta="Probabilidad de ingreso (%)"
-              valor={borrador.probabilidadIngreso}
-              onCambio={(probabilidadIngreso) => setBorrador((b) => ({ ...b, probabilidadIngreso }))}
-              minimo={0}
-              maximo={100}
-              ayuda="Nunca pondera las horas del calculo estandar (seccion 15)."
-            />
-            <CampoSelect
-              etiqueta="Estado"
-              requerido
-              valor={borrador.estado}
-              opciones={opcionesEstado}
-              onCambio={(estado) => setBorrador((b) => ({ ...b, estado: estado ?? estadoInicial }))}
-            />
             <CampoTexto
               etiqueta="Observaciones"
               multilinea
@@ -309,9 +377,19 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
               <button
                 type="button"
                 className="boton-secundario"
-                onClick={() => setBorrador(vacio(hoy, estadoInicial))}
+                onClick={() => setBorrador(vacio(hoy))}
               >
                 Cancelar edicion
+              </button>
+            )}
+            {borrador.id !== null && borrador.proyectoConvertidoId !== null && (
+              <button
+                type="button"
+                className="boton-peligro"
+                onClick={() => pedirRevertirConversion(borrador)}
+                title="Borra el proyecto creado al convertir y vuelve esta cotizacion a Borrador."
+              >
+                Revertir conversion
               </button>
             )}
           </div>
@@ -328,11 +406,14 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
             <thead>
               <tr>
                 {encabezado('numeroPresupuesto', 'N° presupuesto')}
-                {encabezado('nombre', 'Nombre')}
+                {encabezado('nombre', 'Nombre', { className: 'alinear-izquierda' })}
+                {encabezado('cliente', 'Cliente', { className: 'alinear-izquierda' })}
                 {encabezado('area', 'Area')}
                 {encabezado('horasTotales', 'Horas')}
                 {encabezado('fechaInicio', 'Inicio')}
-                {encabezado('estado', 'Estado')}
+                {encabezado('estado', 'Estado', {
+                  titulo: 'Solo lectura: Borrador, o Convertida en proyecto despues de convertirla.',
+                })}
                 {encabezado('asignaciones', 'Recursos')}
                 <th>Acciones</th>
               </tr>
@@ -342,6 +423,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
                 <tr key={c.id}>
                   <td style={{ textAlign: 'left' }}>{c.numeroPresupuesto ?? '—'}</td>
                   <td style={{ textAlign: 'left' }}>{c.nombre}</td>
+                  <td style={{ textAlign: 'left' }}>{c.cliente ?? '—'}</td>
                   <td>{c.area}{c.subarea ? ` / ${c.subarea}` : ''}</td>
                   <td>{c.horasTotales}</td>
                   <td>{formatearFecha(c.fechaInicio)}</td>
@@ -359,7 +441,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
               ))}
               {ordenadas.length === 0 && (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
                     Ninguna cotizacion coincide con el filtro.
                   </td>
                 </tr>

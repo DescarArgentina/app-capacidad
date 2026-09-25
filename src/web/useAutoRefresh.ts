@@ -8,7 +8,7 @@
 
 import { useEffect } from 'react';
 
-export function useAutoRefresh(recargar: () => void, intervaloMs = 10_000): void {
+export function useAutoRefresh(recargar: () => void, intervaloMs = 5_000): void {
   useEffect(() => {
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') recargar();

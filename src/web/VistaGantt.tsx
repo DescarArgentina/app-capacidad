@@ -15,9 +15,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import type { EstadoGantt, FiltroGantt } from '../motor/vistas';
+import { claveSubarea, type EstadoGantt, type FilaSoloPool, type FiltroGantt } from '../motor/vistas';
 import { traerVistaGantt, type Contexto, type RespuestaGantt } from './api';
 import { formatearFecha } from './formato';
+import { subareasFiltradas } from './opcionesFiltradas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { useAutoRefresh } from './useAutoRefresh';
 
@@ -46,6 +47,49 @@ function sumarDias(iso: string, dias: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Chip de un item cubierto por el pool, con el detalle de la semana actual en un tooltip propio. */
+function ChipSoloPool({ item }: { item: FilaSoloPool }) {
+  return (
+    <div className="solo-pool-chip" tabIndex={0}>
+      {item.nombre}
+      <div className="solo-pool-tooltip" role="tooltip">
+        <div className="titulo">{item.nombre}</div>
+        <div className="subtitulo">
+          {item.area}
+          {item.subarea !== null ? ` / ${item.subarea}` : ''}
+        </div>
+
+        <div className="grupo">Aporta al pool esta semana</div>
+        {item.contribuyentes.length === 0 ? (
+          <p className="vacio">Nadie le está aportando horas al pool esta semana.</p>
+        ) : (
+          <ul>
+            {item.contribuyentes.map((c) => (
+              <li key={c.colaboradorId}>
+                <span>{c.colaborador}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {item.proyectos.length > 0 && (
+          <>
+            <div className="grupo">También se cubre con este mismo pool</div>
+            <ul>
+              {item.proyectos.map((p) => (
+                <li key={p.itemId}>
+                  <span>{p.nombre}</span>
+                  <span className="horas">{p.horas.toFixed(1)} h</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Lunes de la semana de una fecha, para alinear los ticks del encabezado. */
 function lunesDe(iso: string): string {
   const d = aFechaUTC(iso);
@@ -66,13 +110,28 @@ export function VistaGantt({ contexto }: Props) {
   const peticion = useRef(0);
   const pistasRef = useRef<HTMLDivElement>(null);
 
+  // Sincronizado con Area/Subarea (a pedido del usuario, mismo criterio que el resto
+  // de la app): elegir un Area/Subarea acota a quienes pertenecen a ella, en vez de
+  // seguir ofreciendo a todo el mundo en el desplegable de Colaborador.
+  const subareasDisponibles = useMemo(
+    () => subareasFiltradas(contexto.opciones, filtro),
+    [contexto.opciones, filtro.areas],
+  );
   const opcionesColaborador = useMemo(
     () =>
-      contexto.colaboradores.map((c) => ({
-        valor: c.id,
-        etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})`,
-      })),
-    [contexto.colaboradores],
+      contexto.colaboradores
+        .filter((c) => {
+          if (filtro.areas.length > 0 && !filtro.areas.includes(c.area)) return false;
+          if (filtro.subareas.length > 0 && !filtro.subareas.includes(claveSubarea(c.area, c.subarea))) {
+            return false;
+          }
+          return true;
+        })
+        .map((c) => ({
+          valor: c.id,
+          etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})`,
+        })),
+    [contexto.colaboradores, filtro.areas, filtro.subareas],
   );
 
   const recargar = useCallback(async () => {
@@ -156,7 +215,7 @@ export function VistaGantt({ contexto }: Props) {
           />
           <SelectorMultiple
             etiqueta="Subarea"
-            opciones={contexto.opciones.subareas}
+            opciones={subareasDisponibles}
             seleccion={filtro.subareas}
             onCambio={(subareas) => setFiltro((f) => ({ ...f, subareas }))}
             anchoMinimo={230}
@@ -235,6 +294,14 @@ export function VistaGantt({ contexto }: Props) {
                           title={`${f.nombre} · ${f.estado} · ${formatearFecha(f.fechaInicio)} a ${formatearFecha(f.fechaFin)}`}
                         >
                           {f.nombre}
+                          {f.pausas.map((p) => (
+                            <div
+                              key={`${p.desde}|${p.hasta}`}
+                              className="gantt-barra-pausa"
+                              style={{ left: xDe(p.desde) - izq, width: Math.max(2, xDe(p.hasta) - xDe(p.desde)) }}
+                              title={`Pausado del ${formatearFecha(p.desde)} al ${formatearFecha(p.hasta)}`}
+                            />
+                          ))}
                         </div>
                       </div>
                     );
@@ -266,9 +333,31 @@ export function VistaGantt({ contexto }: Props) {
               Terminado
             </span>
             <span className="clave">
+              <span className="muestra gantt-muestra-pausa" />
+              Pausado
+            </span>
+            <span className="clave">
               <span className="muestra vertical" />
               Semana en curso
             </span>
+          </div>
+        </section>
+      )}
+
+      {datos !== null && datos.soloPool.length > 0 && (
+        <section className="panel">
+          <h2>Cubiertos por el pool, sin asignación directa ({datos.soloPool.length})</h2>
+          <div className="cuerpo">
+            <p style={{ margin: '0 0 12px', fontSize: 15, color: 'var(--texto-tenue)' }}>
+              No tienen una persona puntual asignada: se cubren con el sobrante de su área o subárea.
+              Pasar el mouse sobre cada uno para ver quién le aporta horas al pool esta semana y con
+              qué otros proyectos lo comparte.
+            </p>
+            <div className="solo-pool-lista">
+              {datos.soloPool.map((p) => (
+                <ChipSoloPool key={p.itemId} item={p} />
+              ))}
+            </div>
           </div>
         </section>
       )}
