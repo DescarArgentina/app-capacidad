@@ -965,11 +965,17 @@ export function filasCotizaciones(
   datos: DatosModelo,
   resultado: ResultadoMotor,
   idsSeleccionadas: readonly string[],
+  filtro: FiltroVista,
 ): FilaCotizacion[] {
   const seleccionadas = new Set(idsSeleccionadas);
   const itemsPorId = new Map(resultado.items.map((i) => [i.id, i]));
   return (datos.cotizaciones as readonly Cotizacion[])
-    .filter((c) => c.proyectoConvertidoId === null)
+    .filter(
+      (c) =>
+        c.proyectoConvertidoId === null &&
+        pasaAreaSubarea(c.area, c.subarea, filtro) &&
+        pasaSemana(c.fechaInicio, filtro),
+    )
     .map((c) => {
       const item = itemsPorId.get(c.id);
       return {

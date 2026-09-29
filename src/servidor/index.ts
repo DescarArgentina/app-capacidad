@@ -271,7 +271,7 @@ app.post('/api/vista/cotizaciones', (req, res) => {
 
   res.json({
     semanaActual: conCotizaciones.semanaActual,
-    cotizaciones: filasCotizaciones(datos, conCotizaciones, cotizacionesSeleccionadas),
+    cotizaciones: filasCotizaciones(datos, conCotizaciones, cotizacionesSeleccionadas, filtro),
     semanal: resumenSemanal(conCotizaciones, filtro, objetivo),
     impactoProyectos: impactoEnProyectosReales(sinCotizaciones, conCotizaciones),
     alertasSobreasignacion: conCotizaciones.alertasSobreasignacion,

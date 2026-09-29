@@ -36,6 +36,10 @@ interface Props {
   onConfirmar: (pedido: PedidoConfirmacion) => void;
   /** Pedido de "editar esta cotización" desde la pestaña de análisis (cambia de token en cada click). */
   pedidoEdicion?: { id: string; token: number } | null;
+  /** Avisa al pedirlo consumido (a pedido del usuario): sin esto, el pedido queda "vivo" en
+   *  el padre y se vuelve a aplicar solo si esta pantalla se desmonta y se remonta despues
+   *  (p. ej. cambiando de pestaña y volviendo), aunque ya se haya guardado o cancelado. */
+  onPedidoConsumido?: () => void;
 }
 
 interface Borrador {
@@ -79,7 +83,7 @@ function vacio(hoy: string): Borrador {
   };
 }
 
-export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoEdicion }: Props) {
+export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoEdicion, onPedidoConsumido }: Props) {
   const registrarDeshacer = useRegistrarDeshacer();
   const [borrador, setBorrador] = useState<Borrador>(() => vacio(hoy));
   const [busqueda, setBusqueda] = useState('');
@@ -141,6 +145,7 @@ export function PanelCotizaciones({ datos, hoy, onRecargar, onConfirmar, pedidoE
     if (pedidoEdicion === null || pedidoEdicion === undefined) return;
     const c = datos.cotizaciones.find((x) => x.id === pedidoEdicion.id);
     if (c !== undefined) editar(c);
+    onPedidoConsumido?.();
   }, [pedidoEdicion?.token]);
 
   const guardar = async (): Promise<void> => {

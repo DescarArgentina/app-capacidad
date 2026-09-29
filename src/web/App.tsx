@@ -312,6 +312,8 @@ export function App() {
             onDatosCambiados={() => void cargar()}
             pedidoEdicionCotizacion={pedidoEdicionCotizacion}
             pedidoEdicionProyecto={pedidoEdicionProyecto}
+            onPedidoEdicionCotizacionConsumido={() => setPedidoEdicionCotizacion(null)}
+            onPedidoEdicionProyectoConsumido={() => setPedidoEdicionProyecto(null)}
           />
         )}
 

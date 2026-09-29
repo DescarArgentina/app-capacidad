@@ -1180,13 +1180,13 @@ describe('filasCotizaciones: cotizaciones disponibles para incorporar (seccion 1
   it('no incluye una cotizacion ya convertida en proyecto', () => {
     const d = datos({ cotizaciones: [cotizacion('c1', { proyectoConvertidoId: 'p9' })] });
     const r = calcularConCotizaciones(d, [], OPCIONES);
-    expect(filasCotizaciones(d, r, [])).toHaveLength(0);
+    expect(filasCotizaciones(d, r, [], FILTRO_VACIO)).toHaveLength(0);
   });
 
   it('una cotizacion no seleccionada no trae campos calculados: no forma parte de ningun escenario', () => {
     const d = datos({ cotizaciones: [cotizacion('c1')] });
     const r = calcularConCotizaciones(d, [], OPCIONES);
-    const [fila] = filasCotizaciones(d, r, []);
+    const [fila] = filasCotizaciones(d, r, [], FILTRO_VACIO);
     expect(fila!.seleccionada).toBe(false);
     expect(fila!.fechaFinEstimada).toBeNull();
     expect(fila!.horasAsignadas).toBeNull();
@@ -1199,7 +1199,7 @@ describe('filasCotizaciones: cotizaciones disponibles para incorporar (seccion 1
       cotizaciones: [cotizacion('c1', { horasTotales: 100 })],
     });
     const r = calcularConCotizaciones(d, ['c1'], OPCIONES);
-    const [fila] = filasCotizaciones(d, r, ['c1']);
+    const [fila] = filasCotizaciones(d, r, ['c1'], FILTRO_VACIO);
     const item = r.items.find((i) => i.id === 'c1')!;
     expect(fila!.seleccionada).toBe(true);
     expect(fila!.horasAsignadas).toBe(item.horasAsignadas);
@@ -1211,7 +1211,31 @@ describe('filasCotizaciones: cotizaciones disponibles para incorporar (seccion 1
       cotizaciones: [cotizacion('tarde', { fechaInicio: '2026-03-01' }), cotizacion('temprano', { fechaInicio: W1 })],
     });
     const r = calcularConCotizaciones(d, [], OPCIONES);
-    expect(filasCotizaciones(d, r, []).map((f) => f.id)).toEqual(['temprano', 'tarde']);
+    expect(filasCotizaciones(d, r, [], FILTRO_VACIO).map((f) => f.id)).toEqual(['temprano', 'tarde']);
+  });
+
+  it('BUG (corregido): el filtro de Area/Subarea si filtra la lista, en vez de ignorarlo', () => {
+    const d = datos({
+      cotizaciones: [
+        cotizacion('sim', { area: 'Simulacion', subarea: 'Procesos' }),
+        cotizacion('diseño', { area: 'Diseño', subarea: null }),
+      ],
+    });
+    const r = calcularConCotizaciones(d, [], OPCIONES);
+    const soloSimulacion = filasCotizaciones(d, r, [], { ...FILTRO_VACIO, areas: ['Simulacion'] });
+    expect(soloSimulacion.map((f) => f.id)).toEqual(['sim']);
+  });
+
+  it('BUG (corregido): el filtro de periodo (Desde/Hasta) si filtra la lista, en vez de ignorarlo', () => {
+    const d = datos({
+      cotizaciones: [
+        cotizacion('temprano', { fechaInicio: W1 }),
+        cotizacion('tarde', { fechaInicio: '2026-03-01' }),
+      ],
+    });
+    const r = calcularConCotizaciones(d, [], OPCIONES);
+    const soloDesdeFebrero = filasCotizaciones(d, r, [], { ...FILTRO_VACIO, desde: '2026-02-01' });
+    expect(soloDesdeFebrero.map((f) => f.id)).toEqual(['tarde']);
   });
 });
 

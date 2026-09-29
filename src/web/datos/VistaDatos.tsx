@@ -37,9 +37,20 @@ interface Props {
   pedidoEdicionCotizacion?: { id: string; token: number } | null;
   /** Pedido de "editar este proyecto" desde Detalle por proyecto (cambia de token en cada click). */
   pedidoEdicionProyecto?: { id: string; token: number } | null;
+  /** Avisan al padre (App.tsx) que ya se aplico el pedido, para que lo limpie y no se
+   *  vuelva a disparar solo si esta pantalla se desmonta y se remonta (a pedido del usuario). */
+  onPedidoEdicionCotizacionConsumido?: () => void;
+  onPedidoEdicionProyectoConsumido?: () => void;
 }
 
-export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion, pedidoEdicionProyecto }: Props) {
+export function VistaDatos({
+  hoy,
+  onDatosCambiados,
+  pedidoEdicionCotizacion,
+  pedidoEdicionProyecto,
+  onPedidoEdicionCotizacionConsumido,
+  onPedidoEdicionProyectoConsumido,
+}: Props) {
   const [entidad, setEntidad] = useState<Entidad>('colaboradores');
   const [datos, setDatos] = useState<TodoLosDatos | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,6 +151,7 @@ export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion, ped
           onRecargar={recargar}
           onConfirmar={setConfirmacion}
           pedidoEdicion={pedidoEdicionProyecto}
+          onPedidoConsumido={onPedidoEdicionProyectoConsumido}
         />
       )}
 
@@ -154,6 +166,7 @@ export function VistaDatos({ hoy, onDatosCambiados, pedidoEdicionCotizacion, ped
           onRecargar={recargar}
           onConfirmar={setConfirmacion}
           pedidoEdicion={pedidoEdicionCotizacion}
+          onPedidoConsumido={onPedidoEdicionCotizacionConsumido}
         />
       )}
 

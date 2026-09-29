@@ -1,0 +1,94 @@
+diff --git a/src/servidor/db.ts b/src/servidor/db.ts
+index 132be42..f786241 100644
+--- a/src/servidor/db.ts
++++ b/src/servidor/db.ts
+@@ -91,6 +91,53 @@ function migrarColumnasNuevas(db: BaseDatos): void {
+   agregarColumnaSiFalta(db, 'cotizacion', 'numero_presupuesto', 'TEXT');
+   agregarColumnaSiFalta(db, 'proyecto', 'porcentaje_avance', 'REAL');
+   agregarColumnaSiFalta(db, 'proyecto', 'horas_consumidas', 'REAL');
++  agregarColumnaSiFalta(db, 'proyecto', 'cliente_id', 'TEXT REFERENCES cliente(id)');
++  agregarColumnaSiFalta(db, 'cotizacion', 'cliente_id', 'TEXT REFERENCES cliente(id)');
++  agregarColumnaSiFalta(db, 'proyecto', 'porcentaje_facturacion', 'REAL');
++  agregarColumnaSiFalta(db, 'proyecto', 'facturacion_modificado_en', 'TEXT');
++  migrarClientesDeTextoLibre(db);
++}
++
++/**
++ * `cliente` era antes un campo de texto libre en proyecto/cotizacion. Ahora es una
++ * entidad propia (tabla `cliente`, con ABM). Esta migracion es idempotente: por cada
++ * fila que todavia tiene el nombre viejo en la columna de texto (`cliente_legacy`) y no
++ * tiene `cliente_id` cargado, busca o crea el cliente correspondiente y completa el id.
++ * No hace nada en una base nueva (ahi ni siquiera existe la columna de texto vieja).
++ */
++function migrarClientesDeTextoLibre(db: BaseDatos): void {
++  for (const tabla of ['proyecto', 'cotizacion']) {
++    const columnas = db.prepare(`PRAGMA table_info(${tabla})`).all() as Array<{ name: string }>;
++    if (!columnas.some((c) => c.name === 'cliente')) continue;
++
++    const pendientes = db
++      .prepare<[], { id: string; cliente: string }>(
++        `SELECT id, cliente FROM ${tabla} WHERE cliente_id IS NULL AND cliente IS NOT NULL AND trim(cliente) <> ''`,
++      )
++      .all();
++    if (pendientes.length === 0) continue;
++
++    const momento = ahora();
++    const buscarCliente = db.prepare<[string], { id: string }>('SELECT id FROM cliente WHERE nombre = ?');
++    const crearCliente = db.prepare(
++      `INSERT INTO cliente (id, nombre, fecha_alta, creado_por, creado_en)
++       VALUES (?, ?, ?, ?, ?)`,
++    );
++    const actualizarFila = db.prepare(`UPDATE ${tabla} SET cliente_id = ? WHERE id = ?`);
++
++    db.transaction(() => {
++      for (const fila of pendientes) {
++        const nombre = fila.cliente.trim();
++        let cliente = buscarCliente.get(nombre);
++        if (cliente === undefined) {
++          const id = nuevoId();
++          crearCliente.run(id, nombre, momento.slice(0, 10), USUARIO_SISTEMA, momento);
++          cliente = { id };
++        }
++        actualizarFila.run(cliente.id, fila.id);
++      }
++    })();
++  }
+ }
+ 
+ function agregarColumnaSiFalta(db: BaseDatos, tabla: string, columna: string, tipoSql: string): void {
+@@ -145,6 +192,14 @@ const PARAMETROS_POR_OMISION: ReadonlyArray<{ clave: string; valor: number; desc
+       'Objetivo de horas ocupadas por semana (D22). Valor absoluto en horas, editable desde la aplicacion. ' +
+       'Al filtrar un area se prorratea segun la capacidad de lo filtrado sobre la capacidad total.',
+   },
++  {
++    clave: 'objetivo_horas_trimestre',
++    valor: 8840,
++    descripcion:
++      'Objetivo de horas ocupadas por trimestre fiscal (seccion 20.5), independiente del semanal. ' +
++      'Valor absoluto en horas, editable desde el Resumen trimestral (doble click) o desde aca. ' +
++      'Al filtrar un area se prorratea igual que el semanal.',
++  },
+   {
+     clave: 'jornada_estandar_semanal',
+     valor: 45,
+@@ -163,6 +218,12 @@ export function registrarAuditoria(
+     detalle?: string;
+   },
+ ): void {
++  // Una edicion sin detalle es una edicion sin cambios reales (el detalle sale de
++  // `formatearCambios`, que devuelve undefined cuando ningun campo cambio): a pedido
++  // del usuario, abrir "Editar" y guardar sin tocar nada no debe ensuciar la
++  // auditoria. Las demas acciones (alta, baja, importacion, conversion) siempre son
++  // un evento real aunque no traigan detalle, asi que no se filtran.
++  if (datos.accion === 'edicion' && datos.detalle === undefined) return;
+   db.prepare(
+     `INSERT INTO auditoria (entidad, entidad_id, accion, usuario_id, fecha, detalle)
+      VALUES (?, ?, ?, ?, ?, ?)`,
+@@ -186,6 +247,7 @@ export function vaciarModelo(db: BaseDatos): void {
+     'ausencia',
+     'excepcion_semanal',
+     'colaborador',
++    'cliente',
+     'subarea',
+     'area',
+     'parametro',

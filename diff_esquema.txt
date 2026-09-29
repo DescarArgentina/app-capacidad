@@ -1,0 +1,93 @@
+diff --git a/src/servidor/esquema.sql b/src/servidor/esquema.sql
+index 9e4b597..4f47b8a 100644
+--- a/src/servidor/esquema.sql
++++ b/src/servidor/esquema.sql
+@@ -85,6 +85,23 @@ CREATE TABLE IF NOT EXISTS colaborador (
+ 
+ CREATE INDEX IF NOT EXISTS ix_colaborador_area ON colaborador(area_id, subarea_id);
+ 
++-- --------------------------------------------------------------------------
++-- Clientes. Mismo esquema de baja lógica que colaborador: se completa
++-- `fecha_baja`, nunca se borra el registro.
++-- --------------------------------------------------------------------------
++
++CREATE TABLE IF NOT EXISTS cliente (
++  id              TEXT PRIMARY KEY,
++  nombre          TEXT NOT NULL UNIQUE,
++  fecha_alta      TEXT NOT NULL,
++  fecha_baja      TEXT,
++  creado_por      TEXT NOT NULL REFERENCES usuario(id),
++  creado_en       TEXT NOT NULL,
++  modificado_por  TEXT REFERENCES usuario(id),
++  modificado_en   TEXT,
++  CHECK (fecha_baja IS NULL OR fecha_baja >= fecha_alta)
++);
++
+ -- --------------------------------------------------------------------------
+ -- Ausencias. Los tipos de ausencia van en una tabla aparte porque la cantidad
+ -- de tipos puede variar (sección 22) y no queremos columnas fijas.
+@@ -144,7 +161,7 @@ CREATE TABLE IF NOT EXISTS proyecto (
+   id                  TEXT PRIMARY KEY,
+   nombre              TEXT NOT NULL UNIQUE,
+   numero_presupuesto  TEXT,
+-  cliente             TEXT,
++  cliente_id          TEXT REFERENCES cliente(id),
+   area_id             TEXT NOT NULL REFERENCES area(id),
+   subarea_id          TEXT REFERENCES subarea(id),
+   -- "Horas presupuestadas" en el codigo (tipoo Proyecto): el nombre de columna se
+@@ -161,6 +178,13 @@ CREATE TABLE IF NOT EXISTS proyecto (
+   -- calculo del motor (D31/32 en DECISIONES.md). porcentaje_avance en escala 0 a 100.
+   porcentaje_avance    REAL CHECK (porcentaje_avance IS NULL OR porcentaje_avance >= 0),
+   horas_consumidas     REAL CHECK (horas_consumidas IS NULL OR horas_consumidas >= 0),
++  -- Facturacion (Detalle por proyecto, columna "Facturacion"): hs a facturar
++  -- solicitadas por areas de servicio, en % (0 a 100). Ajena al calculo del motor,
++  -- igual que porcentaje_avance/horas_consumidas. facturacion_modificado_en se
++  -- actualiza solo cuando porcentaje_facturacion realmente cambia (no en cada guardado
++  -- del formulario de seguimiento), para poder marcar "modificado esta semana".
++  porcentaje_facturacion    REAL CHECK (porcentaje_facturacion IS NULL OR (porcentaje_facturacion >= 0 AND porcentaje_facturacion <= 100)),
++  facturacion_modificado_en TEXT,
+   creado_por          TEXT NOT NULL REFERENCES usuario(id),
+   creado_en           TEXT NOT NULL,
+   modificado_por      TEXT REFERENCES usuario(id),
+@@ -171,6 +195,24 @@ CREATE TABLE IF NOT EXISTS proyecto (
+ 
+ CREATE INDEX IF NOT EXISTS ix_proyecto_area ON proyecto(area_id, subarea_id);
+ 
++-- Pausas de un proyecto (D32): mientras esta pausado, el motor lo trata como si
++-- estuviera terminado (no consume capacidad, no cuenta atraso), y al reanudarse
++-- retoma exactamente con las horas que le quedaban. Un proyecto puede pausarse y
++-- reanudarse varias veces: `fecha_hasta` queda NULL mientras la pausa sigue activa.
++CREATE TABLE IF NOT EXISTS proyecto_pausa (
++  id              TEXT PRIMARY KEY,
++  proyecto_id     TEXT NOT NULL REFERENCES proyecto(id),
++  fecha_desde     TEXT NOT NULL,
++  fecha_hasta     TEXT,
++  creado_por      TEXT NOT NULL REFERENCES usuario(id),
++  creado_en       TEXT NOT NULL,
++  reanudado_por   TEXT REFERENCES usuario(id),
++  reanudado_en    TEXT,
++  CHECK (fecha_hasta IS NULL OR fecha_hasta >= fecha_desde)
++);
++
++CREATE INDEX IF NOT EXISTS ix_proyecto_pausa_proyecto ON proyecto_pausa(proyecto_id);
++
+ -- --------------------------------------------------------------------------
+ -- Cotizaciones (proyectos potenciales, sección 1). Estados en tabla aparte
+ -- para poder ampliar la lista sin tocar código (sección 15).
+@@ -187,15 +229,13 @@ CREATE TABLE IF NOT EXISTS cotizacion (
+   id                      TEXT PRIMARY KEY,
+   nombre                  TEXT NOT NULL,
+   numero_presupuesto      TEXT,
+-  cliente                 TEXT,
++  cliente_id              TEXT REFERENCES cliente(id),
+   area_id                 TEXT NOT NULL REFERENCES area(id),
+   subarea_id              TEXT REFERENCES subarea(id),
+   horas_totales           REAL NOT NULL CHECK (horas_totales > 0),
+   fecha_inicio            TEXT NOT NULL,
+   fecha_deadline          TEXT,
+   peso_prioridad          REAL CHECK (peso_prioridad IS NULL OR peso_prioridad >= 0),
+-  -- Probabilidad de ingreso: NUNCA pondera las horas del cálculo estándar (sección 15).
+-  probabilidad_ingreso    REAL CHECK (probabilidad_ingreso IS NULL OR (probabilidad_ingreso >= 0 AND probabilidad_ingreso <= 100)),
+   estado                  TEXT NOT NULL REFERENCES estado_cotizacion(nombre),
+   observaciones           TEXT,
+   proyecto_convertido_id  TEXT REFERENCES proyecto(id),
