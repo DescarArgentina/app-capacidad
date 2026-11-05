@@ -9,7 +9,7 @@
 
 import ExcelJS from 'exceljs';
 
-import { aISO } from '../motor/calendario';
+import { aFecha, aISO } from '../motor/calendario';
 import type { ISODate } from '../motor/tipos';
 
 export interface CeldaUbicada {
@@ -73,26 +73,37 @@ export function numeroDeCelda(v: ExcelJS.CellValue): number | null | undefined {
   return undefined;
 }
 
+/** Devuelve la fecha si existe en el calendario, y `undefined` si no (`2026-02-31`, `2026-13-45`). */
+function fechaSiExiste(iso: ISODate): ISODate | undefined {
+  try {
+    aFecha(iso);
+    return iso;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Fecha de una celda como `YYYY-MM-DD`. Acepta el tipo fecha nativo de Excel y el
  * texto `dd/mm/aaaa` o `aaaa-mm-dd`. Devuelve `null` si está vacía, y `undefined`
- * si tiene algo que no se puede interpretar como fecha.
+ * si tiene algo que no se puede interpretar como fecha, incluidos los días que no
+ * existen (`31/02/2026`): el motor no puede trabajar con una fecha imposible.
  */
 export function fechaDeCelda(v: ExcelJS.CellValue): ISODate | null | undefined {
   if (celdaVacia(v)) return null;
-  if (v instanceof Date) return aISO(v);
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? undefined : aISO(v);
   if (typeof v === 'object' && v !== null && 'result' in v) {
     const r = (v as { result?: unknown }).result;
-    if (r instanceof Date) return aISO(r);
+    if (r instanceof Date) return Number.isNaN(r.getTime()) ? undefined : aISO(r);
   }
   const texto = textoDeCelda(v);
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  if (iso) return fechaSiExiste(`${iso[1]}-${iso[2]}-${iso[3]}`);
   const latino = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(texto);
   if (latino) {
     const dia = latino[1]!.padStart(2, '0');
     const mes = latino[2]!.padStart(2, '0');
-    return `${latino[3]}-${mes}-${dia}`;
+    return fechaSiExiste(`${latino[3]}-${mes}-${dia}`);
   }
   return undefined;
 }
@@ -109,11 +120,11 @@ function pareceEncabezado(s: string): boolean {
 function detectarFilaEncabezados(ws: ExcelJS.Worksheet): number {
   let mejorFila = 1;
   let mejorPuntaje = -1;
-  const tope = Math.min(12, ws.actualRowCount);
+  const tope = Math.min(12, ws.rowCount);
   for (let r = 1; r <= tope; r += 1) {
     const fila = ws.getRow(r);
     let puntaje = 0;
-    for (let c = 1; c <= ws.actualColumnCount; c += 1) {
+    for (let c = 1; c <= ws.columnCount; c += 1) {
       const s = textoDeCelda(fila.getCell(c).value);
       if (s !== '' && pareceEncabezado(s)) puntaje += 1;
     }
@@ -128,13 +139,16 @@ function detectarFilaEncabezados(ws: ExcelJS.Worksheet): number {
 export function leerHoja(ws: ExcelJS.Worksheet): HojaPlanilla {
   const filaEncabezados = detectarFilaEncabezados(ws);
   const columnas: Array<{ col: number; nombre: string }> = [];
-  for (let c = 1; c <= ws.actualColumnCount; c += 1) {
+  // `rowCount` / `columnCount` llegan hasta la última fila / columna con datos; las
+  // versiones `actual*` solo cuentan las que no están vacías y harían perder lo que
+  // viene después de una fila o columna en blanco.
+  for (let c = 1; c <= ws.columnCount; c += 1) {
     const nombre = textoDeCelda(ws.getRow(filaEncabezados).getCell(c).value);
     if (nombre !== '') columnas.push({ col: c, nombre });
   }
 
   const filas: FilaPlanilla[] = [];
-  for (let r = filaEncabezados + 1; r <= ws.actualRowCount; r += 1) {
+  for (let r = filaEncabezados + 1; r <= ws.rowCount; r += 1) {
     const filaExcel = ws.getRow(r);
     const valores: Record<string, ExcelJS.CellValue> = {};
     let vacia = true;

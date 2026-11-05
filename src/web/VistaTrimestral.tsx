@@ -33,16 +33,17 @@ import { traerVistaTrimestral, type Contexto, type RespuestaTrimestral } from '.
 import { actualizarParametro, ErrorServidor } from './datos/api';
 import { useOrden } from './datos/primitivos';
 import { useRegistrarDeshacer } from './deshacer';
-import { formatearFecha } from './formato';
+import { formatearFecha, formatearNumero, formatearPorcentaje } from './formato';
 import { subareasFiltradas } from './opcionesFiltradas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { SelectorVista, type VistaTablero } from './SelectorVista';
+import { TablaFactorEstacional } from './TablaFactorEstacional';
 import { useAutoRefresh } from './useAutoRefresh';
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 
 function formatoFactor(v: number | null | undefined): string {
-  return v === null || v === undefined ? '—' : `${(v * 100).toFixed(2)} %`;
+  return v === null || v === undefined ? '—' : formatearPorcentaje(v * 100);
 }
 
 interface Props {
@@ -300,7 +301,7 @@ export function VistaTrimestral({
                 <span className="unidad">h</span>
               </div>
               <div className="nota">
-                {totalCapacidad > 0 ? `${((totalOcupadas / totalCapacidad) * 100).toFixed(1)} % de la capacidad` : '—'}
+                {totalCapacidad > 0 ? `${formatearPorcentaje((totalOcupadas / totalCapacidad) * 100)} de la capacidad` : '—'}
               </div>
             </div>
             <div className="tarjeta">
@@ -356,7 +357,7 @@ export function VistaTrimestral({
               <span className="clave">
                 <span className="muestra linea" />
                 Objetivo ({horas.format(objetivoTrimestre)} h/trimestre
-                {prorrateado && `, prorrateado al ${(proporcionMedia * 100).toFixed(0)} %`})
+                {prorrateado && `, prorrateado al ${formatearNumero(proporcionMedia * 100, 0)} %`})
               </span>
             </div>
           </section>
@@ -435,7 +436,7 @@ export function VistaTrimestral({
                         <td>{horas.format(f.horasOcupadas)}</td>
                         <td>{horas.format(f.horasLibres)}</td>
                         <td>
-                          {f.porcentajeOcupacion !== null ? `${f.porcentajeOcupacion.toFixed(1)} %` : '—'}
+                          {formatearPorcentaje(f.porcentajeOcupacion)}
                         </td>
                       </tr>
                     ))}
@@ -451,6 +452,8 @@ export function VistaTrimestral({
               </div>
             </section>
           </div>
+
+          <TablaFactorEstacional filas={datos.factoresEstacionales} />
         </>
       )}
 

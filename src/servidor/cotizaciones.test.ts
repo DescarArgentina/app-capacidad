@@ -6,17 +6,24 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  actualizarCotizacion,
   actualizarSeguimientoProyecto,
   cerrarProyecto,
   convertirCotizacion,
+  crearAsignacionesEnLote,
   crearCotizacion,
   crearColaborador,
+  crearProyecto,
   ErrorDeValidacion,
   guardarAsignacion,
+  listarAsignaciones,
+  listarCotizaciones,
+  listarEstadosCotizacion,
   pausarProyecto,
   revertirConversion,
   type EntradaCotizacion,
 } from './crud';
+import { migrarEstadosDeCotizacion } from './db';
 import { cargarDatosModelo } from './repositorio';
 import { baseDePrueba, sembrarColaborador } from './testUtils';
 
@@ -33,14 +40,14 @@ function entradaCotizacion(over: Partial<EntradaCotizacion> = {}, areaId = ''): 
     fechaInicio: HOY,
     fechaDeadline: null,
     pesoPrioridad: null,
-    estado: 'Cotizada',
+    estado: 'Activo',
     observaciones: null,
     ...over,
   };
 }
 
 describe('convertirCotizacion / revertirConversion', () => {
-  it('revertir una conversion sin cambios posteriores borra el proyecto y vuelve la cotizacion a Borrador', () => {
+  it('revertir una conversion sin cambios posteriores borra el proyecto y vuelve la cotizacion a Activo', () => {
     const ctx = baseDePrueba();
     const { areaId, colaboradorId } = sembrarColaborador(ctx);
     const { id: cotizacionId } = crearCotizacion(ctx, entradaCotizacion({}, areaId));
@@ -69,7 +76,7 @@ describe('convertirCotizacion / revertirConversion', () => {
     const cotizacion = ctx.db
       .prepare('SELECT estado, proyecto_convertido_id FROM cotizacion WHERE id = ?')
       .get(cotizacionId) as { estado: string; proyecto_convertido_id: string | null };
-    expect(cotizacion.estado).toBe('Borrador');
+    expect(cotizacion.estado).toBe('Activo');
     expect(cotizacion.proyecto_convertido_id).toBeNull();
     expect(ctx.db.prepare('SELECT id FROM proyecto WHERE id = ?').get(proyectoId)).toBeUndefined();
     expect(ctx.db.prepare('SELECT COUNT(*) AS n FROM asignacion WHERE proyecto_id = ?').get(proyectoId)).toEqual({
@@ -167,5 +174,204 @@ describe('convertirCotizacion / revertirConversion', () => {
     const { areaId } = sembrarColaborador(ctx);
     const { id: cotizacionId } = crearCotizacion(ctx, entradaCotizacion({}, areaId));
     expect(() => revertirConversion(ctx, cotizacionId)).toThrow(/no fue convertida/);
+  });
+});
+
+describe('ID HubSpot y fecha cotizada', () => {
+  it('guarda el ID y la fecha cotizada y los devuelve al listar', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    crearCotizacion(ctx, entradaCotizacion({ idHubspot: '123456', fechaCotizada: '2025-12-20' }, areaId));
+    const [c] = listarCotizaciones(ctx.db);
+    expect(c?.idHubspot).toBe('123456');
+    expect(c?.fechaCotizada).toBe('2025-12-20');
+  });
+
+  it('rechaza cargar dos cotizaciones con el mismo ID', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    crearCotizacion(ctx, entradaCotizacion({ nombre: 'Una', idHubspot: '777' }, areaId));
+    expect(() => crearCotizacion(ctx, entradaCotizacion({ nombre: 'Otra', idHubspot: '777' }, areaId))).toThrow(
+      /ya esta cargado en la cotizacion "Una"/,
+    );
+  });
+
+  it('rechaza editar una cotizacion para repetir el ID de otra, pero deja guardar la misma con su propio ID', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    const { id: a } = crearCotizacion(ctx, entradaCotizacion({ nombre: 'A', idHubspot: '1' }, areaId));
+    const { id: b } = crearCotizacion(ctx, entradaCotizacion({ nombre: 'B', idHubspot: '2' }, areaId));
+    expect(() => actualizarCotizacion(ctx, b, entradaCotizacion({ nombre: 'B', idHubspot: '1' }, areaId))).toThrow(
+      ErrorDeValidacion,
+    );
+    expect(() =>
+      actualizarCotizacion(ctx, a, entradaCotizacion({ nombre: 'A editada', idHubspot: '1' }, areaId)),
+    ).not.toThrow();
+  });
+
+  it('solo acepta digitos', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    for (const malo of ['12a', '1 2', 'abc', '-5', '1.5']) {
+      expect(() => crearCotizacion(ctx, entradaCotizacion({ idHubspot: malo }, areaId))).toThrow(/solo digitos/);
+    }
+  });
+
+  it('es opcional: varias cotizaciones sin ID conviven', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    crearCotizacion(ctx, entradaCotizacion({ nombre: 'Sin 1' }, areaId));
+    crearCotizacion(ctx, entradaCotizacion({ nombre: 'Sin 2', idHubspot: null }, areaId));
+    expect(listarCotizaciones(ctx.db)).toHaveLength(2);
+  });
+
+  it('la base misma rechaza un ID repetido (indice unico), aunque se salte la validacion', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    crearCotizacion(ctx, entradaCotizacion({ nombre: 'A', idHubspot: '5' }, areaId));
+    const { id: otra } = crearCotizacion(ctx, entradaCotizacion({ nombre: 'B', idHubspot: '6' }, areaId));
+    expect(() => ctx.db.prepare('UPDATE cotizacion SET id_hubspot = ? WHERE id = ?').run('5', otra)).toThrow();
+  });
+});
+
+describe('estados de cotizacion: Activo / Inactivo / Proyecto en curso', () => {
+  it('la lista de estados tiene solo esos tres, y solo Activo no es terminal', () => {
+    const ctx = baseDePrueba();
+    expect(listarEstadosCotizacion(ctx.db)).toEqual([
+      { nombre: 'Activo', esTerminal: false },
+      { nombre: 'Inactivo', esTerminal: true },
+      { nombre: 'Proyecto en curso', esTerminal: true },
+    ]);
+  });
+
+  it('al convertir en proyecto pasa sola a Proyecto en curso', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    const { id } = crearCotizacion(ctx, entradaCotizacion({}, areaId));
+    convertirCotizacion(ctx, id);
+    expect(listarCotizaciones(ctx.db)[0]?.estado).toBe('Proyecto en curso');
+  });
+
+  it('una cotizacion convertida no se puede editar como cotizacion', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    const { id } = crearCotizacion(ctx, entradaCotizacion({}, areaId));
+    convertirCotizacion(ctx, id);
+    expect(() => actualizarCotizacion(ctx, id, entradaCotizacion({ nombre: 'Cambiada' }, areaId))).toThrow(
+      /convertida en proyecto/,
+    );
+    expect(listarCotizaciones(ctx.db)[0]?.nombre).toBe('Cotizacion de prueba');
+  });
+
+  it('Proyecto en curso no se puede poner a mano, ni al crear ni al editar', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    expect(() => crearCotizacion(ctx, entradaCotizacion({ estado: 'Proyecto en curso' }, areaId))).toThrow(
+      /solo al convertir/,
+    );
+    const { id } = crearCotizacion(ctx, entradaCotizacion({}, areaId));
+    expect(() => actualizarCotizacion(ctx, id, entradaCotizacion({ estado: 'Proyecto en curso' }, areaId))).toThrow(
+      /solo al convertir/,
+    );
+  });
+
+  it('se puede pasar de Activo a Inactivo y volver', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    const { id } = crearCotizacion(ctx, entradaCotizacion({}, areaId));
+    actualizarCotizacion(ctx, id, entradaCotizacion({ estado: 'Inactivo' }, areaId));
+    expect(listarCotizaciones(ctx.db)[0]?.estado).toBe('Inactivo');
+    actualizarCotizacion(ctx, id, entradaCotizacion({ estado: 'Activo' }, areaId));
+    expect(listarCotizaciones(ctx.db)[0]?.estado).toBe('Activo');
+  });
+
+  it('rechaza un estado que no existe (por ejemplo uno de los viejos)', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    expect(() => crearCotizacion(ctx, entradaCotizacion({ estado: 'Borrador' }, areaId))).toThrow(/no existe/);
+  });
+});
+
+describe('migracion de los estados viejos', () => {
+  const VIEJOS = ['Borrador', 'En analisis', 'Cotizada', 'Probable', 'Aprobada', 'Rechazada', 'Cancelada'];
+
+  it('pasa cada estado viejo al nuevo que corresponde, retira los viejos y es idempotente', () => {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    const insertarEstado = ctx.db.prepare(
+      'INSERT INTO estado_cotizacion (nombre, orden, es_terminal) VALUES (?, 99, 0)',
+    );
+    for (const v of [...VIEJOS, 'Convertida en proyecto']) insertarEstado.run(v);
+
+    const ids = new Map<string, string>();
+    for (const [i, viejo] of VIEJOS.entries()) {
+      const { id } = crearCotizacion(
+        ctx,
+        entradaCotizacion({ nombre: `C ${viejo}`, idHubspot: String(100 + i) }, areaId),
+      );
+      ctx.db.prepare('UPDATE cotizacion SET estado = ? WHERE id = ?').run(viejo, id);
+      ids.set(viejo, id);
+    }
+    const { id: convertida } = crearCotizacion(ctx, entradaCotizacion({ nombre: 'Convertida' }, areaId));
+    convertirCotizacion(ctx, convertida);
+    ctx.db.prepare('UPDATE cotizacion SET estado = ? WHERE id = ?').run('Convertida en proyecto', convertida);
+
+    migrarEstadosDeCotizacion(ctx.db);
+    migrarEstadosDeCotizacion(ctx.db);
+
+    const estadoDe = (id: string): string =>
+      (ctx.db.prepare('SELECT estado FROM cotizacion WHERE id = ?').get(id) as { estado: string }).estado;
+    for (const viejo of ['Borrador', 'En analisis', 'Cotizada', 'Probable', 'Aprobada']) {
+      expect(estadoDe(ids.get(viejo)!)).toBe('Activo');
+    }
+    expect(estadoDe(ids.get('Rechazada')!)).toBe('Inactivo');
+    expect(estadoDe(ids.get('Cancelada')!)).toBe('Inactivo');
+    expect(estadoDe(convertida)).toBe('Proyecto en curso');
+    expect(listarEstadosCotizacion(ctx.db).map((e) => e.nombre)).toEqual(['Activo', 'Inactivo', 'Proyecto en curso']);
+  });
+});
+
+describe('asignar varios colaboradores a la vez a un proyecto', () => {
+  it('crea una asignacion por persona con dedicacion vacia (exclusiva), no repartida', () => {
+    const ctx = baseDePrueba();
+    const { areaId, subareaId, colaboradorId } = sembrarColaborador(ctx);
+    const extra = ['Colab 2', 'Colab 3', 'Colab 4'].map(
+      (nombre) =>
+        crearColaborador(ctx, {
+          nombre,
+          areaId,
+          subareaId,
+          horasPorSemana: 45,
+          fechaAlta: '2025-01-06',
+          fechaBaja: null,
+        }).id,
+    );
+    const { id: proyectoId } = crearProyecto(ctx, {
+      nombre: 'Proyecto en equipo',
+      numeroPresupuesto: null,
+      clienteId: null,
+      areaId,
+      subareaId,
+      horasPresupuestadas: 400,
+      fechaInicio: HOY,
+      fechaDeadline: null,
+      fechaFinReal: null,
+      pesoPrioridad: null,
+      observaciones: null,
+    });
+
+    const r = crearAsignacionesEnLote(
+      ctx,
+      { proyectoId, colaboradorIds: [colaboradorId, ...extra], fechaDesde: HOY },
+      HOY,
+    );
+
+    expect(r.creadas).toBe(4);
+    const asignaciones = listarAsignaciones(ctx.db).filter((a) => a.destinoId === proyectoId);
+    expect(asignaciones).toHaveLength(4);
+    for (const a of asignaciones) {
+      expect(a.modo).toBe('porcentaje');
+      expect(a.pesoDedicacion).toBeNull();
+    }
   });
 });

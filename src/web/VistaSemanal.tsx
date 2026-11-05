@@ -14,22 +14,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-  type TooltipContentProps,
-} from 'recharts';
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 import type { EstadoItemVista, FiltroVista } from '../motor/vistas';
 import { traerVistaSemanal, type Contexto, type RespuestaSemanal } from './api';
-import { formatearFecha } from './formato';
+import { formatearNumero } from './formato';
+import { elementoObjetivo, elementoSemanaActual, etiquetaSemana, Globo, Tarjeta } from './graficoSemanal';
 import {
   clientesFiltrados,
   FILTRO_PROYECTO_VACIO,
@@ -73,11 +63,6 @@ const TIPOS_GRAFICO: Array<{ id: TipoGrafico; etiqueta: string; ayuda: string }>
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const horasFinas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
-
-function etiquetaSemana(semana: string): string {
-  const [, mes, dia] = semana.split('-');
-  return `${dia}/${mes}`;
-}
 
 function sumarSemanas(semana: string, cantidad: number): string {
   const d = new Date(`${semana}T00:00:00Z`);
@@ -422,29 +407,9 @@ export function VistaSemanal({
                       />
                     )}
 
-                    <Line
-                      type="stepAfter"
-                      dataKey="objetivoHoras"
-                      name="Objetivo"
-                      stroke="var(--equilibrio)"
-                      strokeWidth={2}
-                      dot={false}
-                      activeDot={false}
-                    />
+                    {elementoObjetivo()}
 
-                    {semanaActualEnRango && (
-                      <ReferenceLine
-                        x={etiquetaSemana(contexto.semanaActual)}
-                        stroke="var(--semana-actual)"
-                        strokeDasharray="5 4"
-                        strokeWidth={1.5}
-                        label={{
-                          value: 'semana en curso',
-                          position: 'insideTopRight',
-                          style: { fontSize: 14, fill: 'var(--semana-actual)' },
-                        }}
-                      />
-                    )}
+                    {semanaActualEnRango && elementoSemanaActual(etiquetaSemana(contexto.semanaActual))}
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>
@@ -478,7 +443,7 @@ export function VistaSemanal({
               <span className="clave">
                 <span className="muestra linea" />
                 Objetivo ({horas.format(objetivo)} h/semana
-                {prorrateado && `, prorrateado al ${(proporcionMedia * 100).toFixed(0)} %`})
+                {prorrateado && `, prorrateado al ${formatearNumero(proporcionMedia * 100, 0)} %`})
               </span>
               <span className="clave">
                 <span className="muestra vertical" />
@@ -531,89 +496,5 @@ export function VistaSemanal({
 
       {datos === null && cargando && <div className="cargando">Calculando...</div>}
     </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-
-interface PropsTarjeta {
-  etiqueta: string;
-  /** `null` cuando el dato no aplica (ej. Eficiencia sin un unico proyecto filtrado). */
-  valor: number | null;
-  unidad?: string;
-  nota?: string;
-  aviso?: boolean;
-  enteroSinUnidad?: boolean;
-  formatoValor?: (valor: number) => string;
-}
-
-function Tarjeta({ etiqueta, valor, unidad, nota, aviso, enteroSinUnidad, formatoValor }: PropsTarjeta) {
-  return (
-    <div className={aviso === true ? 'tarjeta aviso' : 'tarjeta'}>
-      <div className="etiqueta">{etiqueta}</div>
-      <div className="valor">
-        {valor === null ? '—' : (formatoValor ?? horas.format)(valor)}
-        {valor !== null && (
-          <span className="unidad">{unidad ?? (enteroSinUnidad === true ? '' : 'h')}</span>
-        )}
-      </div>
-      {nota !== undefined && <div className="nota">{nota}</div>}
-    </div>
-  );
-}
-
-function Globo({ active, payload }: Partial<TooltipContentProps<number, string>>) {
-  if (active !== true || payload === undefined || payload.length === 0) return null;
-  const fila = payload[0]?.payload as
-    | {
-        semana: string;
-        capacidadTotal: number;
-        horasProyectos: number;
-        horasCotizaciones: number;
-        horasOcupadas: number;
-        horasLibres: number;
-        objetivoHoras: number;
-        bajoObjetivo: boolean;
-        horasFaltantesParaObjetivo: number;
-        esSemanaActual: boolean;
-      }
-    | undefined;
-  if (fila === undefined) return null;
-
-  return (
-    <div className="tooltip">
-      <div className="titulo">
-        Semana del {formatearFecha(fila.semana)}
-        {fila.esSemanaActual && ' · en curso'}
-      </div>
-      <div className="fila">
-        <span>Capacidad</span>
-        <span className="n">{horasFinas.format(fila.capacidadTotal)} h</span>
-      </div>
-      <div className="fila">
-        <span>Ocupadas por proyectos</span>
-        <span className="n">{horasFinas.format(fila.horasProyectos)} h</span>
-      </div>
-      {fila.horasCotizaciones > 0.01 && (
-        <div className="fila">
-          <span>De cotizaciones</span>
-          <span className="n">{horasFinas.format(fila.horasCotizaciones)} h</span>
-        </div>
-      )}
-      <div className="fila">
-        <span>Libres</span>
-        <span className="n">{horasFinas.format(fila.horasLibres)} h</span>
-      </div>
-      <div className="fila">
-        <span>Objetivo</span>
-        <span className="n">{horasFinas.format(fila.objetivoHoras)} h</span>
-      </div>
-      {fila.bajoObjetivo && (
-        <div className="fila destacado">
-          <span>Faltan para el objetivo</span>
-          <span className="n">{horasFinas.format(fila.horasFaltantesParaObjetivo)} h</span>
-        </div>
-      )}
-    </div>
   );
 }

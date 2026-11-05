@@ -362,7 +362,7 @@ describe('C - modos de asignacion', () => {
     expect(resultado.errores.length).toBeGreaterThan(0);
   });
 
-  it('C-12: la misma sobreasignacion con destino COTIZACION solo avisa, no bloquea (seccion 7.2)', () => {
+  it('C-12: la misma sobreasignacion con destino COTIZACION tambien se rechaza (decision del usuario, 2026-11-05; antes solo avisaba, seccion 7.2)', () => {
     const c = colaborador('juan');
     const p1 = proyecto('p1', { horasPresupuestadas: 450 });
     const cot = cotizacion('c1');
@@ -383,8 +383,8 @@ describe('C - modos de asignacion', () => {
       horasAsignadas: null,
     };
     const resultado = validarAsignacion(base, propuesta, W1);
-    expect(resultado.valido).toBe(true);
-    expect(resultado.avisos.length).toBeGreaterThan(0);
+    expect(resultado.valido).toBe(false);
+    expect(resultado.errores.length).toBeGreaterThan(0);
   });
 
   it('C-22: modo "horas" convierte a fraccion usando la capacidad real del rango completo de la asignacion', () => {

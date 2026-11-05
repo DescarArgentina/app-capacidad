@@ -51,7 +51,7 @@ export function VistaDatos({
   onPedidoEdicionCotizacionConsumido,
   onPedidoEdicionProyectoConsumido,
 }: Props) {
-  const [entidad, setEntidad] = useState<Entidad>('colaboradores');
+  const [entidad, setEntidad] = useState<Entidad>('proyectos');
   const [datos, setDatos] = useState<TodoLosDatos | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmacion, setConfirmacion] = useState<PedidoConfirmacion | null>(null);
@@ -100,13 +100,13 @@ export function VistaDatos({
   }
 
   const entidades: Array<{ id: Entidad; etiqueta: string; cuenta: number }> = [
-    { id: 'colaboradores', etiqueta: 'Colaboradores', cuenta: datos.colaboradores.length },
-    { id: 'clientes', etiqueta: 'Clientes', cuenta: datos.clientes.length },
-    { id: 'ausencias', etiqueta: 'Ajustes de horas', cuenta: datos.ausencias.length },
-    { id: 'feriados', etiqueta: 'Feriados', cuenta: datos.excepciones.length },
     { id: 'proyectos', etiqueta: 'Proyectos', cuenta: datos.proyectos.length },
     { id: 'asignaciones', etiqueta: 'Asignaciones', cuenta: datos.asignaciones.length },
     { id: 'cotizaciones', etiqueta: 'Cotizaciones', cuenta: datos.cotizaciones.length },
+    { id: 'clientes', etiqueta: 'Clientes', cuenta: datos.clientes.length },
+    { id: 'ausencias', etiqueta: 'Ajustes de horas', cuenta: datos.ausencias.length },
+    { id: 'feriados', etiqueta: 'Feriados', cuenta: datos.excepciones.length },
+    { id: 'colaboradores', etiqueta: 'Colaboradores', cuenta: datos.colaboradores.length },
     { id: 'parametros', etiqueta: 'Parametros', cuenta: datos.parametros.length },
   ];
 
@@ -137,7 +137,7 @@ export function VistaDatos({
       )}
 
       {entidad === 'ausencias' && (
-        <PanelAusencias datos={datos} onRecargar={recargar} onConfirmar={setConfirmacion} />
+        <PanelAusencias datos={datos} hoy={hoy} onRecargar={recargar} onConfirmar={setConfirmacion} />
       )}
 
       {entidad === 'feriados' && (

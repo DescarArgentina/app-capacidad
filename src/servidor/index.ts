@@ -11,15 +11,22 @@ import express from 'express';
 import { z } from 'zod';
 
 import { calcularConCotizaciones, type ResultadoMotor } from '../motor/motor';
-import type { DatosModelo } from '../motor/tipos';
+import { ESTADO_COTIZACION_ACTIVO, type DatosModelo } from '../motor/tipos';
 import {
+  alertasPorColaborador,
+  auditoriaFactorEstacional,
+  avisosNuevos,
+  deficitDeCotizaciones,
   detalleProyectos,
   FILTRO_GANTT_VACIO,
   FILTRO_VACIO,
   filasCotizaciones,
   filasGantt,
   impactoEnProyectosReales,
+  impactoPorArea,
+  impactoPorColaborador,
   opcionesDeFiltro,
+  periodoDeCotizaciones,
   pivotFactorEstacionalPorArea,
   proyectosSoloPool,
   resumenSemanal,
@@ -28,6 +35,10 @@ import {
   type FiltroVista,
 } from '../motor/vistas';
 import * as crud from './crud';
+import { FORMATOS_INFORME, generarInforme, TIPO_MIME, type FormatoInforme } from './informeFormatos';
+import { analizarAusencias, generarPlantillaAusencias, importarAusencias } from './importarAusencias';
+import { armarInforme } from './informeSemanal';
+import { fechaLocalISO, iniciarProgramadorInforme, ultimaFoto } from './programadorInforme';
 import { abrirBase, registrarAuditoria, type BaseDatos } from './db';
 import { cargarDatosModelo, cargarParametros } from './repositorio';
 
@@ -70,8 +81,12 @@ function resultado(hoy: string, cotizaciones: readonly string[]): ResultadoMotor
   return calculado;
 }
 
+/** Fecha de hoy en la hora local del servidor (no UTC: despues de las 21 h argentinas UTC ya es el dia siguiente). */
 function hoyPorOmision(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mes}-${dia}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -181,6 +196,10 @@ app.post('/api/vista/proyectos', (req, res) => {
   res.json({
     semanaActual: r.semanaActual,
     proyectos: detalleProyectos(r, filtro),
+    // Cuenta proyectos, no areas: uno de varias areas son varios items del motor.
+    totalProyectosSinFiltrar: new Set(r.items.map((i) => i.proyectoId)).size,
+    // Factor estacional con su base historica, para poder auditarlo (secciones 9 y 20.2).
+    factoresEstacionales: auditoriaFactorEstacional(r, filtro),
   });
 });
 
@@ -208,6 +227,7 @@ app.post('/api/vista/trimestral', (req, res) => {
   res.json({
     ...resumenTrimestral(r, filtro, objetivo),
     factorEstacionalPorArea: pivotFactorEstacionalPorArea(r),
+    factoresEstacionales: auditoriaFactorEstacional(r, filtro),
   });
 });
 
@@ -260,11 +280,17 @@ app.post('/api/vista/cotizaciones', (req, res) => {
     res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
     return;
   }
-  const { cotizacionesSeleccionadas } = parseado.data;
   const hoy = parseado.data.hoy ?? hoyPorOmision();
   const filtro: FiltroVista = { ...FILTRO_VACIO, ...(parseado.data.filtro ?? {}) };
 
   const datos = datosVigentes();
+  // Solo las Activas pueden incorporarse: una tildada que ya paso a Inactiva o se convirtio se descarta.
+  const idsActivas = new Set(
+    datos.cotizaciones
+      .filter((c) => c.estado === ESTADO_COTIZACION_ACTIVO && c.proyectoConvertidoId === null)
+      .map((c) => c.id),
+  );
+  const cotizacionesSeleccionadas = parseado.data.cotizacionesSeleccionadas.filter((id) => idsActivas.has(id));
   const sinCotizaciones = resultado(hoy, []);
   const conCotizaciones = resultado(hoy, cotizacionesSeleccionadas);
   const objetivo = datos.parametros.objetivoHorasSemana;
@@ -275,6 +301,15 @@ app.post('/api/vista/cotizaciones', (req, res) => {
     semanal: resumenSemanal(conCotizaciones, filtro, objetivo),
     impactoProyectos: impactoEnProyectosReales(sinCotizaciones, conCotizaciones),
     alertasSobreasignacion: conCotizaciones.alertasSobreasignacion,
+    // Lo siguiente sale de comparar el escenario real contra el que incorpora las tildadas
+    // (secciones 7.2, 12, 16 y 20.3). Nada de esto se recorta por el filtro de la pestana: una
+    // sobreasignacion o un deficit no deja de existir porque quede fuera del Area o del periodo.
+    alertasPorColaborador: alertasPorColaborador(conCotizaciones),
+    avisos: avisosNuevos(sinCotizaciones, conCotizaciones),
+    impactoColaboradores: impactoPorColaborador(sinCotizaciones, conCotizaciones),
+    impactoAreas: impactoPorArea(sinCotizaciones, conCotizaciones),
+    deficit: deficitDeCotizaciones(conCotizaciones),
+    periodoCotizaciones: periodoDeCotizaciones(conCotizaciones),
   });
 });
 
@@ -487,6 +522,55 @@ app.post('/api/datos/ausencias/lote', (req, res) => {
   escribir(res, () => crud.crearAusenciasEnLote(ctx(req), entrada));
 });
 
+// Importacion desde Excel (plantilla, vista previa y confirmacion). El analisis no escribe nada.
+app.get('/api/datos/ausencias/plantilla', async (_req, res) => {
+  try {
+    const archivo = await generarPlantillaAusencias(db);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="Plantilla Ausencias y Horas Extra.xlsx"');
+    res.send(archivo);
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
+app.post(
+  '/api/datos/ausencias/importar/analizar',
+  express.raw({ type: 'application/octet-stream', limit: '20mb' }),
+  async (req, res) => {
+    try {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        res.status(422).json({ error: 'No llego ningun archivo.', errores: ['No llego ningun archivo.'] });
+        return;
+      }
+      res.json(await analizarAusencias(db, req.body));
+    } catch (error) {
+      if (error instanceof crud.ErrorDeValidacion) {
+        res.status(422).json({ error: error.errores.join(' '), errores: error.errores });
+        return;
+      }
+      res.status(500).json({ error: (error as Error).message });
+    }
+  },
+);
+
+app.post('/api/datos/ausencias/importar/confirmar', (req, res) => {
+  const cuerpo = z
+    .object({
+      decisiones: z.array(
+        z.object({
+          colaboradorId: z.string(),
+          semana: fecha,
+          filas: z.array(z.object({ horasPorTipo: z.record(z.string(), z.number()).default({}), horasExtra: z.number().default(0) })),
+          repetida: z.enum(['sumar', 'omitir']).optional(),
+          existente: z.enum(['reemplazar', 'sumar', 'omitir']).optional(),
+        }),
+      ),
+    })
+    .parse(req.body);
+  escribir(res, () => importarAusencias(ctx(req), cuerpo.decisiones));
+});
+
 app.delete('/api/datos/ausencias/:id', (req, res) => {
   escribir(res, () => crud.borrarAusencia(ctx(req), req.params.id));
 });
@@ -525,6 +609,9 @@ const esquemaProyecto = z.object({
   fechaFinReal: fechaOpcional,
   pesoPrioridad: z.number().nullable().default(null),
   observaciones: textoOpcional,
+  areas: z
+    .array(z.object({ areaId: z.string(), subareaId: z.string().nullable().default(null), horas: z.number() }))
+    .optional(),
   modificadoEn: modificadoEnCampo,
 });
 
@@ -562,6 +649,7 @@ app.put('/api/datos/proyectos/:id/seguimiento', (req, res) => {
       horasPresupuestadas: z.number().optional(),
       fechaDeadline: fecha.nullable().optional(),
       porcentajeFacturacion: z.number().nullable().optional(),
+      tramoId: z.string().optional(),
     })
     .parse(req.body);
   escribir(res, () => crud.actualizarSeguimientoProyecto(ctx(req), req.params.id, cuerpo));
@@ -583,6 +671,12 @@ const esquemaAsignacion = z.object({
   modo: z.enum(['porcentaje', 'horas']),
   pesoDedicacion: z.number().nullable().default(null),
   horasAsignadas: z.number().nullable().default(null),
+  porcentajeSobre: z.enum(['persona', 'proyecto']).optional(),
+  topePorcentajeProyecto: z.number().nullable().optional(),
+  topeHorasProyecto: z.number().nullable().optional(),
+  actualizada: z.boolean().optional(),
+  areaRepresentadaId: z.string().nullable().optional(),
+  subareaRepresentadaId: z.string().nullable().optional(),
   hoy: fecha.optional(),
   modificadoEn: modificadoEnCampo,
 });
@@ -639,6 +733,11 @@ const esquemaCotizacion = z.object({
   pesoPrioridad: z.number().nullable().default(null),
   estado: z.string(),
   observaciones: textoOpcional,
+  idHubspot: textoOpcional,
+  fechaCotizada: fechaOpcional,
+  areas: z
+    .array(z.object({ areaId: z.string(), subareaId: z.string().nullable().default(null), horas: z.number() }))
+    .optional(),
   modificadoEn: modificadoEnCampo,
 });
 
@@ -659,7 +758,7 @@ app.delete('/api/datos/cotizaciones/:id', (req, res) => {
 
 /** Convierte una cotizacion en proyecto confirmado, copiando sus datos (seccion 13). */
 app.post('/api/datos/cotizaciones/:id/convertir', (req, res) => {
-  escribir(res, () => crud.convertirCotizacion(ctx(req), req.params.id));
+  escribir(res, () => crud.convertirCotizacion(ctx(req), req.params.id, hoyPorOmision()));
 });
 
 /** Deshace una conversion: borra el proyecto creado y vuelve la cotizacion a Borrador. */
@@ -696,6 +795,32 @@ app.use((error: unknown, _req: express.Request, res: express.Response, siguiente
   res.status(500).json({ error: (error as Error).message });
 });
 
+// ---------------------------------------------------------------------------
+// Informe de toda la app, a pedido (boton en Auditoria). El informe semanal
+// automatico lo genera `programadorInforme.ts`.
+// ---------------------------------------------------------------------------
+
+app.get('/api/informe/exportar', async (req, res) => {
+  const formato = String(req.query['formato'] ?? '');
+  if (!(FORMATOS_INFORME as readonly string[]).includes(formato)) {
+    res.status(400).json({ error: 'Formato invalido: tiene que ser pdf o xlsx.' });
+    return;
+  }
+  try {
+    const hoy = fechaLocalISO(new Date());
+    // Compara contra el ultimo informe semanal guardado, pero sin guardar nada: una
+    // exportacion a pedido no pisa la base de comparacion de la semana.
+    const informe = armarInforme(db, hoy, ultimaFoto(db));
+    const archivo = await generarInforme(informe, formato as FormatoInforme);
+    res.setHeader('Content-Type', TIPO_MIME[formato as FormatoInforme]);
+    res.setHeader('Content-Disposition', `attachment; filename="Informe Capacidad_${hoy}.${formato}"`);
+    res.send(archivo);
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
 app.listen(PUERTO, () => {
   console.log(`Servidor de capacidad escuchando en http://localhost:${PUERTO}`);
+  iniciarProgramadorInforme(db);
 });

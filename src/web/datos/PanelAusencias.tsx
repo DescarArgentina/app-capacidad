@@ -18,8 +18,8 @@ import {
   type AusenciaListada,
   type TodoLosDatos,
 } from './api';
-import { useRegistrarDeshacer } from '../deshacer';
-import { formatearFecha } from '../formato';
+import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
+import { colaboradorVigente, formatearFecha, formatearNumero } from '../formato';
 import {
   Buscador,
   CampoFecha,
@@ -30,9 +30,11 @@ import {
   type PedidoConfirmacion,
 } from './primitivos';
 import { SelectorMultiple, SelectorUnico } from '../SelectorMultiple';
+import { ImportadorAusencias } from './ImportadorAusencias';
 
 interface Props {
   datos: TodoLosDatos;
+  hoy: string;
   onRecargar: () => Promise<void>;
   onConfirmar: (pedido: PedidoConfirmacion) => void;
 }
@@ -43,7 +45,7 @@ function horasVacias(datos: TodoLosDatos): Record<string, number | null> {
   return Object.fromEntries(datos.tiposAusencia.map((t) => [t.clave, null]));
 }
 
-export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
+export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
   const registrarDeshacer = useRegistrarDeshacer();
   const [modo, setModo] = useState<ModoCarga>('individual');
   const [editandoId, setEditandoId] = useState<string | null>(null);
@@ -56,12 +58,19 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
   const [errores, setErrores] = useState<string[]>([]);
   const [avisos, setAvisos] = useState<string[]>([]);
   const [guardando, setGuardando] = useState(false);
+  // "Ausencia cargada." describe algo que, tras Ctrl+Z, ya no es cierto.
+  useAlDeshacer(() => {
+    setAvisos([]);
+    setErrores([]);
+  });
 
   const [busqueda, setBusqueda] = useState('');
   const [filtroArea, setFiltroArea] = useState<string | null>(null);
 
+  // Con fecha de baja futura todavia trabaja (y puede tener ausencias): solo quedan afuera los que
+  // ya estan de baja hoy o antes (salvo el de la ausencia que se esta editando).
   const opcionesColaborador: Opcion[] = datos.colaboradores
-    .filter((c) => c.activo)
+    .filter((c) => colaboradorVigente(c, hoy) || c.id === colaboradorId || colaboradorIds.includes(c.id))
     .map((c) => ({ valor: c.id, etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})` }));
   const opcionesArea: Opcion[] = datos.areas.map((a) => ({ valor: a.id, etiqueta: a.nombre }));
 
@@ -198,29 +207,26 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
   const pedirBorrado = (a: AusenciaListada): void => {
     onConfirmar({
       titulo: `Borrar la ausencia de ${a.colaborador}`,
-      mensaje: `Se va a borrar la ausencia de la semana ${formatearFecha(a.semana)} (${a.horasTotales} h).`,
+      mensaje: `Se va a borrar la ausencia de la semana ${formatearFecha(a.semana)} (${formatearNumero(a.horasTotales)} h).`,
       textoConfirmar: 'Borrar',
+      // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async () => {
-        try {
-          await borrarAusencia(a.id);
-          await onRecargar();
-          setAvisos(['Ausencia borrada.']);
-          registrarDeshacer({
-            descripcion: `borrado de ausencia de "${a.colaborador}"`,
-            deshacer: async () => {
-              await crearAusencia({
-                colaboradorId: a.colaboradorId,
-                fecha: a.semana,
-                horasPorTipo: a.horasPorTipo,
-                horasExtra: a.horasExtra,
-              });
-              await onRecargar();
-            },
-          });
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
+        await borrarAusencia(a.id);
+        setErrores([]);
+        await onRecargar();
+        setAvisos(['Ausencia borrada.']);
+        registrarDeshacer({
+          descripcion: `borrado de ausencia de "${a.colaborador}"`,
+          deshacer: async () => {
+            await crearAusencia({
+              colaboradorId: a.colaboradorId,
+              fecha: a.semana,
+              horasPorTipo: a.horasPorTipo,
+              horasExtra: a.horasExtra,
+            });
+            await onRecargar();
+          },
+        });
       },
     });
   };
@@ -338,6 +344,8 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
         </div>
       </section>
 
+      <ImportadorAusencias datos={datos} onRecargar={onRecargar} />
+
       <section className="panel">
         <h2>Ajustes de horas ({visibles.length} de {datos.ausencias.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
@@ -371,11 +379,11 @@ export function PanelAusencias({ datos, onRecargar, onConfirmar }: Props) {
                   <td>{a.area}{a.subarea ? ` / ${a.subarea}` : ''}</td>
                   <td>
                     {Object.entries(a.horasPorTipo)
-                      .map(([tipo, h]) => `${tipo} ${h}h`)
+                      .map(([tipo, h]) => `${tipo} ${formatearNumero(h)}h`)
                       .join(', ') || '—'}
                   </td>
-                  <td>{a.horasTotales}</td>
-                  <td>{a.horasExtra || '—'}</td>
+                  <td>{formatearNumero(a.horasTotales)}</td>
+                  <td>{a.horasExtra ? formatearNumero(a.horasExtra) : '—'}</td>
                   <td>
                     <button type="button" className="boton-fila" onClick={() => editar(a)}>
                       Editar

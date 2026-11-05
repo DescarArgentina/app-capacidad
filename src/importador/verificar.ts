@@ -7,7 +7,6 @@
  *   npm run verificar -- "<ruta al .xlsx>"
  */
 
-import { rutaExcel } from '../servidor/config';
 import { abrirBase, rutaBasePorOmision } from '../servidor/db';
 import {
   cargarAsignacionesConfirmadas,
@@ -20,6 +19,7 @@ import {
   idsAsignacionesConFechaDerivada,
 } from '../servidor/repositorio';
 import { analizarImportacion } from './importador';
+import { rutaDelExcelOSalir } from './rutaDelExcel';
 
 function argumentoConValor(nombre: string): string | undefined {
   const i = process.argv.indexOf(`--${nombre}`);
@@ -29,14 +29,8 @@ function argumentoConValor(nombre: string): string | undefined {
 const posicionales = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const rutaBase = argumentoConValor('base') ?? rutaBasePorOmision();
 
-let ruta: string;
-try {
-  // Sin argumento se usa la ruta de config.json.
-  ruta = rutaExcel(posicionales[0]);
-} catch (error) {
-  console.error((error as Error).message);
-  process.exit(1);
-}
+// Sin argumento se usa la ruta de config.json.
+const ruta = rutaDelExcelOSalir(posicionales[0]);
 
 const diferencias: string[] = [];
 

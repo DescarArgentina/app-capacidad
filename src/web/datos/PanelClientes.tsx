@@ -11,7 +11,7 @@ import {
   type ClienteListado,
   type TodoLosDatos,
 } from './api';
-import { useRegistrarDeshacer } from '../deshacer';
+import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
 import { formatearFecha, formatearFechaOSino } from '../formato';
 import { SelectorUnico } from '../SelectorMultiple';
 import { Buscador, CampoFecha, CampoTexto, Mensajes, useOrden, type PedidoConfirmacion } from './primitivos';
@@ -49,6 +49,11 @@ export function PanelClientes({ datos, hoy, onRecargar, onConfirmar }: Props) {
   const [errores, setErrores] = useState<string[]>([]);
   const [avisos, setAvisos] = useState<string[]>([]);
   const [guardando, setGuardando] = useState(false);
+  // Los mensajes de lo que se acaba de deshacer ya no valen.
+  useAlDeshacer(() => {
+    setAvisos([]);
+    setErrores([]);
+  });
 
   const conflicto = useMemo(() => {
     if (borrador.id === null) return false;
@@ -139,32 +144,30 @@ export function PanelClientes({ datos, hoy, onRecargar, onConfirmar }: Props) {
       detalle: 'Un cliente con baja deja de aparecer para elegir en proyectos y cotizaciones nuevos.',
       textoConfirmar: 'Dar de baja',
       campoFecha: { etiqueta: 'Fecha de baja', valorInicial: hoy },
+      // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async (fechaBaja) => {
-        try {
-          await darDeBajaCliente(c.id, fechaBaja!);
-          await onRecargar();
-          setAvisos([`${c.nombre} quedo con fecha de baja ${formatearFecha(fechaBaja!)}.`]);
-          registrarDeshacer({
-            descripcion: `baja de "${c.nombre}"`,
-            deshacer: async () => {
-              await reactivarCliente(c.id);
-              await onRecargar();
-            },
-          });
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
+        await darDeBajaCliente(c.id, fechaBaja!);
+        setErrores([]);
+        await onRecargar();
+        setAvisos([`${c.nombre} quedó con fecha de baja ${formatearFecha(fechaBaja!)}.`]);
+        registrarDeshacer({
+          descripcion: `baja de "${c.nombre}"`,
+          deshacer: async () => {
+            await reactivarCliente(c.id);
+            await onRecargar();
+          },
+        });
       },
     });
   };
 
   const reactivar = async (c: ClienteListado): Promise<void> => {
+    setErrores([]);
     try {
       const fechaBajaAnterior = c.fechaBaja;
       await reactivarCliente(c.id);
       await onRecargar();
-      setAvisos([`Se quito la fecha de baja de ${c.nombre}.`]);
+      setAvisos([`Se quitó la fecha de baja de ${c.nombre}.`]);
       if (fechaBajaAnterior !== null) {
         registrarDeshacer({
           descripcion: `reactivacion de "${c.nombre}"`,
@@ -175,8 +178,10 @@ export function PanelClientes({ datos, hoy, onRecargar, onConfirmar }: Props) {
         });
       }
     } catch (e) {
+      // La lista queda lejos del formulario donde se ven los errores: se sube la pantalla.
       const error = e as ErrorServidor;
       setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 

@@ -1,17 +1,23 @@
 /**
- * Pestaña de Cotizaciones — proyectos potenciales (secciones 11, 12, 13, 14, 16 y 20.3).
+ * Pestaña de Cotizaciones — proyectos potenciales (secciones 11, 13, 14 y 16).
  *
  * Pestaña separada del Tablero: tildar o destildar una cotización acá NUNCA cambia el
  * cálculo de los proyectos reales (esas vistas siempre piden el escenario con
  * `cotizacionesIncluidas: []`). Lo que hace esta pantalla es comparar dos resultados ya
  * calculados por el motor único — el real y el que incorpora las cotizaciones tildadas
  * usando la capacidad real como base — para ver aproximadamente cuándo terminaría cada
- * cotización si ingresara, y qué efecto tendría sobre los proyectos y las personas. No
- * hay probabilidad de ingreso ponderando nada: todas las cotizaciones se tratan por
- * igual (a pedido del usuario).
+ * cotización si ingresara y qué efecto tendría sobre los proyectos reales. No hay
+ * probabilidad de ingreso ponderando nada: todas las cotizaciones se tratan por igual
+ * (a pedido del usuario).
+ *
+ * A pedido del usuario (2026-11-05) la pestaña se ve como siempre: lista con selección,
+ * tres tarjetas, gráfico de capacidad real vs. con cotizaciones e impacto en proyectos
+ * reales (más ID HubSpot y Fecha cotizada, que son datos de registro). Las funciones de
+ * `vistas.ts` para alertas e impacto por colaborador / área quedan disponibles pero no se
+ * muestran acá.
  *
  * Todos los números vienen del motor único a través de la capa de vistas. Este archivo
- * no calcula fechas, ocupación ni sobreasignación (sección 24.5).
+ * no calcula fechas, ocupación ni sobreasignación (sección 24.5): solo da formato.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,14 +30,13 @@ import {
   type Contexto,
   type RespuestaCotizaciones,
 } from './api';
-import { borrarCotizacion, ErrorServidor } from './datos/api';
+import { borrarCotizacion } from './datos/api';
 import { Confirmacion, type PedidoConfirmacion, useOrden } from './datos/primitivos';
-import { formatearFecha, formatearFechaOSino } from './formato';
+import { etiquetaArea, formatearFecha, formatearFechaOSino, formatearHoras } from './formato';
+import { Globo, Tarjeta } from './graficoSemanal';
 import type { RangoFechas } from './rangoFechas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { useAutoRefresh } from './useAutoRefresh';
-
-const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 
 function sumarSemanas(semana: string, cantidad: number): string {
   const d = new Date(`${semana}T00:00:00Z`);
@@ -42,6 +47,14 @@ function sumarSemanas(semana: string, cantidad: number): string {
 type FiltroBase = Omit<FiltroVista, 'desde' | 'hasta'>;
 
 const FILTRO_BASE_VACIO: FiltroBase = { areas: [], subareas: [], itemIds: [], estados: [] };
+
+/** Cómo se llama cada parte de la barra y del globo del gráfico semanal. */
+const ETIQUETAS_GRAFICO = {
+  proyectos: 'Proyectos reales',
+  cotizaciones: 'Cotizaciones incorporadas',
+  libres: 'Libres',
+  siempreCotizaciones: true,
+};
 
 interface Props {
   contexto: Contexto;
@@ -61,7 +74,12 @@ export function VistaCotizaciones({
   onEditarCotizacion,
 }: Props) {
   const [filtroBase, setFiltroBase] = useState<FiltroBase>(FILTRO_BASE_VACIO);
-  const filtro: FiltroVista = { ...filtroBase, desde: rangoFechas.desde, hasta: rangoFechas.hasta };
+  // Memoizado: si se armara de nuevo en cada render, el efecto que pide los datos se dispararia
+  // sin parar (un pedido por cada respuesta).
+  const filtro: FiltroVista = useMemo(
+    () => ({ ...filtroBase, desde: rangoFechas.desde, hasta: rangoFechas.hasta }),
+    [filtroBase, rangoFechas.desde, rangoFechas.hasta],
+  );
   const [seleccionadas, setSeleccionadas] = useState<string[]>([]);
   const [datos, setDatos] = useState<RespuestaCotizaciones | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,28 +124,28 @@ export function VistaCotizaciones({
   useAutoRefresh(recargar);
 
   const alternar = (id: string): void => {
+    setAviso(null);
     setSeleccionadas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
   const pedirConversion = (id: string, nombre: string): void => {
     setConfirmacion({
       titulo: `Convertir "${nombre}" en proyecto`,
       mensaje:
-        'Se crea un proyecto confirmado con estos mismos datos y se copian las asignaciones de colaboradores que ya tenia cargadas, como asignaciones confirmadas sobre el proyecto nuevo.',
-      detalle: 'La cotizacion original se conserva, marcada como convertida (seccion 13).',
+        'Se crea un proyecto confirmado con estos mismos datos y se copian las asignaciones de colaboradores que ya tenía cargadas, como asignaciones confirmadas sobre el proyecto nuevo.',
+      detalle: 'La cotización original se conserva, marcada como convertida (sección 13).',
       textoConfirmar: 'Convertir',
       alConfirmar: async () => {
         setConvirtiendoId(id);
         try {
           await convertirCotizacion(id);
-          setAviso(`"${nombre}" convertida en proyecto.`);
-          onDatosCambiados();
-          await recargar();
-        } catch (e) {
-          setError((e as Error).message);
         } finally {
           setConvirtiendoId(null);
         }
+        setAviso(`"${nombre}" convertida en proyecto.`);
+        onDatosCambiados();
+        await recargar();
       },
     });
   };
@@ -135,18 +153,13 @@ export function VistaCotizaciones({
   const pedirBorrado = (id: string, nombre: string): void => {
     setConfirmacion({
       titulo: `Borrar "${nombre}"`,
-      mensaje: 'Esta accion no se puede deshacer. Se borran tambien sus asignaciones potenciales.',
+      mensaje: 'Esta acción no se puede deshacer. Se borran también sus asignaciones potenciales.',
       textoConfirmar: 'Borrar',
       alConfirmar: async () => {
-        try {
-          await borrarCotizacion(id);
-          setAviso(`"${nombre}" borrada.`);
-          onDatosCambiados();
-          await recargar();
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setError(error.errores.length > 0 ? error.errores.join(' ') : error.message);
-        }
+        await borrarCotizacion(id);
+        setAviso(`"${nombre}" borrada.`);
+        onDatosCambiados();
+        await recargar();
       },
     });
   };
@@ -158,7 +171,11 @@ export function VistaCotizaciones({
     .reduce((acc, c) => acc + c.horasTotales, 0);
   const enRiesgo = filas.filter((c) => seleccionadasSet.has(c.id) && c.cumpleDeadline === false).length;
 
-  const semanas = datos?.semanal.semanas ?? [];
+  const semanas = useMemo(
+    () => (datos?.semanal.semanas ?? []).map((s) => ({ ...s, etiqueta: formatearFecha(s.semana) })),
+    [datos],
+  );
+
   const impactoProyectos = (datos?.impactoProyectos ?? []).filter((p) => {
     // Se descartan los que no cambian: misma fecha exacta, o "no llega en el
     // horizonte" en los dos escenarios por igual (diasDeDiferencia da null en ambos
@@ -169,6 +186,7 @@ export function VistaCotizaciones({
   });
   const ordenCotizaciones = useOrden(filas, 'fechaInicio');
   const ordenImpacto = useOrden(impactoProyectos, 'nombre');
+
   return (
     <>
       <Confirmacion pedido={confirmacion} onCerrar={() => setConfirmacion(null)} />
@@ -230,24 +248,27 @@ export function VistaCotizaciones({
         <>
           <section className="panel">
             <h2>Cotizaciones ({filas.length})</h2>
-            <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 16.5 }}>
-              Tildá una o varias para incorporarlas al cálculo: se recalcula todo automáticamente, usando
-              la capacidad real disponible como base (esta pestaña nunca afecta el cálculo de los proyectos
-              reales del Tablero ni de Colaboradores).
+            <p className="subtitulo-panel">
+              Tildá una o varias para incorporarlas al cálculo: se recalcula todo automáticamente, usando la
+              capacidad real disponible como base (esta pestaña nunca afecta el cálculo de los proyectos reales del
+              Tablero ni de Colaboradores).
             </p>
             <div className="tabla-envoltorio" style={{ maxHeight: 420 }}>
               <table className="datos">
                 <thead>
                   <tr>
                     <th></th>
-                    {ordenCotizaciones.encabezado('nombre', 'Cotizacion', { className: 'alinear-izquierda' })}
+                    {ordenCotizaciones.encabezado('nombre', 'Cotización', { className: 'alinear-izquierda' })}
+                    {ordenCotizaciones.encabezado('idHubspot', 'ID HubSpot')}
                     {ordenCotizaciones.encabezado('area', 'Area', { className: 'alinear-izquierda' })}
                     {ordenCotizaciones.encabezado('horasTotales', 'Horas potenciales')}
+                    {ordenCotizaciones.encabezado('fechaCotizada', 'Fecha cotizada', {
+                      titulo: 'Solo de registro: no interviene en ningún cálculo',
+                    })}
                     {ordenCotizaciones.encabezado('fechaInicio', 'Inicio estimado')}
-                    {ordenCotizaciones.encabezado('fechaDeadline', 'Fecha limite')}
+                    {ordenCotizaciones.encabezado('fechaDeadline', 'Fecha límite')}
                     {ordenCotizaciones.encabezado('fechaFinEstimada', 'Fecha estimada de fin')}
                     {ordenCotizaciones.encabezado('cumpleDeadline', 'Cumple')}
-                    {ordenCotizaciones.encabezado('estado', 'Estado', { className: 'alinear-izquierda' })}
                     <th></th>
                   </tr>
                 </thead>
@@ -259,7 +280,7 @@ export function VistaCotizaciones({
                           type="checkbox"
                           checked={c.seleccionada}
                           onChange={() => alternar(c.id)}
-                          aria-label={`Incorporar "${c.nombre}" al calculo`}
+                          aria-label={`Incorporar "${c.nombre}" al cálculo`}
                         />
                       </td>
                       <td style={{ textAlign: 'left' }}>
@@ -268,11 +289,14 @@ export function VistaCotizaciones({
                           <div style={{ color: 'var(--texto-tenue)', fontSize: 14.5 }}>{c.cliente}</div>
                         )}
                       </td>
-                      <td style={{ textAlign: 'left' }}>
-                        {c.area}
-                        {c.subarea ? ` - ${c.subarea}` : ''}
+                      <td>{c.idHubspot ?? '—'}</td>
+                      <td className="celda-areas" style={{ textAlign: 'left' }}>
+                        {c.areas.map((a, i) => (
+                          <div key={i}>{etiquetaArea(a.area, a.subarea)}</div>
+                        ))}
                       </td>
-                      <td>{horas.format(c.horasTotales)}</td>
+                      <td>{formatearHoras(c.horasTotales)}</td>
+                      <td>{formatearFechaOSino(c.fechaCotizada)}</td>
                       <td>{formatearFecha(c.fechaInicio)}</td>
                       <td>{formatearFechaOSino(c.fechaDeadline)}</td>
                       <td>
@@ -281,7 +305,7 @@ export function VistaCotizaciones({
                         ) : c.fechaFinEstimada !== null ? (
                           formatearFecha(c.fechaFinEstimada)
                         ) : (
-                          <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignacion.">
+                          <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignación.">
                             no llega en el horizonte
                           </span>
                         )}
@@ -295,7 +319,6 @@ export function VistaCotizaciones({
                           <span className="icono-cumple no">✗</span>
                         )}
                       </td>
-                      <td style={{ textAlign: 'left' }}>{c.estado}</td>
                       <td>
                         <button type="button" className="boton-fila" onClick={() => onEditarCotizacion(c.id)}>
                           Editar
@@ -321,7 +344,7 @@ export function VistaCotizaciones({
                   {filas.length === 0 && (
                     <tr>
                       <td colSpan={10} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                        {cargando ? 'Calculando...' : 'No hay cotizaciones cargadas todavia.'}
+                        {cargando ? 'Calculando...' : 'No hay cotizaciones cargadas todavía.'}
                       </td>
                     </tr>
                   )}
@@ -331,24 +354,24 @@ export function VistaCotizaciones({
           </section>
 
           <div className="tarjetas">
-            <div className="tarjeta">
-              <div className="etiqueta">Cotizaciones incorporadas</div>
-              <div className="valor">{seleccionadas.length}</div>
-              <div className="nota">de {filas.length} disponibles</div>
-            </div>
-            <div className="tarjeta">
-              <div className="etiqueta">Horas potenciales incorporadas</div>
-              <div className="valor">
-                {horas.format(horasPotenciales)}
-                <span className="unidad">h</span>
-              </div>
-              <div className="nota">Suma sin ponderar: todas las cotizaciones cuentan por igual</div>
-            </div>
-            <div className={`tarjeta${enRiesgo > 0 ? ' aviso' : ''}`}>
-              <div className="etiqueta">Cotizaciones incorporadas en riesgo</div>
-              <div className="valor">{enRiesgo}</div>
-              <div className="nota">No llegarian a la fecha limite del cliente, al ritmo actual</div>
-            </div>
+            <Tarjeta
+              etiqueta="Cotizaciones incorporadas"
+              valor={seleccionadas.length}
+              enteroSinUnidad
+              nota={`de ${filas.length} disponibles`}
+            />
+            <Tarjeta
+              etiqueta="Horas potenciales incorporadas"
+              valor={horasPotenciales}
+              nota="Suma sin ponderar: todas las cotizaciones cuentan por igual"
+            />
+            <Tarjeta
+              etiqueta="Cotizaciones incorporadas en riesgo"
+              valor={enRiesgo}
+              enteroSinUnidad
+              aviso={enRiesgo > 0}
+              nota="No llegarían a la fecha límite del cliente, al ritmo actual"
+            />
           </div>
 
           <section className="panel">
@@ -359,32 +382,38 @@ export function VistaCotizaciones({
                   <ComposedChart data={semanas} margin={{ top: 8, right: 16, left: 8, bottom: 4 }}>
                     <CartesianGrid stroke="var(--borde)" vertical={false} />
                     <XAxis
-                      dataKey="semana"
-                      tickFormatter={(v: string) => formatearFecha(v)}
+                      dataKey="etiqueta"
                       tick={{ fontSize: 14, fill: 'var(--texto-suave)' }}
                       stroke="var(--borde-fuerte)"
+                      interval="preserveStartEnd"
+                      minTickGap={16}
                     />
                     <YAxis
                       tick={{ fontSize: 14, fill: 'var(--texto-suave)' }}
                       stroke="var(--borde-fuerte)"
-                      tickFormatter={(v: number) => horas.format(v)}
+                      tickFormatter={(v: number) => formatearHoras(v)}
+                      label={{
+                        value: 'horas',
+                        angle: -90,
+                        position: 'insideLeft',
+                        style: { fontSize: 14, fill: 'var(--texto-tenue)' },
+                      }}
                     />
-                    <Tooltip
-                      labelFormatter={(label) => formatearFecha(String(label))}
-                      formatter={(value, name) => [`${horas.format(Number(value))} h`, String(name)]}
-                    />
+                    <Tooltip content={<Globo etiquetas={ETIQUETAS_GRAFICO} />} />
                     <Bar
                       dataKey="horasProyectos"
                       stackId="s"
                       name="Proyectos reales"
                       fill="var(--ocupado)"
+                      maxBarSize={26}
                       isAnimationActive={false}
                     />
                     <Bar
                       dataKey="horasCotizaciones"
                       stackId="s"
-                      name="Cotizaciones"
+                      name="Cotizaciones incorporadas"
                       fill="var(--cotizacion)"
+                      maxBarSize={26}
                       isAnimationActive={false}
                     />
                     <Bar
@@ -392,6 +421,7 @@ export function VistaCotizaciones({
                       stackId="s"
                       name="Libres"
                       fill="var(--capacidad)"
+                      maxBarSize={26}
                       isAnimationActive={false}
                     />
                   </ComposedChart>
@@ -416,9 +446,9 @@ export function VistaCotizaciones({
 
           <section className="panel">
             <h2>Impacto en proyectos reales ({impactoProyectos.length})</h2>
-            <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 16.5 }}>
-              Compara, proyecto por proyecto, la fecha estimada de fin sin incorporar ninguna cotizacion
-              contra la fecha con las cotizaciones tildadas incorporadas. Solo se listan los que cambian.
+            <p className="subtitulo-panel">
+              Compara, proyecto por proyecto, la fecha estimada de fin sin incorporar ninguna cotización contra la
+              fecha con las cotizaciones tildadas incorporadas. Solo se listan los que cambian.
             </p>
             <div className="tabla-envoltorio" style={{ maxHeight: 360 }}>
               <table className="datos">
@@ -435,10 +465,7 @@ export function VistaCotizaciones({
                   {ordenImpacto.ordenadas.map((p) => (
                     <tr key={p.id}>
                       <td style={{ textAlign: 'left' }}>{p.nombre}</td>
-                      <td style={{ textAlign: 'left' }}>
-                        {p.area}
-                        {p.subarea ? ` - ${p.subarea}` : ''}
-                      </td>
+                      <td style={{ textAlign: 'left' }}>{etiquetaArea(p.area, p.subarea)}</td>
                       <td>
                         {p.fechaFinEstimadaSinCotizaciones !== null
                           ? formatearFecha(p.fechaFinEstimadaSinCotizaciones)
@@ -453,8 +480,8 @@ export function VistaCotizaciones({
                         {p.diasDeDiferencia === null
                           ? '—'
                           : p.diasDeDiferencia > 0
-                            ? `+${p.diasDeDiferencia} dias`
-                            : `${p.diasDeDiferencia} dias`}
+                            ? `+${p.diasDeDiferencia} días`
+                            : `${p.diasDeDiferencia} días`}
                       </td>
                     </tr>
                   ))}
@@ -462,8 +489,8 @@ export function VistaCotizaciones({
                     <tr>
                       <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
                         {seleccionadas.length === 0
-                          ? 'Tilda una cotizacion para ver el impacto.'
-                          : 'Ningun proyecto real cambia de fecha con la seleccion actual.'}
+                          ? 'Tildá una cotización para ver el impacto.'
+                          : 'Ningún proyecto real cambia de fecha con la selección actual.'}
                       </td>
                     </tr>
                   )}

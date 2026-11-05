@@ -10,10 +10,10 @@
  *   npm run importar -- "<ruta al .xlsx>" --confirmar --modo actualizar
  */
 
-import { rutaExcel } from '../servidor/config';
 import { abrirBase, rutaBasePorOmision } from '../servidor/db';
 import { aplicarImportacion, type ModoConflicto } from './aplicar';
 import { analizarImportacion, resumir, type Problema } from './importador';
+import { rutaDelExcelOSalir } from './rutaDelExcel';
 
 function argumentoConValor(nombre: string): string | undefined {
   const i = process.argv.indexOf(`--${nombre}`);
@@ -25,14 +25,8 @@ const confirmar = process.argv.includes('--confirmar');
 const modo = (argumentoConValor('modo') ?? 'reemplazar') as ModoConflicto;
 const rutaBase = argumentoConValor('base') ?? rutaBasePorOmision();
 
-let ruta: string;
-try {
-  // Sin argumento se usa la ruta de config.json, para no tipear rutas con acentos.
-  ruta = rutaExcel(posicionales[0]);
-} catch (error) {
-  console.error((error as Error).message);
-  process.exit(1);
-}
+// Sin argumento se usa la ruta de config.json, para no tipear rutas con acentos.
+const ruta = rutaDelExcelOSalir(posicionales[0]);
 
 if (!['reemplazar', 'actualizar', 'omitir'].includes(modo)) {
   console.error(`Modo desconocido: "${modo}". Valores validos: reemplazar, actualizar, omitir.`);
@@ -60,7 +54,7 @@ console.log(raya);
 console.log(`Archivo: ${plan.ruta}`);
 console.log(`Hojas encontradas: ${plan.hojasEncontradas.join(', ')}`);
 
-console.log('\nFILAS A CREAR POR HOJA:');
+console.log('\nFILAS LEIDAS POR HOJA (segun el modo se crean, se actualizan o se omiten):');
 for (const { hoja, filas } of resumen.porHoja) {
   console.log(`  ${hoja.padEnd(24)} ${String(filas).padStart(5)}`);
 }
@@ -111,6 +105,9 @@ const db = abrirBase({ ruta: rutaBase });
 try {
   const aplicado = aplicarImportacion(db, plan, { modo });
   console.log(`\nIMPORTACION APLICADA (modo "${modo}") en ${rutaBase}`);
+  if (aplicado.respaldo !== null) {
+    console.log(`Respaldo de la base antes de reemplazar: ${aplicado.respaldo}`);
+  }
   for (const [etiqueta, mapa] of [
     ['Creados', aplicado.creados],
     ['Actualizados', aplicado.actualizados],
@@ -123,6 +120,11 @@ try {
       console.log(`    ${entidad.padEnd(20)} ${String(cantidad).padStart(5)}`);
     }
   }
+} catch (error) {
+  // Todo se hace en una transaccion: si algo falla (por ejemplo, una sobreasignacion
+  // contra lo que ya hay en la base), no queda nada a medias.
+  console.error(`\nNo se importo nada.\n${(error as Error).message}`);
+  process.exitCode = 2;
 } finally {
   db.close();
 }

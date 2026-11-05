@@ -6,8 +6,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { traerAuditoria, type FilaAuditoria } from './api';
+import { descargarInforme, traerAuditoria, type FilaAuditoria, type FormatoInforme } from './api';
+import { ETIQUETAS_PARAMETRO } from './datos/PanelParametros';
 import { Buscador, useOrden } from './datos/primitivos';
+import { formatearMensaje, quitarReferenciasInternas } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
 import { useAutoRefresh } from './useAutoRefresh';
 
@@ -23,6 +25,7 @@ const ETIQUETA_ENTIDAD: Record<string, string> = {
   area: 'Área',
   subarea: 'Subárea',
   colaborador: 'Colaborador',
+  cliente: 'Cliente',
   ausencia: 'Ausencia',
   excepcion_semanal: 'Excepción semanal',
   proyecto: 'Proyecto',
@@ -30,6 +33,20 @@ const ETIQUETA_ENTIDAD: Record<string, string> = {
   asignacion: 'Asignación',
   parametro: 'Parámetro',
 };
+
+/**
+ * Que se muestra en la columna de referencia: el nombre legible de un parametro (su id es la clave
+ * tecnica, ej. "objetivo_horas_semana", que truncada no dice nada) o el comienzo del id del resto.
+ */
+function referenciaDe(f: Pick<FilaAuditoria, 'entidad' | 'entidadId'>): string {
+  if (f.entidad === 'parametro') return ETIQUETAS_PARAMETRO[f.entidadId] ?? f.entidadId;
+  return f.entidadId.slice(0, 8);
+}
+
+/** El detalle viene armado por el servidor: se pasa a formato de pantalla y sin notas internas. */
+function detalleLegible(detalle: string | null): string | null {
+  return detalle === null ? null : formatearMensaje(quitarReferenciasInternas(detalle));
+}
 
 function formatoFecha(iso: string): string {
   const d = new Date(iso);
@@ -48,6 +65,22 @@ export function VistaAuditoria() {
   const [entidades, setEntidades] = useState<string[]>([]);
   const [acciones, setAcciones] = useState<string[]>([]);
   const [usuarios, setUsuarios] = useState<string[]>([]);
+  const [formato, setFormato] = useState<FormatoInforme>('pdf');
+  const [exportando, setExportando] = useState(false);
+  const [avisoInforme, setAvisoInforme] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+
+  const exportar = async (): Promise<void> => {
+    setExportando(true);
+    setAvisoInforme(null);
+    try {
+      const nombre = await descargarInforme(formato);
+      setAvisoInforme({ tipo: 'ok', texto: `Informe generado: ${nombre}` });
+    } catch (e) {
+      setAvisoInforme({ tipo: 'error', texto: `No se pudo generar el informe: ${(e as Error).message}` });
+    } finally {
+      setExportando(false);
+    }
+  };
 
   const recargar = useCallback(async (): Promise<void> => {
     setCargando(true);
@@ -94,7 +127,8 @@ export function VistaAuditoria() {
         f.usuarioNombre.toLowerCase().includes(texto) ||
         f.entidad.toLowerCase().includes(texto) ||
         f.entidadId.toLowerCase().includes(texto) ||
-        (f.detalle ?? '').toLowerCase().includes(texto)
+        referenciaDe(f).toLowerCase().includes(texto) ||
+        (detalleLegible(f.detalle) ?? '').toLowerCase().includes(texto)
       );
     });
   }, [filas, busqueda, entidades, acciones, usuarios]);
@@ -107,6 +141,8 @@ export function VistaAuditoria() {
         ...f,
         entidadEtiqueta: ETIQUETA_ENTIDAD[f.entidad] ?? f.entidad,
         accionEtiqueta: ETIQUETA_ACCION[f.accion] ?? f.accion,
+        detalleLegible: detalleLegible(f.detalle),
+        referencia: referenciaDe(f),
       })),
     [filtradas],
   );
@@ -114,6 +150,40 @@ export function VistaAuditoria() {
 
   return (
     <>
+      <section className="panel">
+        <h2>Exportar informe</h2>
+        <div className="cuerpo filtros">
+          <div className="campo">
+            <label>Formato</label>
+            <div className="segmentado">
+              {(
+                [
+                  ['pdf', 'PDF'],
+                  ['xlsx', 'Excel'],
+                ] as const
+              ).map(([valor, etiqueta]) => (
+                <button key={valor} type="button" aria-pressed={formato === valor} onClick={() => setFormato(valor)}>
+                  {etiqueta}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" className="boton-primario" onClick={() => void exportar()} disabled={exportando}>
+            {exportando ? 'Generando...' : 'Exportar informe'}
+          </button>
+        </div>
+        <p style={{ padding: '0 16px 12px', margin: 0, color: 'var(--texto-suave)', fontSize: 16.5 }}>
+          Incluye el Tablero (resumen semanal, detalle por proyecto y resumen trimestral), las tablas de Datos y los
+          cambios significativos respecto del ultimo informe semanal guardado. Ademas, todos los lunes a las 8:30 se
+          guarda solo un PDF y un Excel en la carpeta de informes.
+        </p>
+        {avisoInforme !== null && (
+          <div className={avisoInforme.tipo === 'ok' ? 'mensaje info' : 'mensaje error'} style={{ margin: '0 16px 12px' }}>
+            {avisoInforme.texto}
+          </div>
+        )}
+      </section>
+
       <section className="panel">
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
@@ -174,8 +244,8 @@ export function VistaAuditoria() {
                 {encabezado('usuarioNombre', 'Usuario', { className: 'alinear-izquierda' })}
                 {encabezado('entidadEtiqueta', 'Entidad', { className: 'alinear-izquierda' })}
                 {encabezado('accionEtiqueta', 'Acción', { className: 'alinear-izquierda' })}
-                {encabezado('detalle', 'Detalle', { className: 'alinear-izquierda' })}
-                {encabezado('entidadId', 'Id', { className: 'alinear-izquierda' })}
+                {encabezado('detalleLegible', 'Detalle', { className: 'alinear-izquierda' })}
+                {encabezado('referencia', 'Referencia', { className: 'alinear-izquierda' })}
               </tr>
             </thead>
             <tbody>
@@ -185,9 +255,14 @@ export function VistaAuditoria() {
                   <td style={{ textAlign: 'left' }}>{f.usuarioNombre}</td>
                   <td style={{ textAlign: 'left' }}>{f.entidadEtiqueta}</td>
                   <td style={{ textAlign: 'left' }}>{f.accionEtiqueta}</td>
-                  <td style={{ textAlign: 'left' }}>{f.detalle ?? <span style={{ color: 'var(--texto-tenue)' }}>—</span>}</td>
-                  <td style={{ textAlign: 'left', fontSize: 14, color: 'var(--texto-tenue)' }} title={f.entidadId}>
-                    {f.entidadId.slice(0, 8)}
+                  <td style={{ textAlign: 'left' }}>
+                    {f.detalleLegible ?? <span style={{ color: 'var(--texto-tenue)' }}>—</span>}
+                  </td>
+                  <td
+                    style={{ textAlign: 'left', fontSize: f.entidad === 'parametro' ? undefined : 14, color: 'var(--texto-tenue)' }}
+                    title={f.entidadId}
+                  >
+                    {f.referencia}
                   </td>
                 </tr>
               ))}

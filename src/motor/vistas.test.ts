@@ -96,7 +96,7 @@ function cotizacion(id: string, over: Partial<Cotizacion> = {}): Cotizacion {
     fechaInicio: W1,
     fechaDeadline: null,
     pesoPrioridad: null,
-    estado: 'Cotizada',
+    estado: 'Activo',
     observaciones: null,
     proyectoConvertidoId: null,
     ...over,
@@ -510,7 +510,7 @@ describe('separacion de horas de cotizacion (vista 20.3)', () => {
         {
           id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Activo', observaciones: null, proyectoConvertidoId: null,
         },
       ],
     });
@@ -620,7 +620,7 @@ describe('detalleProyectos: traduce sin recalcular (seccion 24.5)', () => {
         {
           id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 100, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Activo', observaciones: null, proyectoConvertidoId: null,
         },
       ],
     });
@@ -1020,7 +1020,7 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
         {
           id: 'c1', nombre: 'Cot', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 100, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Activo', observaciones: null, proyectoConvertidoId: null,
         },
       ],
       asignacionesCotizacion: [
@@ -1236,6 +1236,50 @@ describe('filasCotizaciones: cotizaciones disponibles para incorporar (seccion 1
     const r = calcularConCotizaciones(d, [], OPCIONES);
     const soloDesdeFebrero = filasCotizaciones(d, r, [], { ...FILTRO_VACIO, desde: '2026-02-01' });
     expect(soloDesdeFebrero.map((f) => f.id)).toEqual(['tarde']);
+  });
+
+  it('solo lista las Activas: las Inactivas y las Proyecto en curso quedan fuera (historial en Datos)', () => {
+    const d = datos({
+      cotizaciones: [
+        cotizacion('activa'),
+        cotizacion('inactiva', { estado: 'Inactivo' }),
+        cotizacion('en-curso', { estado: 'Proyecto en curso' }),
+        cotizacion('convertida', { estado: 'Proyecto en curso', proyectoConvertidoId: 'p1' }),
+      ],
+    });
+    const r = calcularConCotizaciones(d, [], OPCIONES);
+    expect(filasCotizaciones(d, r, [], FILTRO_VACIO).map((f) => f.id)).toEqual(['activa']);
+  });
+
+  it('una Inactiva tildada no se incorpora a la lista ni queda como seleccionada', () => {
+    const d = datos({ cotizaciones: [cotizacion('activa'), cotizacion('inactiva', { estado: 'Inactivo' })] });
+    const r = calcularConCotizaciones(d, [], OPCIONES);
+    const filas = filasCotizaciones(d, r, ['inactiva'], FILTRO_VACIO);
+    expect(filas.map((f) => f.id)).toEqual(['activa']);
+    expect(filas[0]?.seleccionada).toBe(false);
+  });
+
+  it('trae el ID de HubSpot y la fecha cotizada tal cual estan cargados, o null si no hay', () => {
+    const d = datos({
+      cotizaciones: [
+        cotizacion('con-datos', { idHubspot: '555', fechaCotizada: '2025-12-30' }),
+        cotizacion('sin-datos', { fechaInicio: '2026-02-02' }),
+      ],
+    });
+    const r = calcularConCotizaciones(d, [], OPCIONES);
+    const filas = filasCotizaciones(d, r, [], FILTRO_VACIO);
+    expect(filas.find((f) => f.id === 'con-datos')).toMatchObject({ idHubspot: '555', fechaCotizada: '2025-12-30' });
+    expect(filas.find((f) => f.id === 'sin-datos')).toMatchObject({ idHubspot: null, fechaCotizada: null });
+  });
+
+  it('el ID de HubSpot y la fecha cotizada no cambian ningun calculo del motor', () => {
+    const base = datos({ cotizaciones: [cotizacion('a')] });
+    const conExtras = datos({ cotizaciones: [cotizacion('a', { idHubspot: '9', fechaCotizada: '2020-01-01' })] });
+    const r1 = calcularConCotizaciones(base, ['a'], OPCIONES);
+    const r2 = calcularConCotizaciones(conExtras, ['a'], OPCIONES);
+    expect(r2.items.map((i) => [i.id, i.horasAsignadas, i.fechaFinEstimada])).toEqual(
+      r1.items.map((i) => [i.id, i.horasAsignadas, i.fechaFinEstimada]),
+    );
   });
 });
 

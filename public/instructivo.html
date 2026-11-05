@@ -379,8 +379,8 @@
         <div class="campo-doc"><div class="nombre">Nombre <span class="req">*</span></div><p>—</p></div>
         <div class="campo-doc"><div class="nombre">Número de presupuesto</div><p>Opcional: se puede completar más adelante sin que deje de ser el mismo proyecto.</p></div>
         <div class="campo-doc"><div class="nombre">Cliente</div><p>Opcional.</p></div>
-        <div class="campo-doc"><div class="nombre">Área <span class="req">*</span> / Subárea</div><p>De dónde saca capacidad si no tiene a nadie asignado directamente.</p></div>
         <div class="campo-doc"><div class="nombre">Horas presupuestadas <span class="req">*</span></div><p>El total de horas a repartir. Es la base del cálculo (ver sección 11 para cuándo deja de serlo).</p></div>
+        <div class="campo-doc"><div class="nombre">Áreas <span class="req">*</span></div><p>De dónde saca capacidad si no tiene a nadie asignado directamente. Con una sola área es el par Área / Subárea de siempre. Si el trabajo lo hacen varias áreas o subáreas, se agregan con <span class="chip boton">+ Agregar otra área</span> y se reparten las horas entre ellas, ya sea en <strong>horas</strong> o en <strong>% del total</strong> (son dos formas de cargar lo mismo). Las horas de todas tienen que sumar exactamente las horas presupuestadas: el formulario avisa cuánto falta o cuánto se pasó y no deja guardar hasta que cierre.</p></div>
         <div class="campo-doc"><div class="nombre">Peso de prioridad</div><p>Opcional. Vacío = mismo peso que los demás. Solo importa si el proyecto compite por el pool sin tener a nadie asignado directamente: a mayor peso, mayor parte del sobrante recibe.</p></div>
         <div class="campo-doc"><div class="nombre">Fecha de inicio <span class="req">*</span> / Fecha límite</div><p>La fecha límite es la fecha estimada de entrega: sirve para calcular si, con la capacidad disponible, el proyecto llega a cumplirla o qué haría falta para lograrlo.</p></div>
         <div class="campo-doc"><div class="nombre">Fecha de fin real</div><p>Dejarla vacía mientras siga en curso. Ver sección 11: completarla cambia cómo se calcula.</p></div>
@@ -389,8 +389,11 @@
 
       <div class="aviso">
         <span class="icono">i</span>
-        <p><strong>Atajo al crear:</strong> si se seleccionan una o varias personas en <span class="chip">Colaboradores</span> al dar de alta el proyecto, la aplicación genera automáticamente una asignación por cada una — dedicación repartida en partes iguales entre todas, fecha desde igual a la fecha de inicio del proyecto — sin necesidad de cargar cada una manualmente en <span class="chip">Asignaciones</span>.</p>
+        <p><strong>Atajo al crear:</strong> si se seleccionan una o varias personas en <span class="chip">Colaboradores</span> al dar de alta el proyecto, la aplicación genera automáticamente una asignación por cada una — con la dedicación vacía (exclusiva) en todas, y fecha desde igual a la fecha de inicio del proyecto — sin necesidad de cargar cada una manualmente en <span class="chip">Asignaciones</span>.</p>
       </div>
+
+      <h3>Proyectos con varias áreas</h3>
+      <p>Cada área funciona como una parte del proyecto con sus propias horas: se cubre con la capacidad libre <strong>de su propia área</strong> (igual que un proyecto de una sola área) y termina cuando hay disponibilidad para hacer esas horas. El proyecto termina cuando termina la última de sus áreas, y comparten la fecha de inicio, la fecha límite, la prioridad y las pausas. Un proyecto que ya existe sigue siendo de una sola área hasta que alguien le agregue otra desde <span class="chip boton">Editar</span>. No se puede sacar un área si hay personas asignadas que la representan: primero hay que cambiarles el área en <span class="chip">Asignaciones</span>.</p>
     </section>
 
     <section id="asignaciones">
@@ -400,10 +403,14 @@
 
       <div class="campos">
         <div class="campo-doc"><div class="nombre">Asignar a</div><p><span class="chip">Proyecto</span> (asignación confirmada) o <span class="chip">Cotización</span> (asignación potencial, sección 12). Según cuál se elija, el desplegable siguiente muestra una lista o la otra.</p></div>
-        <div class="campo-doc"><div class="nombre">Colaborador <span class="req">*</span> / Proyecto o Cotización <span class="req">*</span></div><p>En <span class="chip">Proyecto</span> solo aparecen los activos, y en <span class="chip">Cotización</span> solo las que no están en un estado final (Rechazada, Cancelada o ya Convertida en proyecto).</p></div>
+        <div class="campo-doc"><div class="nombre">Colaborador <span class="req">*</span> / Proyecto o Cotización <span class="req">*</span></div><p>En <span class="chip">Proyecto</span> solo aparecen los activos, y en <span class="chip">Cotización</span> solo las <span class="chip">Activo</span> (las inactivas o ya convertidas en proyecto no reciben asignaciones nuevas). En <span class="chip">Colaborador</span> aparece quien todavía trabaja: también quien tiene una fecha de baja futura; solo queda afuera quien ya está de baja hoy o antes. Al elegir <span class="chip">Cotización</span>, los rótulos del formulario pasan a decir <em>Persona → Cotización</em> y <em>Cotización → Persona</em>, y la elección se mantiene después de guardar.</p></div>
+        <div class="campo-doc"><div class="nombre">Área que representa</div><p>Solo aparece si el proyecto o la cotización tiene <strong>varias áreas</strong>. Es el área a la que la persona le suma su capacidad: se descuenta de la disponibilidad de su propia área y se consume en esa parte del proyecto. Si la persona es de una de las áreas del proyecto, por omisión representa a la suya; si no es de ninguna, hay que elegir una. En un proyecto de una sola área no se pregunta: la persona suma a esa única área.</p></div>
         <div class="campo-doc"><div class="nombre">Fecha desde</div><p>Opcional: vacía toma la fecha de inicio del proyecto o cotización elegido, y esa fila queda marcada <span class="chip">derivada</span> en el listado, para poder identificarla.</p></div>
         <div class="campo-doc"><div class="nombre">Fecha hasta</div><p>Opcional: vacía = hasta que termine.</p></div>
-        <div class="campo-doc"><div class="nombre">Cómo cargar la dedicación</div><p><span class="chip">Porcentaje</span> u <span class="chip">Horas</span>, según convenga; las horas se convierten automáticamente a porcentaje de la capacidad real de esa persona en ese período.</p></div>
+        <div class="campo-doc"><div class="nombre">Cómo cargar la dedicación de la persona</div><p><span class="chip">Porcentaje</span> u <span class="chip">Horas</span>, según convenga; las horas se convierten automáticamente a porcentaje de la capacidad real de esa persona en ese período.</p></div>
+        <div class="campo-doc"><div class="nombre">Persona → Proyecto: dedicación</div><p>Cuánto de su tiempo le dedica la persona a ese proyecto (en % o en horas, según lo elegido arriba). Vacío = dedicación exclusiva.</p></div>
+        <div class="campo-doc"><div class="nombre">Proyecto → Persona: parte del proyecto (%)</div><p>Qué parte de las <strong>horas totales del proyecto</strong> le corresponde a esa persona (por ejemplo, el 50 % de un proyecto de 800 h son 400 h). Se calcula sobre las horas estimadas del proyecto (las que usa el sistema para repartir capacidad; si todavía no hay seguimiento de avance, sobre las presupuestadas). Vacío = sin tope. Se puede cargar en <span class="chip">Porcentaje</span> o en <span class="chip">Horas</span> (por ejemplo 400 h): las horas son fijas y no cambian si cambian las horas del proyecto. En los dos casos, entre todas las personas del proyecto la suma no puede pasar de las horas totales del proyecto.</p></div>
+        <p>Los dos campos están siempre a la vista y <strong>se pueden usar a la vez</strong>: no son lo mismo. Ejemplo: una persona con 8 h por día, asignada al 50 % (4 h por día) a un proyecto de 800 h donde también le toca el 50 % (400 h). La persona aporta 4 h por día hasta cubrir sus 400 h, o sea unos 100 días; la fecha estimada de fin del proyecto se calcula con ese ritmo. Al llegar a sus 400 h deja de aportar a ese proyecto y su tiempo queda libre para sus otras asignaciones o para el pool del área; lo que falte del proyecto lo cubren las demás personas o el pool. Debajo del formulario, cuando hay una parte del proyecto cargada, se muestra cuántas horas le tocan y en cuántas semanas las cubre.</p>
       </div>
 
       <h3>Dedicación exclusiva</h3>
@@ -415,13 +422,14 @@
         <li><strong>Otras personas en este destino</strong> — todas las demás asignaciones directas de ese mismo proyecto o cotización.</li>
         <li><strong>Otros proyectos o cotizaciones de esta persona</strong> — todas las demás asignaciones de ese mismo colaborador.</li>
       </ul>
-      <p>Cada fila se edita escribiendo el número y confirmando con Enter o haciendo clic afuera. Sirve para pasar, por ejemplo, de "25 % cada uno" a "15 % y 50 %" sin ir de a una pantalla por vez.</p>
+      <p>Cada fila se edita escribiendo el número y confirmando con Enter o haciendo clic afuera. Se guarda sola y avisa con <em>"Guardado: persona → proyecto"</em> (el aviso se borra a los pocos segundos); si el valor rompe un tope, no se guarda y explica por qué. Sirve para pasar, por ejemplo, de "25 % cada uno" a "15 % y 50 %" sin ir de a una pantalla por vez. Las partes del proyecto se suman entre sí y las dedicaciones de la persona entre sí: no se mezclan.</p>
+      <p>Cuando se carga una asignación nueva, el formulario se vacía y aparece un cartel con lo que se cargó (por ejemplo <em>"Asignación cargada: Juan Pérez → MACA"</em>) que se borra solo a los 5 segundos.</p>
 
       <div class="aviso importante">
         <span class="icono">!</span>
-        <p><strong>Tope automático por destino:</strong> sumando a todas las personas asignadas directamente, un mismo proyecto o cotización nunca puede superar el 100 % de dedicación. Si se intenta, no se guarda: el mensaje explica a cuánto llegaría la suma.</p>
+        <p><strong>Tope automático por destino:</strong> sumando a todas las personas asignadas directamente, un mismo proyecto o cotización nunca puede superar el 100 % de dedicación, y las <strong>partes del proyecto</strong> (Proyecto → Persona) de todas las personas, sumadas a las horas cargadas, tampoco pueden pasar de las horas del proyecto. Si se intenta, no se guarda: el mensaje explica a cuánto llegaría la suma.</p>
         <p>Por debajo del 100 % sí se puede guardar, pero antes se pide confirmar — para que quede claro que el resto lo va a terminar cubriendo el pool del área, no otra persona asignada a mano.</p>
-        <p>Esto es distinto del tope <strong>por persona</strong> (sección 13): ahí, en un proyecto confirmado el sistema bloquea directamente si alguien queda sobreasignado, y en una cotización solo avisa.</p>
+        <p>Esto es distinto del tope <strong>por persona</strong> (sección 13): ahí, tanto en un proyecto confirmado como en una cotización el sistema bloquea directamente si alguien queda sobreasignado.</p>
       </div>
     </section>
 
@@ -432,6 +440,26 @@
 
       <h3>Ajustes de horas</h3>
       <p><span class="chip">Datos</span> → <span class="chip">Ajustes de horas</span>. Por colaborador y por semana: <span class="chip">Vacaciones</span>, <span class="chip">Enfermedad</span>, <span class="chip">Estudio</span>, <span class="chip">Otros</span> (se pueden combinar varios tipos la misma semana) y <span class="chip">Horas extra</span> (por ejemplo, un sábado trabajado — suma capacidad en vez de restarla). Todos estos campos se cargan en <strong>horas</strong>, no en días. Se puede cargar una persona a la vez o varias juntas con <span class="chip">Varias personas (lote)</span>.</p>
+
+      <h3>Importar ausencias y horas extra desde Excel</h3>
+      <p>En la misma pantalla (<span class="chip">Datos</span> → <span class="chip">Ajustes de horas</span>) hay un panel <span class="chip">Importar ausencias y horas extra desde Excel</span> para cargar muchas de una sola vez. El botón <span class="chip">Descargar plantilla de Excel</span> baja el archivo vacío con el formato exacto; después se completa y se elige con <span class="chip">Importar desde Excel</span>.</p>
+      <p><strong>Formato exacto:</strong> una hoja con los encabezados en la <strong>fila 1</strong>, tal cual, y los datos desde la fila 2:</p>
+      <table class="doc">
+        <thead><tr><th>Fecha</th><th>Nombre_Persona</th><th>Horas_Vacaciones</th><th>Horas_Enfermedad</th><th>Horas_Estudio</th><th>Horas_Otros</th><th>Horas_Extra_Semana</th></tr></thead>
+        <tbody><tr><td>03/03/2026</td><td>Juan Pérez</td><td>16</td><td></td><td></td><td></td><td>4</td></tr></tbody>
+      </table>
+      <ul class="lista">
+        <li><strong>Fecha:</strong> cualquier día de la semana a la que corresponde (dd/mm/aaaa, aaaa-mm-dd o fecha de Excel); se asigna a la semana de ese día.</li>
+        <li><strong>Nombre_Persona:</strong> el nombre del colaborador como figura en la aplicación (no distingue mayúsculas ni tildes). Si no existe, esa fila se marca con error y no se importa.</li>
+        <li><strong>Horas_…:</strong> una columna por tipo de ausencia, en horas; se pueden dejar vacías. <strong>Horas_Extra_Semana:</strong> horas extra de esa semana.</li>
+        <li>Una fila es una persona en una semana, con al menos una hora; las horas no pueden ser negativas.</li>
+      </ul>
+      <p><strong>Cómo se evita duplicar:</strong> antes de guardar nada se muestra una <em>vista previa</em> fila por fila, y recién ahí se confirma.</p>
+      <ul class="lista">
+        <li><strong>Si la persona y la semana ya están cargadas en la aplicación:</strong> se ve lo que trae el Excel y lo que ya hay, y se elige <span class="chip">Omitir</span> (por omisión: no se toca), <span class="chip">Reemplazar</span> (pisa las horas de esa semana) o <span class="chip">Sumar</span> (se agregan a lo que ya hay). Se puede elegir para todas a la vez o una por una.</li>
+        <li><strong>Si el propio Excel repite a una persona en la misma semana</strong> (por ejemplo dos fechas de la misma semana): se marca como error y hay que elegir <span class="chip">Sumar las filas</span> o <span class="chip">Omitir</span> (para cargarla a mano). No se puede importar mientras quede alguna sin elegir.</li>
+        <li>Importar dos veces el mismo Excel no duplica nada: la segunda vez todo figura como ya cargado.</li>
+      </ul>
 
       <h3>Feriados</h3>
       <p><span class="chip">Datos</span> → <span class="chip">Feriados</span>. Una fecha que afecta a todos por igual — pero escalada según la jornada de cada uno, así alguien part-time no pierde un día completo por un feriado pensado para la jornada completa. Se carga una sola vez, no persona por persona.</p>
@@ -448,8 +476,12 @@
       <p class="kicker"><span class="chip">Datos</span> → <span class="chip">Cotizaciones</span>. Un proyecto potencial: todavía no está ganado. Se carga igual que un proyecto, más un campo propio.</p>
 
       <div class="campos">
-        <div class="campo-doc"><div class="nombre">Estado</div><p>Borrador, En análisis, Cotizada, Probable, Aprobada, Rechazada, Convertida en proyecto o Cancelada.</p></div>
+        <div class="campo-doc"><div class="nombre">Estado</div><p><span class="chip">Activo</span> o <span class="chip">Inactivo</span>. Solo las <strong>Activo</strong> aparecen en la pestaña <span class="chip">Cotizaciones</span> para compararlas. Una cotización que se convierte en proyecto pasa sola a <span class="chip">Proyecto en curso</span> (no se elige a mano) y queda como historial, en solo lectura; si se revierte la conversión, vuelve a <span class="chip">Activo</span>.</p></div>
+        <div class="campo-doc"><div class="nombre">ID HubSpot</div><p>Opcional. Solo números y <strong>único</strong>: si el número ya está en otra cotización, el formulario avisa en cuál y no deja guardarlo. Mientras se escribe, muestra las coincidencias para evitar errores.</p></div>
+        <div class="campo-doc"><div class="nombre">Fecha cotizada</div><p>Opcional y solo de registro: no entra en ningún cálculo.</p></div>
+        <div class="campo-doc"><div class="nombre">Áreas</div><p>Igual que en un proyecto: una sola área, o varias con las horas repartidas entre ellas (tienen que sumar las horas totales).</p></div>
       </div>
+      <p>La tabla de abajo es el <strong>historial completo</strong>: tiene un filtro por <span class="chip">Estado</span> y un buscador que mira todos los datos (nombre, cliente, área, subárea, ID HubSpot, número de presupuesto, observaciones).</p>
       <p>Cargar o editar una cotización acá <strong>nunca</strong> toca el cálculo de los proyectos confirmados. Para ver su efecto hay que ir a la pestaña <span class="chip">Cotizaciones</span> (sección 12).</p>
     </section>
 
@@ -461,7 +493,7 @@
         <table class="doc">
           <thead><tr><th>Parámetro</th><th>Qué hace</th></tr></thead>
           <tbody>
-            <tr><td>Eficiencia base</td><td>Fracción (0 a 1) de las horas netas que realmente se aprovecha en trabajo productivo.</td></tr>
+            <tr><td>Eficiencia base</td><td>Porcentaje (de 0 a 100 %) de las horas netas que realmente se aprovecha en trabajo productivo. Se escribe como porcentaje: <em>80</em> u <em>80 %</em> (80 % = 36 h efectivas de una jornada de 45 h).</td></tr>
             <tr><td>Horas objetivo (semana / trimestre)</td><td>La meta de ocupación que se marca como línea de referencia en los gráficos. El del trimestre también se edita con doble clic desde el Resumen trimestral.</td></tr>
             <tr><td>Horizonte de proyección</td><td>Cuántas semanas hacia adelante calcula el sistema desde hoy.</td></tr>
             <tr><td>Jornada estándar semanal</td><td>La jornada de referencia usada para escalar los feriados entre jornadas distintas.</td></tr>
@@ -551,10 +583,18 @@
       <p class="kicker">Pestaña <span class="chip">Cotizaciones</span> (distinta de <span class="chip">Datos → Cotizaciones</span>, donde se cargan los datos).</p>
 
       <ol class="pasos">
-        <li>Tildar una o varias cotizaciones de la lista.</li>
+        <li>Tildar una o varias cotizaciones de la lista (solo aparecen las <span class="chip">Activo</span>; las inactivas y las ya convertidas quedan en el historial de Datos). La lista muestra el ID HubSpot, la <span class="chip">Fecha cotizada</span> (solo de registro: no entra en ningún cálculo), el inicio, la fecha límite, la fecha estimada de fin, si cumple y las <span class="chip">Horas faltantes para cumplir</span> la fecha límite. Se puede filtrar por Área, Subárea y período.</li>
         <li>Sus horas se incorporan al cálculo usando como base la capacidad real disponible — el sobrante de los proyectos confirmados, igual que competiría un proyecto nuevo.</li>
-        <li>El gráfico y la tabla de <strong>Impacto en proyectos reales</strong> muestran si alguna fecha estimada de un proyecto confirmado se movería, porque esa cotización le compite por el mismo pool de horas libres.</li>
+        <li>Todo lo de abajo se recalcula solo al tildar o destildar. Esta pestaña no se mezcla con el Gantt de Colaboradores: ahí no se ve nada de las cotizaciones.</li>
       </ol>
+
+      <h3>Qué muestra la pestaña</h3>
+      <ul class="lista">
+        <li><strong>Tarjetas:</strong> cotizaciones incorporadas, horas potenciales (sin ponderar) y cotizaciones incorporadas en riesgo (las que no llegarían a la fecha límite del cliente al ritmo actual).</li>
+        <li><strong>Gráfico semanal:</strong> las horas de los proyectos reales (azul), las de las cotizaciones incorporadas (naranja) y las horas libres (gris), semana por semana.</li>
+        <li><strong>Impacto en proyectos reales:</strong> la tabla compara la fecha estimada de fin de cada proyecto confirmado sin y con las cotizaciones, porque la cotización le compite por el mismo pool de horas libres. Solo se listan los que cambian.</li>
+      </ul>
+      <p>Una asignación a una cotización que deje a alguien por encima del 100 % de su capacidad no se guarda (igual que en un proyecto): hay que ajustar el porcentaje o las fechas.</p>
 
       <div class="aviso cotizacion">
         <span class="icono">i</span>
@@ -562,7 +602,7 @@
       </div>
 
       <h3>Convertir en proyecto</h3>
-      <p>Cuando una cotización se gana, el botón <span class="chip boton">Convertir a proyecto</span> crea un proyecto confirmado con los mismos datos y copia sus asignaciones potenciales como asignaciones confirmadas. La cotización original no se borra: queda marcada como <span class="chip">Convertida en proyecto</span>, para conservar el historial de cómo se llegó a ese proyecto.</p>
+      <p>Cuando una cotización se gana, el botón <span class="chip boton">Convertir a proyecto</span> crea un proyecto confirmado con los mismos datos y copia sus asignaciones potenciales como asignaciones confirmadas. La cotización original no se borra: queda en estado <span class="chip">Proyecto en curso</span> (solo lectura), para conservar el historial de cómo se llegó a ese proyecto.</p>
       <p>Si la conversión fue un error, se puede deshacer desde <span class="chip">Datos → Cotizaciones</span> con <span class="chip boton">Revertir conversión</span> — mientras el proyecto resultante no tenga cambios propios ni esté cerrado o pausado.</p>
     </section>
 
@@ -572,10 +612,10 @@
       <p class="kicker">Dos reglas que el sistema aplica solo, para que nadie termine comprometido por encima de lo posible.</p>
 
       <h3>Por persona</h3>
-      <p>Si una persona queda pedida a más del 100 % de su propia capacidad en un proyecto <strong>confirmado</strong>, el sistema directamente no deja guardar esa asignación. En una cotización, en cambio, solo avisa — todavía no es un compromiso real. Ambos tipos de asignación se cargan desde el mismo lugar, eligiendo <span class="chip">Proyecto</span> o <span class="chip">Cotización</span> (sección 5).</p>
+      <p>Si una persona queda pedida a más del 100 % de su propia capacidad en un proyecto <strong>confirmado</strong>, el sistema directamente no deja guardar esa asignación. Lo mismo vale para una cotización: tampoco se guarda hasta corregirla, y el mensaje dice cuánto se pasa, la capacidad libre real y en qué semanas. Ambos tipos de asignación se cargan desde el mismo lugar, eligiendo <span class="chip">Proyecto</span> o <span class="chip">Cotización</span> (sección 5).</p>
 
       <h3>Por destino (proyecto o cotización)</h3>
-      <p>La suma de las dedicaciones cargadas <strong>directamente</strong> a un mismo proyecto o cotización (entre todas las personas asignadas) nunca puede superar el 100 %. No es que una persona esté sobreasignada: es que, entre todos, se estaría pidiendo más trabajo del que hace falta.</p>
+      <p>La suma de las dedicaciones cargadas <strong>directamente</strong> a un mismo proyecto o cotización (entre todas las personas asignadas) nunca puede superar el 100 %. No es que una persona esté sobreasignada: es que, entre todos, se estaría pidiendo más trabajo del que hace falta. Lo mismo rige para las <strong>horas</strong>: lo que se asigna a las personas como horas o como porcentaje del proyecto no puede pasar de las horas del proyecto.</p>
       <ul class="lista">
         <li><strong>Por encima del 100 %:</strong> bloquea el guardado. El mensaje explica a cuánto llegaría la suma.</li>
         <li><strong>Por debajo del 100 %:</strong> no bloquea, pero pide confirmar antes de guardar, aclarando qué queda cubierto directamente y que el resto lo termina cubriendo el pool del área.</li>
@@ -628,6 +668,14 @@
         <span class="icono">i</span>
         <p>Hacer clic en cualquier parte de una fila la marca con un borde de color, para no perderla de vista al desplazarse hacia la derecha (la tabla es ancha). Un click más la desmarca.</p>
       </div>
+
+      <p>La última fila de la tabla es el <strong>Total</strong>: suma las horas y, junto al nombre, cuenta los proyectos — <em>"Total (32 proyectos)"</em> sin filtros, o <em>"Total (12 de 32 proyectos)"</em> cuando algún filtro los recorta.</p>
+
+      <p>Al final de la pantalla está la tabla del <strong>factor estacional con su base histórica</strong> (la misma del Resumen trimestral, sección 17): por área y subárea y por trimestre fiscal, el factor aplicado y con qué historia se calculó. Respeta el filtro de Área y Subárea.</p>
+
+      <h3>Proyectos con varias áreas</h3>
+      <p>Un proyecto de varias áreas es <strong>una sola fila</strong> y la columna <span class="chip">Área</span> las lista todas (si no entran, el texto baja de renglón y la fila se agranda). Sin filtro de Área, la fila suma todas: horas presupuestadas y consumidas de todas, <strong>% de avance</strong> ponderado por la parte del presupuesto de cada área (si Diseño tiene el 60 % y avanzó 10 %, y Simulación tiene el 40 % y avanzó 100 %, el proyecto va 46 %), <strong>horas finales estimadas</strong> = la suma de las de cada área (las que ya tienen avance y horas consumidas cargados, y el presupuesto de las que todavía no) y <strong>eficiencia</strong> = horas presupuestadas ÷ horas finales estimadas. Si se filtra por un área, la fila muestra solo la parte de esa área, con su propia eficiencia.</p>
+      <p>Las celdas de horas consumidas, % de avance y horas presupuestadas se editan con doble click. Con un <strong>área filtrada</strong> se edita solo esa área. Sin filtro se edita el <strong>proyecto entero</strong>, y antes de guardar el sistema lo avisa: el % de avance se aplica igual a todas las áreas, las horas consumidas se reparten según el presupuesto de cada una y las horas presupuestadas se escalan en proporción.</p>
     </section>
 
     <section id="resumen-trimestral">
@@ -643,6 +691,7 @@
         <li><strong>Horas disponibles del período</strong>, <strong>Horas ocupadas del período</strong> y <strong>Trimestre en curso</strong>.</li>
         <li>El gráfico de barras por trimestre, con la línea del objetivo (el número de horas se edita con <strong>doble clic</strong> directo sobre él).</li>
         <li><strong>Factor estacional por Área:</strong> una tabla Q1 a Q4 con el ajuste que el sistema viene aplicando históricamente a cada área.</li>
+        <li><strong>Factor estacional: base histórica:</strong> debajo, la misma información abierta por área y subárea, con la base con la que se calculó cada número: semanas de historia, horas base y horas netas históricas, primera y última semana usadas. Donde todavía no hay historia se ve explícito: la subárea usa el factor de su área y el área, el neutro (100 %). Sirve para auditar el factor y no solo confiar en él.</li>
         <li><strong>Detalle por trimestre:</strong> capacidad, ocupadas, libres y % de ocupación de cada trimestre.</li>
       </ul>
 
@@ -682,6 +731,14 @@
       <div class="aviso importante">
         <span class="icono">!</span>
         <p>No se puede editar ni deshacer nada desde acá: es solo para consultar qué pasó.</p>
+      </div>
+
+      <h3>Exportar informe</h3>
+      <p>Arriba de todo hay un panel <span class="chip">Exportar informe</span>: se elige el formato (<span class="chip">PDF</span> o <span class="chip">Excel</span>) y <span class="chip boton">Exportar informe</span>. El archivo se descarga en la carpeta de Descargas de la computadora desde la que se está usando la aplicación. Incluye los <strong>cambios significativos</strong>, los <strong>gráficos</strong> del Tablero (horas ocupadas y libres por semana, de toda la empresa y de cada área; horas por trimestre; ocupación de cada área en el trimestre fiscal en curso, mes por mes y total; y eficiencia por proyecto en barras verticales), los resúmenes del Tablero (semanal, por proyecto, trimestral y ocupación por área y mes) y las tablas de Datos (proyectos, asignaciones, cotizaciones y colaboradores).</p>
+      <p><strong>Cambios significativos</strong> compara con el último informe semanal guardado y marca: la eficiencia de un proyecto que cambió 10 puntos o más, una fecha estimada de fin que se movió 14 días o más, un área cuya ocupación cambió 10 puntos o más, y los proyectos nuevos, pausados o terminados.</p>
+      <div class="aviso ok">
+        <span class="icono">i</span>
+        <p><strong>Informe semanal automático:</strong> todos los lunes a las 8:30 la aplicación guarda sola un PDF y un Excel (con la fecha en el nombre) en la carpeta de informes que tiene configurada. Esa carpeta es del lado del servidor: queda en el mismo lugar sin importar quién tenga la aplicación abierta. Si la aplicación estaba apagada el lunes, el informe se genera apenas se enciende, con la fecha de ese día y sin avisos.</p>
       </div>
     </section>
 

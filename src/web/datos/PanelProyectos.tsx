@@ -14,8 +14,15 @@ import {
   type ProyectoListado,
   type TodoLosDatos,
 } from './api';
-import { useRegistrarDeshacer } from '../deshacer';
-import { formatearFecha, formatearFechaOSino } from '../formato';
+import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
+import {
+  datosDeAreasParaEnviar,
+  EditorDeAreas,
+  FILA_DE_AREA_VACIA,
+  validarFilasDeAreas,
+  type FilaDeArea,
+} from './EditorDeAreas';
+import { colaboradorVigente, formatearFecha, formatearFechaOSino, formatearNumero } from '../formato';
 import { SelectorMultiple, SelectorUnico } from '../SelectorMultiple';
 import {
   Buscador,
@@ -46,8 +53,8 @@ interface Borrador {
   nombre: string;
   numeroPresupuesto: string;
   clienteId: string | null;
-  areaId: string | null;
-  subareaId: string | null;
+  /** Una sola fila = proyecto comun; dos o mas = cada area con sus horas. */
+  areas: FilaDeArea[];
   horasPresupuestadas: number | null;
   fechaInicio: string | null;
   fechaDeadline: string | null;
@@ -58,7 +65,7 @@ interface Borrador {
   modificadoEn: string | null;
   /**
    * Solo se usa al dar de alta (a pedido del usuario): asignar de una vez a varios
-   * colaboradores, repartiendo la dedicacion por igual entre todos. Se ignora al editar
+   * colaboradores, con dedicacion vacia (exclusiva) en cada uno. Se ignora al editar
    * un proyecto ya existente.
    */
   colaboradoresIds: string[];
@@ -70,8 +77,7 @@ function vacio(hoy: string): Borrador {
     nombre: '',
     numeroPresupuesto: '',
     clienteId: null,
-    areaId: null,
-    subareaId: null,
+    areas: [{ ...FILA_DE_AREA_VACIA }],
     horasPresupuestadas: null,
     fechaInicio: hoy,
     fechaDeadline: null,
@@ -83,6 +89,11 @@ function vacio(hoy: string): Borrador {
   };
 }
 
+/** Las areas de un proyecto listado, como las pide el servidor (vacio si tiene una sola). */
+function areasParaEnviar(p: ProyectoListado): Array<{ areaId: string; subareaId: string | null; horas: number }> {
+  return p.areas.length >= 2 ? p.areas.map((a) => ({ areaId: a.areaId, subareaId: a.subareaId, horas: a.horas })) : [];
+}
+
 export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdicion, onPedidoConsumido }: Props) {
   const registrarDeshacer = useRegistrarDeshacer();
   const [borrador, setBorrador] = useState<Borrador>(() => vacio(hoy));
@@ -92,17 +103,19 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
   const [errores, setErrores] = useState<string[]>([]);
   const [avisos, setAvisos] = useState<string[]>([]);
   const [guardando, setGuardando] = useState(false);
+  // Los mensajes de lo que se acaba de deshacer ya no valen.
+  useAlDeshacer(() => {
+    setAvisos([]);
+    setErrores([]);
+  });
 
   const opcionesArea: Opcion[] = datos.areas.map((a) => ({ valor: a.id, etiqueta: a.nombre }));
-  const opcionesSubarea: Opcion[] = useMemo(() => {
-    const area = datos.areas.find((a) => a.id === borrador.areaId);
-    return (area?.subareas ?? []).map((s) => ({ valor: s.id, etiqueta: s.nombre }));
-  }, [datos.areas, borrador.areaId]);
   const opcionesCliente: Opcion[] = datos.clientes
     .filter((c) => c.activo)
     .map((c) => ({ valor: c.id, etiqueta: c.nombre }));
+  // Con fecha de baja futura todavia trabaja: solo quedan afuera los que ya estan de baja hoy o antes.
   const opcionesColaborador: Opcion[] = datos.colaboradores
-    .filter((c) => c.activo)
+    .filter((c) => colaboradorVigente(c, hoy))
     .map((c) => ({ valor: c.id, etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})` }));
 
   // Sección 23: si el auto-refresh de fondo trae una version distinta a la que se esta
@@ -117,12 +130,14 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
   const visibles = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
     return datos.proyectos.filter((p) => {
-      if (filtroArea !== null && p.areaId !== filtroArea) return false;
+      if (filtroArea !== null && !p.areas.some((a) => a.areaId === filtroArea)) return false;
       if (filtroEstado === 'curso' && p.fechaFinReal !== null) return false;
       if (filtroEstado === 'terminado' && p.fechaFinReal === null) return false;
       if (
         texto !== '' &&
-        !`${p.numeroPresupuesto ?? ''} ${p.nombre} ${p.cliente ?? ''} ${p.area}`.toLowerCase().includes(texto)
+        !`${p.numeroPresupuesto ?? ''} ${p.nombre} ${p.cliente ?? ''} ${p.areas.map((a) => `${a.area} ${a.subarea ?? ''}`).join(' ')}`
+          .toLowerCase()
+          .includes(texto)
       ) {
         return false;
       }
@@ -138,8 +153,10 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       nombre: p.nombre,
       numeroPresupuesto: p.numeroPresupuesto ?? '',
       clienteId: p.clienteId,
-      areaId: p.areaId,
-      subareaId: p.subareaId,
+      areas:
+        p.areas.length >= 2
+          ? p.areas.map((a) => ({ areaId: a.areaId, subareaId: a.subareaId, horas: a.horas }))
+          : [{ areaId: p.areaId, subareaId: p.subareaId, horas: null }],
       horasPresupuestadas: p.horasPresupuestadas,
       fechaInicio: p.fechaInicio,
       fechaDeadline: p.fechaDeadline,
@@ -166,7 +183,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
   const guardar = async (): Promise<void> => {
     const locales: string[] = [];
     if (borrador.nombre.trim() === '') locales.push('El nombre es obligatorio.');
-    if (borrador.areaId === null) locales.push('Hay que elegir un area.');
+    locales.push(...validarFilasDeAreas(datos.areas, borrador.areas, borrador.horasPresupuestadas));
     if (borrador.horasPresupuestadas === null || borrador.horasPresupuestadas <= 0) {
       locales.push('Las horas presupuestadas tienen que ser mayores que cero.');
     }
@@ -201,8 +218,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
         nombre: borrador.nombre,
         numeroPresupuesto: borrador.numeroPresupuesto.trim() === '' ? null : borrador.numeroPresupuesto,
         clienteId: borrador.clienteId,
-        areaId: borrador.areaId!,
-        subareaId: borrador.subareaId,
+        ...datosDeAreasParaEnviar(borrador.areas),
         horasPresupuestadas: borrador.horasPresupuestadas!,
         fechaInicio: borrador.fechaInicio!,
         fechaDeadline: borrador.fechaDeadline,
@@ -222,7 +238,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
           });
           if (resultado.creadas > 0) {
             avisos.push(
-              `${resultado.creadas} asignacion(es) creada(s), ${(1 / borrador.colaboradoresIds.length * 100).toFixed(1)} % de dedicacion cada una.`,
+              `${resultado.creadas} asignación(es) creada(s), con dedicación vacía (exclusiva) cada una.`,
             );
           }
           if (resultado.omitidas.length > 0) {
@@ -263,6 +279,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
                 fechaFinReal: antes.fechaFinReal,
                 pesoPrioridad: antes.pesoPrioridad,
                 observaciones: antes.observaciones,
+                areas: areasParaEnviar(antes),
               });
               await onRecargar();
             },
@@ -279,6 +296,8 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
     }
   };
 
+  // Cierre, pausa, reanudación y borrado: si el servidor los rechaza, el motivo se ve en el propio
+  // modal (no se cierra): ver `Confirmacion`.
   const pedirCierre = (p: ProyectoListado): void => {
     onConfirmar({
       titulo: `Cerrar "${p.nombre}"`,
@@ -286,33 +305,30 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       textoConfirmar: 'Cerrar proyecto',
       campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: hoy },
       alConfirmar: async (fechaFinReal) => {
-        try {
-          await cerrarProyecto(p.id, fechaFinReal!);
-          await onRecargar();
-          setAvisos([`"${p.nombre}" cerrado el ${formatearFecha(fechaFinReal!)}.`]);
-          registrarDeshacer({
-            descripcion: `cierre de "${p.nombre}"`,
-            deshacer: async () => {
-              await actualizarProyecto(p.id, {
-                nombre: p.nombre,
-                numeroPresupuesto: p.numeroPresupuesto,
-                clienteId: p.clienteId,
-                areaId: p.areaId,
-                subareaId: p.subareaId,
-                horasPresupuestadas: p.horasPresupuestadas,
-                fechaInicio: p.fechaInicio,
-                fechaDeadline: p.fechaDeadline,
-                fechaFinReal: null,
-                pesoPrioridad: p.pesoPrioridad,
-                observaciones: p.observaciones,
-              });
-              await onRecargar();
-            },
-          });
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
+        await cerrarProyecto(p.id, fechaFinReal!);
+        setErrores([]);
+        await onRecargar();
+        setAvisos([`"${p.nombre}" cerrado el ${formatearFecha(fechaFinReal!)}.`]);
+        registrarDeshacer({
+          descripcion: `cierre de "${p.nombre}"`,
+          deshacer: async () => {
+            await actualizarProyecto(p.id, {
+              nombre: p.nombre,
+              numeroPresupuesto: p.numeroPresupuesto,
+              clienteId: p.clienteId,
+              areaId: p.areaId,
+              subareaId: p.subareaId,
+              horasPresupuestadas: p.horasPresupuestadas,
+              fechaInicio: p.fechaInicio,
+              fechaDeadline: p.fechaDeadline,
+              fechaFinReal: null,
+              pesoPrioridad: p.pesoPrioridad,
+              observaciones: p.observaciones,
+              areas: areasParaEnviar(p),
+            });
+            await onRecargar();
+          },
+        });
       },
     });
   };
@@ -327,88 +343,18 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       textoConfirmar: 'Pausar proyecto',
       campoFecha: { etiqueta: 'Fecha de pausa', valorInicial: hoy },
       alConfirmar: async (fechaDesde) => {
-        try {
-          await pausarProyecto(p.id, fechaDesde!);
-          await onRecargar();
-          setAvisos([`"${p.nombre}" pausado desde el ${formatearFecha(fechaDesde!)}.`]);
-          registrarDeshacer({
-            descripcion: `pausa de "${p.nombre}"`,
-            deshacer: async () => {
-              await reanudarProyecto(p.id, fechaDesde!);
-              // Pausar borra la fecha limite (D32): se restaura la que tenia antes,
-              // ademas de reanudar, para que el deshacer sea completo.
-              if (p.fechaDeadline !== null) {
-                await actualizarProyecto(p.id, {
-                  nombre: p.nombre,
-                  numeroPresupuesto: p.numeroPresupuesto,
-                  clienteId: p.clienteId,
-                  areaId: p.areaId,
-                  subareaId: p.subareaId,
-                  horasPresupuestadas: p.horasPresupuestadas,
-                  fechaInicio: p.fechaInicio,
-                  fechaDeadline: p.fechaDeadline,
-                  fechaFinReal: p.fechaFinReal,
-                  pesoPrioridad: p.pesoPrioridad,
-                  observaciones: p.observaciones,
-                });
-              }
-              await onRecargar();
-            },
-          });
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
-      },
-    });
-  };
-
-  const pedirReanudacion = (p: ProyectoListado): void => {
-    onConfirmar({
-      titulo: `Reanudar "${p.nombre}"`,
-      mensaje: 'El proyecto vuelve a consumir capacidad desde esta fecha, con las horas que le quedaban pendientes.',
-      textoConfirmar: 'Reanudar proyecto',
-      campoFecha: { etiqueta: 'Fecha de reanudacion', valorInicial: hoy },
-      alConfirmar: async (fechaHasta) => {
-        try {
-          await reanudarProyecto(p.id, fechaHasta!);
-          await onRecargar();
-          setAvisos([`"${p.nombre}" reanudado el ${formatearFecha(fechaHasta!)}.`]);
-          if (p.pausaActiva !== null) {
-            const pausaDesde = p.pausaActiva.desde;
-            registrarDeshacer({
-              descripcion: `reanudacion de "${p.nombre}"`,
-              deshacer: async () => {
-                await pausarProyecto(p.id, pausaDesde);
-                await onRecargar();
-              },
-            });
-          }
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
-      },
-    });
-  };
-
-  const pedirBorrado = (p: ProyectoListado): void => {
-    onConfirmar({
-      titulo: `Borrar "${p.nombre}"`,
-      mensaje:
-        p.asignaciones > 0
-          ? `Este proyecto tiene ${p.asignaciones} asignacion(es) cargadas. No se puede borrar hasta que las borres primero, o cerralo en vez de eliminarlo.`
-          : 'Si tuvo pausas, ese historial no se recupera al deshacer.',
-      textoConfirmar: 'Borrar',
-      alConfirmar: async () => {
-        try {
-          await borrarProyecto(p.id);
-          await onRecargar();
-          setAvisos([`"${p.nombre}" borrado.`]);
-          registrarDeshacer({
-            descripcion: `borrado de proyecto "${p.nombre}"`,
-            deshacer: async () => {
-              await crearProyecto({
+        await pausarProyecto(p.id, fechaDesde!);
+        setErrores([]);
+        await onRecargar();
+        setAvisos([`"${p.nombre}" pausado desde el ${formatearFecha(fechaDesde!)}.`]);
+        registrarDeshacer({
+          descripcion: `pausa de "${p.nombre}"`,
+          deshacer: async () => {
+            await reanudarProyecto(p.id, fechaDesde!);
+            // Pausar borra la fecha limite (D32): se restaura la que tenia antes,
+            // ademas de reanudar, para que el deshacer sea completo.
+            if (p.fechaDeadline !== null) {
+              await actualizarProyecto(p.id, {
                 nombre: p.nombre,
                 numeroPresupuesto: p.numeroPresupuesto,
                 clienteId: p.clienteId,
@@ -420,14 +366,82 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
                 fechaFinReal: p.fechaFinReal,
                 pesoPrioridad: p.pesoPrioridad,
                 observaciones: p.observaciones,
+                areas: areasParaEnviar(p),
               });
+            }
+            await onRecargar();
+          },
+        });
+      },
+    });
+  };
+
+  const pedirReanudacion = (p: ProyectoListado): void => {
+    onConfirmar({
+      titulo: `Reanudar "${p.nombre}"`,
+      mensaje: 'El proyecto vuelve a consumir capacidad desde esta fecha, con las horas que le quedaban pendientes.',
+      textoConfirmar: 'Reanudar proyecto',
+      campoFecha: { etiqueta: 'Fecha de reanudacion', valorInicial: hoy },
+      alConfirmar: async (fechaHasta) => {
+        await reanudarProyecto(p.id, fechaHasta!);
+        setErrores([]);
+        await onRecargar();
+        setAvisos([`"${p.nombre}" reanudado el ${formatearFecha(fechaHasta!)}.`]);
+        if (p.pausaActiva !== null) {
+          const pausaDesde = p.pausaActiva.desde;
+          registrarDeshacer({
+            descripcion: `reanudacion de "${p.nombre}"`,
+            deshacer: async () => {
+              await pausarProyecto(p.id, pausaDesde);
               await onRecargar();
             },
           });
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
         }
+      },
+    });
+  };
+
+  const pedirBorrado = (p: ProyectoListado): void => {
+    // Con asignaciones no se puede borrar: se explica por qué, sin ofrecer el botón de borrar.
+    if (p.asignaciones > 0) {
+      onConfirmar({
+        titulo: `No se puede borrar "${p.nombre}"`,
+        mensaje: `Este proyecto tiene ${p.asignaciones} asignación(es) cargadas. No se puede borrar hasta que las borres primero, o cerralo en vez de eliminarlo.`,
+        textoConfirmar: 'Entendido',
+        soloAviso: true,
+        alConfirmar: () => {},
+      });
+      return;
+    }
+    onConfirmar({
+      titulo: `Borrar "${p.nombre}"`,
+      mensaje: 'Si tuvo pausas, ese historial no se recupera al deshacer.',
+      textoConfirmar: 'Borrar',
+      alConfirmar: async () => {
+        await borrarProyecto(p.id);
+        setErrores([]);
+        await onRecargar();
+        setAvisos([`"${p.nombre}" borrado.`]);
+        registrarDeshacer({
+          descripcion: `borrado de proyecto "${p.nombre}"`,
+          deshacer: async () => {
+            await crearProyecto({
+              nombre: p.nombre,
+              numeroPresupuesto: p.numeroPresupuesto,
+              clienteId: p.clienteId,
+              areaId: p.areaId,
+              subareaId: p.subareaId,
+              horasPresupuestadas: p.horasPresupuestadas,
+              fechaInicio: p.fechaInicio,
+              fechaDeadline: p.fechaDeadline,
+              fechaFinReal: p.fechaFinReal,
+              pesoPrioridad: p.pesoPrioridad,
+              observaciones: p.observaciones,
+              areas: areasParaEnviar(p),
+            });
+            await onRecargar();
+          },
+        });
       },
     });
   };
@@ -464,34 +478,27 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               textoVacio="Sin cliente"
               onCambio={(clienteId) => setBorrador((b) => ({ ...b, clienteId }))}
             />
-            <SelectorUnico
-              etiqueta="Area"
-              requerido
-              valor={borrador.areaId}
-              opciones={opcionesArea}
-              textoVacio="Elegir area..."
-              onCambio={(areaId) => setBorrador((b) => ({ ...b, areaId, subareaId: null }))}
-            />
-            <SelectorUnico
-              etiqueta="Subarea"
-              valor={borrador.subareaId}
-              opciones={opcionesSubarea}
-              textoVacio="Sin subarea"
-              onCambio={(subareaId) => setBorrador((b) => ({ ...b, subareaId }))}
-            />
             <CampoNumero
               etiqueta="Horas presupuestadas"
               requerido
               minimo={0}
               valor={borrador.horasPresupuestadas}
               onCambio={(horasPresupuestadas) => setBorrador((b) => ({ ...b, horasPresupuestadas }))}
+              ayuda={borrador.areas.length >= 2 ? 'Total del proyecto: se reparte entre las areas.' : undefined}
+            />
+            <EditorDeAreas
+              catalogo={datos.areas}
+              filas={borrador.areas}
+              onCambio={(areas) => setBorrador((b) => ({ ...b, areas }))}
+              horasTotales={borrador.horasPresupuestadas}
+              etiquetaTotal="horas presupuestadas del proyecto"
             />
             <CampoNumero
               etiqueta="Peso de prioridad"
               valor={borrador.pesoPrioridad}
               onCambio={(pesoPrioridad) => setBorrador((b) => ({ ...b, pesoPrioridad }))}
               minimo={0}
-              ayuda="Vacio = igual peso que los demas. Solo aplica a proyectos sin asignacion directa."
+              ayuda="Vacío = igual peso que los demás. Solo aplica a proyectos sin asignación directa."
             />
             <CampoFecha
               etiqueta="Fecha de inicio"
@@ -520,7 +527,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
                 onCambio={(colaboradoresIds) => setBorrador((b) => ({ ...b, colaboradoresIds }))}
                 textoVacio="Sin asignar"
                 anchoMinimo={230}
-                ayuda="Opcional: crea una asignacion por persona, con la dedicacion repartida por igual."
+                ayuda="Opcional: crea una asignación por persona, con la dedicación vacía (exclusiva)."
               />
             )}
             <CampoTexto
@@ -599,8 +606,16 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
                     )}
                   </td>
                   <td style={{ textAlign: 'left' }}>{p.cliente ?? '—'}</td>
-                  <td>{p.area}{p.subarea ? ` / ${p.subarea}` : ''}</td>
-                  <td>{p.horasPresupuestadas}</td>
+                  <td className="celda-areas">
+                    {p.areas.map((a, i) => (
+                      <div key={i}>
+                        {a.area}
+                        {a.subarea ? ` / ${a.subarea}` : ''}
+                        {p.areas.length >= 2 ? ` (${formatearNumero(a.horas)} h)` : ''}
+                      </div>
+                    ))}
+                  </td>
+                  <td>{formatearNumero(p.horasPresupuestadas)}</td>
                   <td>{formatearFecha(p.fechaInicio)}</td>
                   <td>{formatearFechaOSino(p.fechaDeadline)}</td>
                   <td>{formatearFechaOSino(p.fechaFinReal)}</td>

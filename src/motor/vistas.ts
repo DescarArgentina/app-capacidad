@@ -13,16 +13,25 @@
  * cualquier recorte.
  */
 
-import { diferenciaEnDias, sumarDias, trimestreDe } from './calendario';
+import { diferenciaEnDias, lunesDe, sumarDias, trimestreDe } from './calendario';
 import {
   clavePoolDeColaborador,
   partesDeClavePool,
+  type AlertaSobreasignacion,
   type ResultadoItem,
   type ResultadoMotor,
   type SemanaDeItem,
 } from './motor';
-import type { FactorEstacional } from './estacional';
-import type { Asignacion, Cotizacion, DatosModelo, ISODate, SemanaISO } from './tipos';
+import { FACTOR_NEUTRO, type FactorEstacional } from './estacional';
+import { resolutorDeItemId } from './escenario';
+import {
+  ESTADO_COTIZACION_ACTIVO,
+  type Asignacion,
+  type Cotizacion,
+  type DatosModelo,
+  type ISODate,
+  type SemanaISO,
+} from './tipos';
 
 /** Estado de un item a los efectos de los filtros de la sección 20.1. */
 export type EstadoItemVista = 'en curso' | 'pausado' | 'terminado' | 'cotizacion';
@@ -121,6 +130,8 @@ export interface OpcionesDeFiltro {
       estado: EstadoItemVista;
       area: string;
       subarea: string | null;
+      /** Todas las areas del proyecto (una sola en los de siempre). */
+      areas: Array<{ area: string; subarea: string | null }>;
       numeroPresupuesto: string | null;
       nombre: string;
       cliente: string | null;
@@ -169,13 +180,15 @@ export function estadoDeItem(item: {
 function pasaItem(
   item: {
     id: string;
+    /** Proyecto o cotizacion al que pertenece (distinto de `id` en una de varias areas). */
+    proyectoId?: string;
     tipo: 'proyecto' | 'cotizacion';
     fechaFinReal: string | null;
     pausas: readonly { hasta: string | null }[];
   },
   filtro: FiltroVista,
 ): boolean {
-  if (filtro.itemIds.length > 0 && !filtro.itemIds.includes(item.id)) return false;
+  if (filtro.itemIds.length > 0 && !filtro.itemIds.includes(item.proyectoId ?? item.id)) return false;
   if (filtro.estados.length > 0 && !filtro.estados.includes(estadoDeItem(item))) return false;
   return true;
 }
@@ -184,6 +197,44 @@ function pasaSemana(semana: SemanaISO, filtro: FiltroVista): boolean {
   if (filtro.desde !== null && diferenciaEnDias(filtro.desde, semana) < 0) return false;
   if (filtro.hasta !== null && diferenciaEnDias(semana, filtro.hasta) < 0) return false;
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Proyectos con varias areas: agrupar los items de un mismo proyecto
+// ---------------------------------------------------------------------------
+
+/** Nombre a mostrar de un item: el del proyecto, y el area si es una de varias. */
+export function nombreVisibleDeItem(item: {
+  nombre: string;
+  tramoId: string | null;
+  area: string;
+  subarea: string | null;
+}): string {
+  if (item.tramoId === null) return item.nombre;
+  return `${item.nombre} (${item.area}${item.subarea !== null ? ` / ${item.subarea}` : ''})`;
+}
+
+function agruparPorProyecto<T extends { proyectoId: string }>(items: readonly T[]): Map<string, T[]> {
+  const grupos = new Map<string, T[]>();
+  for (const i of items) {
+    const lista = grupos.get(i.proyectoId);
+    if (lista === undefined) grupos.set(i.proyectoId, [i]);
+    else lista.push(i);
+  }
+  return grupos;
+}
+
+/**
+ * Fecha de fin de un proyecto con varias areas: termina cuando termina la ultima de
+ * ellas. Si alguna no llega dentro del horizonte calculado, el proyecto tampoco.
+ */
+function finDeGrupo(items: readonly { fechaFinEstimada: ISODate | null }[]): ISODate | null {
+  let fin: ISODate | null = null;
+  for (const i of items) {
+    if (i.fechaFinEstimada === null) return null;
+    if (fin === null || i.fechaFinEstimada > fin) fin = i.fechaFinEstimada;
+  }
+  return fin;
 }
 
 // ---------------------------------------------------------------------------
@@ -299,10 +350,13 @@ export function resumenSemanal(
   // Eficiencia del proyecto (seccion 23): solo si el filtro deja exactamente un
   // proyecto seleccionado. No se prorratea ni se promedia entre varios a proposito:
   // con mas de uno seleccionado no hay "el proyecto" al que referirse.
-  const unicoProyectoFiltrado =
-    filtro.itemIds.length === 1 ? resultado.items.find((i) => i.id === filtro.itemIds[0]) : undefined;
-  const eficienciaDelFiltro =
-    unicoProyectoFiltrado !== undefined ? eficienciaProyecto(unicoProyectoFiltrado) : null;
+  const itemsDelUnicoProyecto =
+    filtro.itemIds.length === 1 ? resultado.items.filter((i) => i.proyectoId === filtro.itemIds[0]) : [];
+  // Un proyecto de varias areas se mide solo con las areas que pasan el filtro de Area.
+  const tramosConsiderados = itemsDelUnicoProyecto.some((i) => i.tramoId !== null)
+    ? itemsDelUnicoProyecto.filter((i) => pasaAreaSubarea(i.area, i.subarea, filtro))
+    : itemsDelUnicoProyecto;
+  const eficienciaDelFiltro = tramosConsiderados.length > 0 ? seguimientoDeGrupo(tramosConsiderados).eficiencia : null;
 
   return {
     semanaActual: resultado.semanaActual,
@@ -349,9 +403,16 @@ export function opcionesDeFiltro(resultado: ResultadoMotor): OpcionesDeFiltro {
     subareas: [...subareas]
       .sort((a, b) => a[1].localeCompare(b[1], 'es'))
       .map(([valor, etiqueta]) => ({ valor, etiqueta })),
-    items: resultado.items
+    items: [...agruparPorProyecto(resultado.items).values()]
+      .map((tramos) => {
+        const i = tramos[0]!;
+        return {
+          ...i,
+          areas: tramos.map((t) => ({ area: t.area, subarea: t.subarea })),
+        };
+      })
       .map((i) => ({
-        valor: i.id,
+        valor: i.proyectoId,
         // Numero de presupuesto - Nombre - Cliente (D30): cualquiera de los tres puede
         // faltar (numero de presupuesto es opcional, cliente tambien), se omite el que
         // no este en vez de dejar un guion colgado. Ademas de la etiqueta combinada (para
@@ -361,6 +422,7 @@ export function opcionesDeFiltro(resultado: ResultadoMotor): OpcionesDeFiltro {
         estado: estadoDeItem(i),
         area: i.area,
         subarea: i.subarea,
+        areas: i.areas,
         numeroPresupuesto: i.numeroPresupuesto,
         nombre: i.nombre,
         cliente: i.cliente,
@@ -431,6 +493,17 @@ export interface FilaDetalleProyecto {
   facturacionModificadoEn: string | null;
   /** Pausa activa (D32), si la tiene: todavia no se reanudo. */
   pausaActiva: { id: string; desde: ISODate } | null;
+  /** Areas que muestra esta fila: todas las del proyecto, o solo las que pasan el filtro de Area. */
+  areas: Array<{ area: string; subarea: string | null }>;
+  /** `true` si el proyecto tiene varias areas (aunque el filtro deje mostrar solo una). */
+  esMultiarea: boolean;
+  /** Cuantas areas tiene el proyecto en total. */
+  cantidadAreas: number;
+  /**
+   * Id del area cuyo seguimiento muestra la fila, cuando el filtro deja una sola area de un
+   * proyecto con varias: ahi la edicion es de ESA area. `null` en el resto de los casos.
+   */
+  tramoId: string | null;
 }
 
 function pausaActivaDe(item: Pick<ResultadoItem, 'pausas'>): { id: string; desde: ISODate } | null {
@@ -438,7 +511,7 @@ function pausaActivaDe(item: Pick<ResultadoItem, 'pausas'>): { id: string; desde
   return abierta === undefined ? null : { id: abierta.id, desde: abierta.desde };
 }
 
-function filaDetalle(item: ResultadoItem): FilaDetalleProyecto {
+function filaDetalle(item: ResultadoItem): Omit<FilaDetalleProyecto, 'areas' | 'esMultiarea' | 'cantidadAreas' | 'tramoId'> {
   return {
     id: item.id,
     nombre: item.nombre,
@@ -484,15 +557,127 @@ export function detalleProyectos(
   // no dejar "0 resultados" sin explicación cuando el proyecto elegido arrancó fuera
   // del rango vigente.
   const aplicaPeriodo = filtro.itemIds.length === 0;
-  return resultado.items
-    .filter(
-      (i) =>
-        pasaAreaSubarea(i.area, i.subarea, filtro) &&
-        pasaItem(i, filtro) &&
-        (!aplicaPeriodo || pasaSemana(i.fechaInicio, filtro)),
-    )
-    .map(filaDetalle)
+  const cantidadDeAreas = new Map<string, number>();
+  for (const i of resultado.items) cantidadDeAreas.set(i.proyectoId, (cantidadDeAreas.get(i.proyectoId) ?? 0) + 1);
+
+  // El filtro de Area/Subarea recorta las areas de cada proyecto; la fila suma solo las que pasan.
+  const pasan = resultado.items.filter(
+    (i) =>
+      pasaAreaSubarea(i.area, i.subarea, filtro) &&
+      pasaItem(i, filtro) &&
+      (!aplicaPeriodo || pasaSemana(i.fechaInicio, filtro)),
+  );
+  return [...agruparPorProyecto(pasan).values()]
+    .map((grupo) => filaDetalleDeGrupo(grupo, cantidadDeAreas.get(grupo[0]!.proyectoId) ?? 1))
     .sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio));
+}
+
+interface SeguimientoDeGrupo {
+  horasPresupuestadas: number | null;
+  horasConsumidas: number | null;
+  porcentajeAvance: number | null;
+  horasFinalesEstimadas: number | null;
+  eficiencia: number | null;
+}
+
+/**
+ * Seguimiento de un proyecto sumando sus areas (o de una sola si el filtro deja una):
+ *  - presupuestadas y consumidas: la suma;
+ *  - avance: el de cada area ponderado por la parte del presupuesto que le toca;
+ *  - horas finales estimadas: la suma de las de cada area (la proyeccion de la que la
+ *    tiene, o el presupuesto de la que todavia no cargo datos) — son las mismas horas que
+ *    usa el motor para repartir capacidad;
+ *  - eficiencia: presupuestadas / finales estimadas.
+ * Con un solo item da exactamente lo de siempre.
+ */
+function seguimientoDeGrupo(items: readonly ResultadoItem[]): SeguimientoDeGrupo {
+  if (items.length === 1) {
+    const i = items[0]!;
+    return {
+      horasPresupuestadas: i.horasPresupuestadas,
+      horasConsumidas: i.horasConsumidas,
+      porcentajeAvance: i.porcentajeAvance,
+      horasFinalesEstimadas: horasFinalesEstimadas(i),
+      eficiencia: eficienciaProyecto(i),
+    };
+  }
+  const presupuestadas = items.reduce((s, i) => s + (i.horasPresupuestadas ?? 0), 0);
+  const hayConsumidas = items.some((i) => i.horasConsumidas !== null);
+  const hayAvance = items.some((i) => i.porcentajeAvance !== null);
+  const hayProyeccion = items.some((i) => horasFinalesEstimadas(i) !== null);
+  const finales = hayProyeccion
+    ? items.reduce((s, i) => s + (horasFinalesEstimadas(i) ?? i.horasPresupuestadas ?? 0), 0)
+    : null;
+  return {
+    horasPresupuestadas: presupuestadas,
+    horasConsumidas: hayConsumidas ? items.reduce((s, i) => s + (i.horasConsumidas ?? 0), 0) : null,
+    // Un area que todavia no cargo avance cuenta como 0 %: es lo que se sabe de ella.
+    porcentajeAvance:
+      hayAvance && presupuestadas > 0
+        ? items.reduce((s, i) => s + (i.porcentajeAvance ?? 0) * (i.horasPresupuestadas ?? 0), 0) / presupuestadas
+        : null,
+    horasFinalesEstimadas: finales,
+    eficiencia: finales !== null && finales > 0 ? (presupuestadas / finales) * 100 : null,
+  };
+}
+
+/** Cumplimiento de la fecha limite de un proyecto con varias areas: cumple si cumplen todas. */
+function cumplimientoDeGrupo(grupo: readonly ResultadoItem[]): { cumple: boolean | null; atraso: number | null } {
+  const primero = grupo[0]!;
+  if (grupo.length === 1 || primero.fechaDeadline === null) {
+    return { cumple: primero.cumpleDeadline, atraso: primero.semanasAtraso };
+  }
+  // Cerrado: la fecha real es una sola para todas las areas.
+  if (primero.fechaFinReal !== null) return { cumple: primero.cumpleDeadline, atraso: primero.semanasAtraso };
+  const cumple = grupo.every((i) => i.cumpleDeadline === true);
+  if (cumple) return { cumple: true, atraso: 0 };
+  return {
+    cumple: false,
+    atraso: grupo.some((i) => i.semanasAtraso === null) ? null : Math.max(...grupo.map((i) => i.semanasAtraso ?? 0)),
+  };
+}
+
+function filaDetalleDeGrupo(grupo: readonly ResultadoItem[], cantidadAreas: number): FilaDetalleProyecto {
+  const primero = grupo[0]!;
+  if (primero.tramoId === null) {
+    const f = filaDetalle(primero);
+    return { ...f, areas: [{ area: f.area, subarea: f.subarea }], esMultiarea: false, cantidadAreas: 1, tramoId: null };
+  }
+  const seguimiento = seguimientoDeGrupo(grupo);
+  const cumplimiento = cumplimientoDeGrupo(grupo);
+  const suma = (campo: 'horasTotales' | 'horasAsignadas' | 'horasSinCubrir' | 'horasFaltantesParaDeadline'): number =>
+    grupo.reduce((s, i) => s + i[campo], 0);
+  return {
+    id: primero.proyectoId,
+    nombre: primero.nombre,
+    numeroPresupuesto: primero.numeroPresupuesto,
+    cliente: primero.cliente,
+    area: primero.area,
+    subarea: primero.subarea,
+    estado: estadoDeItem(primero),
+    horasTotales: suma('horasTotales'),
+    horasAsignadas: suma('horasAsignadas'),
+    horasSinCubrir: suma('horasSinCubrir'),
+    fechaInicio: primero.fechaInicio,
+    fechaDeadline: primero.fechaDeadline,
+    fechaFinReal: primero.fechaFinReal,
+    fechaFinEstimada: grupo.length === 1 ? primero.fechaFinEstimada : finDeGrupo(grupo),
+    cumpleDeadline: cumplimiento.cumple,
+    semanasAtraso: cumplimiento.atraso,
+    horasFaltantesParaDeadline: suma('horasFaltantesParaDeadline'),
+    horasPresupuestadas: seguimiento.horasPresupuestadas,
+    porcentajeAvance: seguimiento.porcentajeAvance,
+    horasConsumidas: seguimiento.horasConsumidas,
+    horasFinalesEstimadas: seguimiento.horasFinalesEstimadas,
+    eficiencia: seguimiento.eficiencia,
+    porcentajeFacturacion: primero.porcentajeFacturacion,
+    facturacionModificadoEn: primero.facturacionModificadoEn,
+    pausaActiva: pausaActivaDe(primero),
+    areas: grupo.map((i) => ({ area: i.area, subarea: i.subarea })),
+    esMultiarea: true,
+    cantidadAreas,
+    tramoId: grupo.length === 1 ? primero.tramoId : null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -780,6 +965,8 @@ export function filasGantt(
 ): FilaGantt[] {
   const itemsPorId = new Map(resultado.items.map((i) => [i.id, i]));
   const colaboradoresPorId = new Map(datos.colaboradores.map((c) => [c.id, c]));
+  // En un proyecto con varias areas la barra es de la persona en el area que representa.
+  const itemIdDe = resolutorDeItemId(datos);
 
   const pasaColaborador = (id: string, area: string, subarea: string | null): boolean => {
     if (filtro.colaboradorIds.length > 0 && !filtro.colaboradorIds.includes(id)) return false;
@@ -790,7 +977,7 @@ export function filasGantt(
   for (const asignacion of datos.asignaciones as readonly Asignacion[]) {
     if (asignacion.proyectoId === null) continue; // el Gantt muestra proyectos reales
     const colaborador = colaboradoresPorId.get(asignacion.colaboradorId);
-    const item = itemsPorId.get(asignacion.proyectoId);
+    const item = itemsPorId.get(itemIdDe(asignacion) ?? asignacion.proyectoId);
     if (colaborador === undefined || item === undefined) continue;
     if (!pasaColaborador(colaborador.id, colaborador.area, colaborador.subarea)) continue;
 
@@ -816,7 +1003,7 @@ export function filasGantt(
       area: colaborador.area,
       subarea: colaborador.subarea,
       itemId: item.id,
-      nombre: item.nombre,
+      nombre: nombreVisibleDeItem(item),
       fechaInicio,
       fechaFin,
       estado: estadoGantt(item),
@@ -881,7 +1068,7 @@ export function proyectosSoloPool(resultado: ResultadoMotor, filtro: FiltroGantt
     for (const [clave, horas] of Object.entries(s.horasPoolPorOrigen)) {
       if (horas <= 0) continue;
       const lista = proyectosPorClave.get(clave) ?? [];
-      lista.push({ itemId: item.id, nombre: item.nombre, tipo: item.tipo, horas });
+      lista.push({ itemId: item.id, nombre: nombreVisibleDeItem(item), tipo: item.tipo, horas });
       proyectosPorClave.set(clave, lista);
     }
   }
@@ -908,7 +1095,7 @@ export function proyectosSoloPool(resultado: ResultadoMotor, filtro: FiltroGantt
 
       return {
         itemId: item.id,
-        nombre: item.nombre,
+        nombre: nombreVisibleDeItem(item),
         area: item.area,
         subarea: item.subarea,
         contribuyentes: [...contribuyentes.values()].sort((a, b) => b.horas - a.horas),
@@ -940,8 +1127,14 @@ export interface FilaCotizacion {
   horasTotales: number;
   fechaInicio: ISODate;
   fechaDeadline: ISODate | null;
-  /** Estado de negocio cargado en el panel de datos (Cotizada, Aprobada, etc.). */
+  /** Estado cargado en el panel de datos. Esta lista solo trae las "Activo". */
   estado: string;
+  /** Todas las areas de la cotizacion (una sola en las de siempre). */
+  areas: Array<{ area: string; subarea: string | null }>;
+  /** ID de HubSpot (informativo). */
+  idHubspot: string | null;
+  /** Fecha en que se cotizo (solo registro). */
+  fechaCotizada: ISODate | null;
   /** `true` si está tildada: incorporada al `resultado` recibido. */
   seleccionada: boolean;
   /**
@@ -957,9 +1150,10 @@ export interface FilaCotizacion {
 }
 
 /**
- * Cotizaciones disponibles para tildar e incorporar al escenario (sección 14). Las ya
- * convertidas en proyecto (sección 13) no aparecen acá: pasaron a ser un proyecto real
- * y ya se cuentan ahí, incluirlas de nuevo las contaría dos veces.
+ * Cotizaciones disponibles para tildar e incorporar al escenario (sección 14). Solo las
+ * "Activo": las Inactivas y las "Proyecto en curso" (ya convertidas en proyecto, sección
+ * 13) quedan como historial en Datos. Las convertidas pasaron a ser un proyecto real y ya
+ * se cuentan ahí, incluirlas de nuevo las contaría dos veces.
  */
 export function filasCotizaciones(
   datos: DatosModelo,
@@ -968,32 +1162,44 @@ export function filasCotizaciones(
   filtro: FiltroVista,
 ): FilaCotizacion[] {
   const seleccionadas = new Set(idsSeleccionadas);
-  const itemsPorId = new Map(resultado.items.map((i) => [i.id, i]));
+  const itemsPorCotizacion = agruparPorProyecto(resultado.items);
+  const areasDe = (c: Cotizacion): Array<{ area: string; subarea: string | null }> =>
+    (c.tramos?.length ?? 0) >= 2
+      ? c.tramos!.map((t) => ({ area: t.area, subarea: t.subarea }))
+      : [{ area: c.area, subarea: c.subarea }];
   return (datos.cotizaciones as readonly Cotizacion[])
     .filter(
       (c) =>
         c.proyectoConvertidoId === null &&
-        pasaAreaSubarea(c.area, c.subarea, filtro) &&
+        c.estado === ESTADO_COTIZACION_ACTIVO &&
+        // Con varias areas pasa si alguna de ellas pasa el filtro.
+        areasDe(c).some((a) => pasaAreaSubarea(a.area, a.subarea, filtro)) &&
         pasaSemana(c.fechaInicio, filtro),
     )
     .map((c) => {
-      const item = itemsPorId.get(c.id);
+      const items = itemsPorCotizacion.get(c.id) ?? [];
+      const unico = items.length === 1 ? items[0]! : undefined;
+      const cumplimiento = items.length > 1 ? cumplimientoDeGrupo(items) : undefined;
       return {
         id: c.id,
         nombre: c.nombre,
         cliente: c.cliente,
         area: c.area,
         subarea: c.subarea,
+        areas: areasDe(c),
         horasTotales: c.horasTotales,
         fechaInicio: c.fechaInicio,
         fechaDeadline: c.fechaDeadline,
         estado: c.estado,
+        idHubspot: c.idHubspot ?? null,
+        fechaCotizada: c.fechaCotizada ?? null,
         seleccionada: seleccionadas.has(c.id),
-        horasAsignadas: item?.horasAsignadas ?? null,
-        fechaFinEstimada: item?.fechaFinEstimada ?? null,
-        cumpleDeadline: item?.cumpleDeadline ?? null,
-        semanasAtraso: item?.semanasAtraso ?? null,
-        horasFaltantesParaDeadline: item?.horasFaltantesParaDeadline ?? null,
+        horasAsignadas: items.length === 0 ? null : items.reduce((s, i) => s + i.horasAsignadas, 0),
+        fechaFinEstimada: items.length === 0 ? null : unico !== undefined ? unico.fechaFinEstimada : finDeGrupo(items),
+        cumpleDeadline: unico !== undefined ? unico.cumpleDeadline : (cumplimiento?.cumple ?? null),
+        semanasAtraso: unico !== undefined ? unico.semanasAtraso : (cumplimiento?.atraso ?? null),
+        horasFaltantesParaDeadline:
+          items.length === 0 ? null : items.reduce((s, i) => s + i.horasFaltantesParaDeadline, 0),
       };
     })
     .sort((a, b) => a.fechaInicio.localeCompare(b.fechaInicio));
@@ -1023,15 +1229,18 @@ export function impactoEnProyectosReales(
   resultadoSinCotizaciones: ResultadoMotor,
   resultadoConCotizaciones: ResultadoMotor,
 ): FilaImpactoProyecto[] {
-  const conPorId = new Map(resultadoConCotizaciones.items.map((i) => [i.id, i]));
-  return resultadoSinCotizaciones.items
-    .filter((i) => i.tipo === 'proyecto' && i.fechaFinReal === null)
-    .map((sin) => {
-      const con = conPorId.get(sin.id);
-      const finSin = sin.fechaFinEstimada;
-      const finCon = con?.fechaFinEstimada ?? null;
+  const conPorProyecto = agruparPorProyecto(resultadoConCotizaciones.items);
+  const sinPorProyecto = agruparPorProyecto(
+    resultadoSinCotizaciones.items.filter((i) => i.tipo === 'proyecto' && i.fechaFinReal === null),
+  );
+  return [...sinPorProyecto.values()]
+    .map((gruposSin) => {
+      const sin = gruposSin[0]!;
+      const gruposCon = conPorProyecto.get(sin.proyectoId);
+      const finSin = finDeGrupo(gruposSin);
+      const finCon = gruposCon === undefined ? null : finDeGrupo(gruposCon);
       return {
-        id: sin.id,
+        id: sin.proyectoId,
         nombre: sin.nombre,
         area: sin.area,
         subarea: sin.subarea,
@@ -1041,5 +1250,480 @@ export function impactoEnProyectosReales(
       };
     })
     .sort((a, b) => (b.diasDeDiferencia ?? 0) - (a.diasDeDiferencia ?? 0));
+}
+
+// ---------------------------------------------------------------------------
+// Pestaña de Cotizaciones: impacto por colaborador (sección 12), alertas de
+// sobreasignación (7.2), impacto por área / subárea (16) y déficit (20.3)
+//
+// Igual que lo de arriba, solo compara dos resultados ya calculados por el motor (el real
+// y el que incorpora las cotizaciones tildadas): no hay un cálculo de capacidad,
+// ocupación ni fechas propio (sección 24.5).
+// ---------------------------------------------------------------------------
+
+/** Tolerancia para decidir que la demanda de una persona cambió entre los dos escenarios. */
+const EPS_DEMANDA = 1e-9;
+
+/** Días entre dos lunes consecutivos: sirve para unir semanas seguidas en un solo período. */
+const DIAS_ENTRE_SEMANAS = 7;
+
+export interface FilaImpactoColaborador {
+  colaboradorId: string;
+  colaborador: string;
+  area: string;
+  subarea: string | null;
+  /** Cotizaciones tildadas que le piden horas a esta persona. */
+  cotizaciones: string[];
+  /** Primera y última semana en que las cotizaciones tildadas le cambian la demanda. */
+  desde: SemanaISO;
+  hasta: SemanaISO;
+  semanas: number;
+  /** Ocupación (demanda sobre su capacidad de la semana) en %, solo con proyectos reales. */
+  ocupacionRealPromedio: number;
+  ocupacionRealPico: number;
+  /** Lo mismo, con las cotizaciones tildadas incorporadas. Puede pasar de 100 (sección 7.2). */
+  ocupacionConCotizacionPromedio: number;
+  ocupacionConCotizacionPico: number;
+  /** Semana en que la ocupación con cotización llega a su pico. */
+  semanaPico: SemanaISO;
+  semanasSobreasignadasReal: number;
+  semanasSobreasignadas: number;
+  /** `true` si alguna de esas semanas quedaría por encima del 100 % de su capacidad. */
+  quedaSobreasignado: boolean;
+}
+
+/**
+ * Impacto individual de las cotizaciones tildadas sobre cada colaborador nombrado en ellas
+ * (sección 12), exacto por persona y no un promedio de área. Para cada persona compara, semana
+ * a semana, su demanda real contra su demanda con las cotizaciones incorporadas (la `demanda`
+ * que calcula el motor: fracción de su capacidad de esa semana que le piden las asignaciones
+ * directas). Se mira solo en las semanas en que la cotización que lo involucra está activa
+ * (desde su inicio hasta su fecha estimada de fin) y le cambia la demanda: así un promedio no se
+ * diluye con semanas en que la persona no tiene nada que ver con la cotización, ni se cuenta lo
+ * que cambia después de que la cotización terminó (cuando otro proyecto absorbe su parte).
+ * Quien no cambia en ninguna semana no aparece.
+ */
+export function impactoPorColaborador(
+  resultadoSinCotizaciones: ResultadoMotor,
+  resultadoConCotizaciones: ResultadoMotor,
+): FilaImpactoColaborador[] {
+  const realPorColaborador = new Map(
+    resultadoSinCotizaciones.colaboradores.map((c) => [c.id, new Map(c.porSemana.map((s) => [s.semana, s]))]),
+  );
+  const cotizaciones = new Map(
+    resultadoConCotizaciones.items.filter((i) => i.tipo === 'cotizacion').map((i) => [i.id, i]),
+  );
+  const ultimaSemana = resultadoConCotizaciones.semanas[resultadoConCotizaciones.semanas.length - 1];
+
+  const filas: FilaImpactoColaborador[] = [];
+  for (const c of resultadoConCotizaciones.colaboradores) {
+    // Cotizaciones tildadas que le piden horas a esta persona, y las semanas en que cada una está activa.
+    const involucradas = new Map<string, { desde: SemanaISO; hasta: SemanaISO }>();
+    for (const s of c.porSemana) {
+      for (const itemId of Object.keys(s.horasPorItem)) {
+        const cotizacion = cotizaciones.get(itemId);
+        if (cotizacion === undefined || involucradas.has(itemId) || ultimaSemana === undefined) continue;
+        involucradas.set(itemId, {
+          desde: lunesDe(cotizacion.fechaInicio),
+          hasta: cotizacion.fechaFinEstimada === null ? ultimaSemana : lunesDe(cotizacion.fechaFinEstimada),
+        });
+      }
+    }
+    if (involucradas.size === 0) continue;
+    const vigentes = [...involucradas.values()];
+
+    const real = realPorColaborador.get(c.id);
+    const tocadas: Array<{ semana: SemanaISO; real: number; con: number; sobreReal: boolean; sobreCon: boolean }> = [];
+    for (const s of c.porSemana) {
+      if (!vigentes.some((v) => s.semana >= v.desde && s.semana <= v.hasta)) continue;
+      const antes = real?.get(s.semana);
+      const demandaReal = antes?.demanda ?? 0;
+      if (Math.abs(s.demanda - demandaReal) <= EPS_DEMANDA) continue;
+      tocadas.push({
+        semana: s.semana,
+        real: demandaReal * 100,
+        con: s.demanda * 100,
+        sobreReal: antes?.sobreasignado ?? false,
+        sobreCon: s.sobreasignado,
+      });
+    }
+    if (tocadas.length === 0) continue;
+    const nombresDeCotizaciones = new Set([...involucradas.keys()].map((id) => cotizaciones.get(id)!.nombre));
+
+    const promedio = (valores: number[]): number => valores.reduce((t, v) => t + v, 0) / valores.length;
+    const pico = tocadas.reduce((mejor, t) => (t.con > mejor.con ? t : mejor), tocadas[0]!);
+    filas.push({
+      colaboradorId: c.id,
+      colaborador: c.nombre,
+      area: c.area,
+      subarea: c.subarea,
+      cotizaciones: [...nombresDeCotizaciones].sort((a, b) => a.localeCompare(b, 'es')),
+      desde: tocadas[0]!.semana,
+      hasta: tocadas[tocadas.length - 1]!.semana,
+      semanas: tocadas.length,
+      ocupacionRealPromedio: promedio(tocadas.map((t) => t.real)),
+      ocupacionRealPico: Math.max(...tocadas.map((t) => t.real)),
+      ocupacionConCotizacionPromedio: promedio(tocadas.map((t) => t.con)),
+      ocupacionConCotizacionPico: pico.con,
+      semanaPico: pico.semana,
+      semanasSobreasignadasReal: tocadas.filter((t) => t.sobreReal).length,
+      semanasSobreasignadas: tocadas.filter((t) => t.sobreCon).length,
+      quedaSobreasignado: tocadas.some((t) => t.sobreCon),
+    });
+  }
+
+  return filas.sort(
+    (a, b) =>
+      Number(b.quedaSobreasignado) - Number(a.quedaSobreasignado) ||
+      b.ocupacionConCotizacionPico - a.ocupacionConCotizacionPico ||
+      a.colaborador.localeCompare(b.colaborador, 'es'),
+  );
+}
+
+/** Semanas seguidas de sobreasignación de una persona, para mostrarlas como un solo período. */
+export interface PeriodoSobreasignacion {
+  desde: SemanaISO;
+  hasta: SemanaISO;
+  semanas: number;
+  /** Ocupación pedida en la semana más cargada del período, en %. Puede pasar de 100. */
+  picoPorcentaje: number;
+  picoExcesoPuntos: number;
+  semanaPico: SemanaISO;
+  /** Lo que compite por la persona en esa semana pico. */
+  items: AlertaSobreasignacion['items'];
+}
+
+export interface AlertaColaborador {
+  colaboradorId: string;
+  nombre: string;
+  area: string;
+  subarea: string | null;
+  semanasSobreasignadas: number;
+  picoPorcentaje: number;
+  picoExcesoPuntos: number;
+  periodos: PeriodoSobreasignacion[];
+}
+
+export interface AlertasSobreasignacion {
+  /** Semanas en que alguna cotización tildada compite por la persona: lo que provoca incorporarlas. */
+  porCotizacion: AlertaColaborador[];
+  /** Semanas que ya estaban sobreasignadas con solo proyectos reales: no dependen de la selección. */
+  yaExistentes: AlertaColaborador[];
+}
+
+/**
+ * Agrupa por persona las alertas de sobreasignación (sección 7.2) que calculó el motor, en vez
+ * de dejar una fila por semana: cada persona con sus períodos de semanas seguidas, el pico y lo
+ * que compite por ella. No oculta ni recorta ninguna: cada semana sobreasignada queda en
+ * exactamente un período. Separa las que involucran a una cotización de las que ya existían sin
+ * ninguna (esas no las provoca la selección, pero tampoco se esconden).
+ */
+export function alertasPorColaborador(resultado: ResultadoMotor): AlertasSobreasignacion {
+  const colaboradores = new Map(resultado.colaboradores.map((c) => [c.id, c]));
+
+  const agrupar = (alertas: readonly AlertaSobreasignacion[]): AlertaColaborador[] => {
+    const porPersona = new Map<string, AlertaSobreasignacion[]>();
+    for (const a of alertas) {
+      const lista = porPersona.get(a.colaboradorId);
+      if (lista === undefined) porPersona.set(a.colaboradorId, [a]);
+      else lista.push(a);
+    }
+
+    const filas: AlertaColaborador[] = [];
+    for (const [colaboradorId, delaPersona] of porPersona) {
+      const ordenadas = [...delaPersona].sort((a, b) => a.semana.localeCompare(b.semana));
+      const periodos: PeriodoSobreasignacion[] = [];
+      let grupo: AlertaSobreasignacion[] = [];
+      const cerrar = (): void => {
+        if (grupo.length === 0) return;
+        const pico = grupo.reduce((mejor, a) => (a.porcentaje > mejor.porcentaje ? a : mejor), grupo[0]!);
+        periodos.push({
+          desde: grupo[0]!.semana,
+          hasta: grupo[grupo.length - 1]!.semana,
+          semanas: grupo.length,
+          picoPorcentaje: pico.porcentaje,
+          picoExcesoPuntos: pico.excesoPuntos,
+          semanaPico: pico.semana,
+          items: pico.items,
+        });
+        grupo = [];
+      };
+      for (const a of ordenadas) {
+        const ultima = grupo[grupo.length - 1];
+        if (ultima !== undefined && diferenciaEnDias(ultima.semana, a.semana) !== DIAS_ENTRE_SEMANAS) cerrar();
+        grupo.push(a);
+      }
+      cerrar();
+
+      const persona = colaboradores.get(colaboradorId);
+      const pico = periodos.reduce((mejor, p) => (p.picoPorcentaje > mejor.picoPorcentaje ? p : mejor), periodos[0]!);
+      filas.push({
+        colaboradorId,
+        nombre: ordenadas[0]!.nombre,
+        area: persona?.area ?? '',
+        subarea: persona?.subarea ?? null,
+        semanasSobreasignadas: ordenadas.length,
+        picoPorcentaje: pico.picoPorcentaje,
+        picoExcesoPuntos: pico.picoExcesoPuntos,
+        periodos,
+      });
+    }
+    return filas.sort((a, b) => b.picoPorcentaje - a.picoPorcentaje || a.nombre.localeCompare(b.nombre, 'es'));
+  };
+
+  const involucraCotizacion = (a: AlertaSobreasignacion): boolean => a.items.some((i) => i.tipo === 'cotizacion');
+  return {
+    porCotizacion: agrupar(resultado.alertasSobreasignacion.filter(involucraCotizacion)),
+    yaExistentes: agrupar(resultado.alertasSobreasignacion.filter((a) => !involucraCotizacion(a))),
+  };
+}
+
+/**
+ * Avisos del motor que aparecen por incorporar las cotizaciones: los del escenario con
+ * cotización menos los que ya salían en el real (se descuenta uno por uno, no por texto, por si
+ * un mismo aviso se repite).
+ */
+export function avisosNuevos(
+  resultadoSinCotizaciones: ResultadoMotor,
+  resultadoConCotizaciones: ResultadoMotor,
+): string[] {
+  const yaExistentes = new Map<string, number>();
+  for (const a of resultadoSinCotizaciones.avisos) yaExistentes.set(a, (yaExistentes.get(a) ?? 0) + 1);
+  return resultadoConCotizaciones.avisos.filter((a) => {
+    const restantes = yaExistentes.get(a) ?? 0;
+    if (restantes <= 0) return true;
+    yaExistentes.set(a, restantes - 1);
+    return false;
+  });
+}
+
+export interface DeficitCotizaciones {
+  /** Horas de las cotizaciones tildadas, sumando todas sus áreas. */
+  horasPedidas: number;
+  /** Las que el motor llega a repartirles dentro del horizonte calculado. */
+  horasCubiertas: number;
+  /**
+   * Las que no llegan a cubrirse dentro del horizonte calculado: es la capacidad que habría
+   * que sumar para absorberlas (déficit, sección 16, "horas extra necesarias" de 20.3).
+   */
+  horasSinCubrir: number;
+  /** Horas que faltarían para llegar a la fecha límite de cada cotización (suma de todas). */
+  horasFaltantesParaDeadline: number;
+}
+
+/** Déficit de las cotizaciones tildadas: lo que ya calculó el motor en cada una, sumado. */
+export function deficitDeCotizaciones(resultadoConCotizaciones: ResultadoMotor): DeficitCotizaciones {
+  const items = resultadoConCotizaciones.items.filter((i) => i.tipo === 'cotizacion');
+  const suma = (f: (i: ResultadoItem) => number): number => items.reduce((t, i) => t + f(i), 0);
+  return {
+    horasPedidas: suma((i) => i.horasTotales),
+    horasCubiertas: suma((i) => i.horasAsignadas),
+    horasSinCubrir: suma((i) => i.horasSinCubrir),
+    horasFaltantesParaDeadline: suma((i) => i.horasFaltantesParaDeadline),
+  };
+}
+
+export interface PeriodoDeCotizaciones {
+  desde: SemanaISO;
+  hasta: SemanaISO;
+}
+
+/**
+ * Semanas en que están activas las cotizaciones tildadas: desde el inicio de la primera hasta la
+ * semana en que termina la última (fecha estimada de fin del motor). Si alguna no llega a
+ * terminar dentro del horizonte, hasta la última semana calculada. `null` sin cotizaciones.
+ */
+export function periodoDeCotizaciones(resultadoConCotizaciones: ResultadoMotor): PeriodoDeCotizaciones | null {
+  const items = resultadoConCotizaciones.items.filter((i) => i.tipo === 'cotizacion');
+  const ultimaSemana = resultadoConCotizaciones.semanas[resultadoConCotizaciones.semanas.length - 1];
+  if (items.length === 0 || ultimaSemana === undefined) return null;
+  const desde = lunesDe(items.reduce((min, i) => (i.fechaInicio < min ? i.fechaInicio : min), items[0]!.fechaInicio));
+  let hasta: SemanaISO = desde;
+  for (const i of items) {
+    const fin = i.fechaFinEstimada === null ? ultimaSemana : lunesDe(i.fechaFinEstimada);
+    if (fin > hasta) hasta = fin;
+  }
+  return { desde, hasta };
+}
+
+export interface FilaImpactoArea {
+  area: string;
+  subarea: string | null;
+  /** Capacidad efectiva de las personas del área / subárea en el período de las cotizaciones. */
+  capacidadTotal: number;
+  horasOcupadasReales: number;
+  horasOcupadasConCotizacion: number;
+  /** De las ocupadas con cotización, las que son de las cotizaciones tildadas. */
+  horasDeCotizacion: number;
+  horasLibresConCotizacion: number;
+  /** Horas de las cotizaciones tildadas que son de esta área / subárea (la parte que le toca). */
+  horasPedidas: number;
+  /** De esas, las que no llegan a cubrirse dentro del horizonte: el déficit del área. */
+  horasSinCubrir: number;
+}
+
+interface UnidadDeArea {
+  area: string;
+  subarea: string | null;
+  /**
+   * `area`: abarca a toda el área (parte de una cotización que es del área sin subárea).
+   * `exacto`: solo esa subárea (o, con subárea nula, las personas del área sin subárea).
+   */
+  alcance: 'area' | 'exacto';
+}
+
+/**
+ * Impacto de las cotizaciones tildadas por área / subárea (sección 16, sección 8 a nivel
+ * agregado): capacidad, ocupadas reales, ocupadas con cotización, libres con cotización y horas
+ * que faltarían, siempre con `resumenSemanal` filtrado por esa área sobre el resultado del motor
+ * y en el período en que las cotizaciones están activas. "Afectada" es el área de cada parte de
+ * una cotización, más las áreas de las personas que le aportan horas (por asignación directa o
+ * por el pool, D12), aunque la cotización sea de otra área.
+ */
+export function impactoPorArea(
+  resultadoSinCotizaciones: ResultadoMotor,
+  resultadoConCotizaciones: ResultadoMotor,
+): FilaImpactoArea[] {
+  const periodo = periodoDeCotizaciones(resultadoConCotizaciones);
+  if (periodo === null) return [];
+  const cotizaciones = resultadoConCotizaciones.items.filter((i) => i.tipo === 'cotizacion');
+  const idsCotizaciones = new Set(cotizaciones.map((i) => i.id));
+
+  const unidades = new Map<string, UnidadDeArea>();
+  const cubierta = (area: string, subarea: string | null): boolean =>
+    [...unidades.values()].some((u) => u.area === area && (u.alcance === 'area' || u.subarea === subarea));
+  const agregar = (unidad: UnidadDeArea): void => {
+    const clave = claveSubarea(unidad.area, unidad.subarea);
+    if (!unidades.has(clave)) unidades.set(clave, unidad);
+  };
+
+  for (const i of cotizaciones) {
+    agregar({ area: i.area, subarea: i.subarea, alcance: i.subarea === null ? 'area' : 'exacto' });
+  }
+  for (const c of resultadoConCotizaciones.colaboradores) {
+    const aporta = c.porSemana.some((s) => Object.keys(s.horasPorItem).some((id) => idsCotizaciones.has(id)));
+    if (aporta && !cubierta(c.area, c.subarea)) agregar({ area: c.area, subarea: c.subarea, alcance: 'exacto' });
+  }
+  for (const i of cotizaciones) {
+    for (const s of i.porSemana as SemanaDeItem[]) {
+      for (const [clavePool, horas] of Object.entries(s.horasPoolPorOrigen)) {
+        if (horas <= 0) continue;
+        const origen = partesDeClavePool(clavePool);
+        if (!cubierta(origen.area, origen.subarea)) agregar({ ...origen, alcance: 'exacto' });
+      }
+    }
+  }
+
+  return [...unidades.values()]
+    .map((u): FilaImpactoArea => {
+      const filtro: FiltroVista = {
+        ...FILTRO_VACIO,
+        areas: u.alcance === 'area' ? [u.area] : [],
+        subareas: u.alcance === 'area' ? [] : [claveSubarea(u.area, u.subarea)],
+        desde: periodo.desde,
+        hasta: periodo.hasta,
+      };
+      const real = resumenSemanal(resultadoSinCotizaciones, filtro, 0);
+      const con = resumenSemanal(resultadoConCotizaciones, filtro, 0);
+      const suyas = cotizaciones.filter((i) => i.area === u.area && i.subarea === u.subarea);
+      return {
+        area: u.area,
+        subarea: u.subarea,
+        capacidadTotal: con.kpis.capacidadTotal,
+        horasOcupadasReales: real.kpis.horasOcupadas,
+        horasOcupadasConCotizacion: con.kpis.horasOcupadas,
+        horasDeCotizacion: con.semanas.reduce((t, s) => t + s.horasCotizaciones, 0),
+        horasLibresConCotizacion: con.kpis.horasPorVender,
+        horasPedidas: suyas.reduce((t, i) => t + i.horasTotales, 0),
+        horasSinCubrir: suyas.reduce((t, i) => t + i.horasSinCubrir, 0),
+      };
+    })
+    .sort((a, b) => a.area.localeCompare(b.area, 'es') || (a.subarea ?? '').localeCompare(b.subarea ?? '', 'es'));
+}
+
+// ---------------------------------------------------------------------------
+// Factor estacional auditable (secciones 9 y 20.2)
+// ---------------------------------------------------------------------------
+
+export interface FilaAuditoriaFactor {
+  area: string;
+  subarea: string | null;
+  numeroTrimestre: number;
+  /** Factor que se aplica a las semanas futuras de ese trimestre (1 = 100 %). */
+  factor: number;
+  /** Semanas de historia que respaldan el factor (`n`). 0 = todavía sin historia. */
+  semanasDeHistoria: number;
+  horasBase: number;
+  horasNetas: number;
+  primeraSemana: SemanaISO | null;
+  ultimaSemana: SemanaISO | null;
+  /**
+   * `true` si esa subárea todavía no tiene historia propia en ese trimestre y el motor aplica
+   * el factor del área (o el neutro, si el área tampoco la tiene).
+   */
+  usaFactorDelArea: boolean;
+}
+
+/**
+ * Tabla auditable del factor estacional (sección 9): por área / subárea y trimestre fiscal, el
+ * factor que calculó el motor y la base histórica con la que lo calculó (semanas, horas base
+ * y horas netas). Cada área / subárea figura con sus cuatro trimestres: donde todavía no hay
+ * historia se ve explícito (0 semanas, factor neutro o el del área) en vez de quedar sin fila.
+ * No recalcula nada: toma lo que dejó el motor (sección 24.5).
+ */
+export function auditoriaFactorEstacional(resultado: ResultadoMotor, filtro: FiltroVista): FilaAuditoriaFactor[] {
+  const calculados = tablaFactoresEstacionales(resultado, filtro);
+  const delArea = new Map(
+    resultado.factoresEstacionales
+      .filter((f) => !f.esTotalEmpresa && f.subarea === null)
+      .map((f) => [`${f.area}|${f.numeroTrimestre}`, f] as const),
+  );
+
+  const unidades = new Map<string, { area: string; subarea: string | null }>();
+  for (const f of calculados) unidades.set(claveSubarea(f.area, f.subarea), { area: f.area, subarea: f.subarea });
+
+  const filas: FilaAuditoriaFactor[] = [];
+  for (const u of unidades.values()) {
+    for (const numeroTrimestre of [1, 2, 3, 4]) {
+      const f = calculados.find(
+        (x) => x.area === u.area && x.subarea === u.subarea && x.numeroTrimestre === numeroTrimestre,
+      );
+      if (f !== undefined) {
+        filas.push({
+          area: f.area,
+          subarea: f.subarea,
+          numeroTrimestre,
+          factor: f.factor,
+          semanasDeHistoria: f.n,
+          horasBase: f.horasBaseHistoricas,
+          horasNetas: f.horasNetasHistoricas,
+          primeraSemana: f.semanasUsadas[0] ?? null,
+          ultimaSemana: f.semanasUsadas[f.semanasUsadas.length - 1] ?? null,
+          usaFactorDelArea: false,
+        });
+        continue;
+      }
+      // Sin historia propia: una subárea hereda el factor de su área; un área, el neutro.
+      const heredado = u.subarea === null ? undefined : delArea.get(`${u.area}|${numeroTrimestre}`);
+      filas.push({
+        area: u.area,
+        subarea: u.subarea,
+        numeroTrimestre,
+        factor: heredado?.factor ?? FACTOR_NEUTRO,
+        semanasDeHistoria: 0,
+        horasBase: 0,
+        horasNetas: 0,
+        primeraSemana: null,
+        ultimaSemana: null,
+        usaFactorDelArea: u.subarea !== null,
+      });
+    }
+  }
+  return filas.sort(
+    (a, b) =>
+      a.area.localeCompare(b.area, 'es') ||
+      (a.subarea ?? '').localeCompare(b.subarea ?? '', 'es') ||
+      a.numeroTrimestre - b.numeroTrimestre,
+  );
 }
 

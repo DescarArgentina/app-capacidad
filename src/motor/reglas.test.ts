@@ -67,7 +67,7 @@ function cotizacion(id: string): Cotizacion {
     fechaInicio: W1,
     fechaDeadline: '2026-03-31',
     pesoPrioridad: null,
-    estado: 'Cotizada',
+    estado: 'Activo',
     observaciones: null,
     proyectoConvertidoId: null,
   };
@@ -317,7 +317,7 @@ describe('validarAsignacion: bloquear vs. avisar', () => {
     expect(r.errores[0]).toMatch(/13\.5 h/);
   });
 
-  it('PERMITE guardar una asignacion de cotizacion sobreasignada, solo avisa (seccion 7.2)', () => {
+  it('RECHAZA guardar una asignacion de cotizacion sobreasignada, igual que en un proyecto (decision del usuario, 2026-11-05; antes solo avisaba, seccion 7.2)', () => {
     const d = datos({ asignaciones: [asignacion('a1', 'p1', 0.7)] });
     const r = validarAsignacion(
       d,
@@ -325,10 +325,9 @@ describe('validarAsignacion: bloquear vs. avisar', () => {
       HOY,
     );
 
-    expect(r.valido).toBe(true);
-    expect(r.errores).toEqual([]);
-    expect(r.avisos).toHaveLength(1);
-    expect(r.avisos[0]).toMatch(/140 %/);
+    expect(r.valido).toBe(false);
+    expect(r.errores).toHaveLength(1);
+    expect(r.errores[0]).toMatch(/140 %/);
     expect(r.violaciones.length).toBeGreaterThan(0);
   });
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { actualizarParametro, ErrorServidor, type ParametroListado, type TodoLosDatos } from './api';
 import { useRegistrarDeshacer } from '../deshacer';
+import { quitarReferenciasInternas } from '../formato';
 
 
 interface Props {
@@ -11,12 +12,48 @@ interface Props {
   onRecargar: () => Promise<void>;
 }
 
-const ETIQUETAS: Record<string, string> = {
+/** Nombre legible de cada parametro por su clave: tambien lo usa la pantalla de Auditoria. */
+export const ETIQUETAS_PARAMETRO: Record<string, string> = {
   objetivo_horas_semana: 'Objetivo de horas ocupadas (h/semana)',
   objetivo_horas_trimestre: 'Objetivo de horas ocupadas (h/trimestre)',
-  eficiencia_base: 'Eficiencia base (0 a 1)',
+  eficiencia_base: 'Eficiencia base (%)',
   horizonte_semanas: 'Horizonte de proyeccion (semanas)',
   jornada_estandar_semanal: 'Jornada estandar semanal (h)',
+};
+const ETIQUETAS = ETIQUETAS_PARAMETRO;
+
+/**
+ * La eficiencia base se escribe y se ve como porcentaje ("80" o "80 %"), aunque el sistema la guarda como
+ * fraccion (0,8): la conversion se hace solo en esta pantalla.
+ */
+const esPorcentaje = (clave: string): boolean => clave === 'eficiencia_base';
+
+/** Lo que se muestra en el campo para el valor guardado. */
+export function textoDeValor(clave: string, valor: number): string {
+  if (!esPorcentaje(clave)) return String(valor);
+  return `${String(Math.round(valor * 10000) / 100).replace('.', ',')} %`;
+}
+
+/** Lo que el usuario escribio, como numero guardable (NaN si no se entiende). "80", "80%", "80 %" y "80,5" valen. */
+export function valorDeTexto(clave: string, texto: string): number {
+  const limpio = texto.replace('%', '').replace(/\s/g, '').replace(',', '.');
+  const numero = limpio === '' ? Number.NaN : Number(limpio);
+  return esPorcentaje(clave) ? numero / 100 : numero;
+}
+
+const mismoValor = (a: number, b: number): boolean => Math.abs(a - b) < 1e-9;
+
+/**
+ * La aclaracion que se cargo en la base puede traer notas para quien programa ("(D6, D14)"):
+ * en pantalla (y al editarla) se muestra sin ellas. Las de la eficiencia hablan en fracciones (0 a 1):
+ * se muestran en porcentaje, que es como se carga.
+ */
+const descripcionParaMostrar = (descripcion: string | null, clave = ''): string | null => {
+  if (descripcion === null) return null;
+  const limpia = quitarReferenciasInternas(descripcion);
+  return esPorcentaje(clave)
+    ? limpia.replace('(0 a 1)', '(0 a 100 %)').replace(/0[.,]8 = 80 ?%/, '80 % = 80 %')
+    : limpia;
 };
 
 function Fila({
@@ -27,7 +64,7 @@ function Fila({
   onGuardado: () => Promise<void>;
 }) {
   const registrarDeshacer = useRegistrarDeshacer();
-  const [texto, setTexto] = useState(String(parametro.valor));
+  const [texto, setTexto] = useState(textoDeValor(parametro.clave, parametro.valor));
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflictoValor, setConflictoValor] = useState(false);
@@ -35,7 +72,7 @@ function Fila({
   const ignorarProximoValor = useRef(false);
 
   const [editandoDescripcion, setEditandoDescripcion] = useState(false);
-  const [textoDescripcion, setTextoDescripcion] = useState(parametro.descripcion ?? '');
+  const [textoDescripcion, setTextoDescripcion] = useState(descripcionParaMostrar(parametro.descripcion, parametro.clave) ?? '');
   const [guardandoDescripcion, setGuardandoDescripcion] = useState(false);
   const [conflictoDescripcion, setConflictoDescripcion] = useState(false);
   const descripcionMostrada = useRef(parametro.descripcion);
@@ -51,13 +88,13 @@ function Fila({
     if (ignorarProximoValor.current) {
       ignorarProximoValor.current = false;
     } else {
-      const numeroTexto = Number(texto.replace(',', '.'));
-      const hayEdicionPropia = Number.isFinite(numeroTexto) && numeroTexto !== valorMostrado.current;
+      const numeroTexto = valorDeTexto(parametro.clave, texto);
+      const hayEdicionPropia = Number.isFinite(numeroTexto) && !mismoValor(numeroTexto, valorMostrado.current);
       if (hayEdicionPropia) setConflictoValor(true);
-      else setTexto(String(parametro.valor));
+      else setTexto(textoDeValor(parametro.clave, parametro.valor));
     }
     valorMostrado.current = parametro.valor;
-  }, [parametro.valor, texto]);
+  }, [parametro.valor, parametro.clave, texto]);
 
   useEffect(() => {
     if (parametro.descripcion === descripcionMostrada.current) return;
@@ -66,17 +103,21 @@ function Fila({
     } else if (editandoDescripcion) {
       setConflictoDescripcion(true);
     } else {
-      setTextoDescripcion(parametro.descripcion ?? '');
+      setTextoDescripcion(descripcionParaMostrar(parametro.descripcion, parametro.clave) ?? '');
     }
     descripcionMostrada.current = parametro.descripcion;
   }, [parametro.descripcion, editandoDescripcion]);
 
-  const cambio = Number(texto.replace(',', '.')) !== parametro.valor;
+  const cambio = !mismoValor(valorDeTexto(parametro.clave, texto), parametro.valor);
 
   const guardar = async (): Promise<void> => {
-    const valor = Number(texto.replace(',', '.'));
+    const valor = valorDeTexto(parametro.clave, texto);
     if (!Number.isFinite(valor)) {
       setError('Tiene que ser un numero.');
+      return;
+    }
+    if (esPorcentaje(parametro.clave) && (valor <= 0 || valor > 1)) {
+      setError('La eficiencia base va de mas de 0 a 100 % (por ejemplo 80 %).');
       return;
     }
     const valorAnterior = parametro.valor;
@@ -86,6 +127,7 @@ function Fila({
       await actualizarParametro(parametro.clave, { valor, modificadoEn: parametro.modificadoEn });
       ignorarProximoValor.current = true;
       setConflictoValor(false);
+      setTexto(textoDeValor(parametro.clave, valor));
       await onGuardado();
       registrarDeshacer({
         descripcion: `edición de "${ETIQUETAS[parametro.clave] ?? parametro.clave}"`,
@@ -118,7 +160,7 @@ function Fila({
   };
 
   const cancelarDescripcion = (): void => {
-    setTextoDescripcion(parametro.descripcion ?? '');
+    setTextoDescripcion(descripcionParaMostrar(parametro.descripcion, parametro.clave) ?? '');
     setEditandoDescripcion(false);
     setConflictoDescripcion(false);
   };
@@ -165,7 +207,7 @@ function Fila({
             title="Doble click para editar esta aclaracion"
             onDoubleClick={() => setEditandoDescripcion(true)}
           >
-            {parametro.descripcion ?? <em>(sin aclaracion — doble click para agregar una)</em>}
+            {descripcionParaMostrar(parametro.descripcion, parametro.clave) ?? <em>(sin aclaración — doble click para agregar una)</em>}
           </div>
         )}
         {error !== null && <div style={{ color: 'var(--alerta)', fontSize: 15.5, marginTop: 3 }}>{error}</div>}

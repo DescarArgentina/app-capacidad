@@ -66,6 +66,30 @@ export interface Pausa {
   hasta: ISODate | null;
 }
 
+/**
+ * Una de las areas de un proyecto con varias areas. Cada area reparte la capacidad libre
+ * de SU area/subarea (pool) contra SUS horas, igual que si fuera un proyecto chico propio;
+ * todas comparten fechas, prioridad y pausas del proyecto. Las horas presupuestadas de
+ * todas las areas suman siempre el presupuesto total del proyecto.
+ */
+export interface TramoArea {
+  id: string;
+  area: string;
+  subarea: string | null;
+  horasPresupuestadas: number;
+  /** Seguimiento manual de ESTA area (escala 0 a 100). Ver `Proyecto.porcentajeAvance`. */
+  porcentajeAvance: number | null;
+  horasConsumidas: number | null;
+}
+
+/** Area de una cotizacion con varias areas (el equivalente de `TramoArea`, sin seguimiento). */
+export interface TramoCotizacion {
+  id: string;
+  area: string;
+  subarea: string | null;
+  horasTotales: number;
+}
+
 export interface Proyecto {
   id: string;
   nombre: string;
@@ -108,17 +132,22 @@ export interface Proyecto {
   facturacionModificadoEn: string | null;
   /** Historial de pausas (D32). Vacio si nunca se pauso. Ver `Pausa`. */
   pausas: readonly Pausa[];
+  /**
+   * Solo si el proyecto tiene 2 o mas areas. Con una sola area (todos los proyectos de
+   * siempre) queda vacio o ausente y valen `area`/`subarea` y el seguimiento de arriba.
+   * Con varias, `area`/`subarea` son las de la primera y el seguimiento vive en cada tramo.
+   */
+  tramos?: readonly TramoArea[];
 }
 
+export const ESTADO_COTIZACION_ACTIVO = 'Activo';
+export const ESTADO_COTIZACION_INACTIVO = 'Inactivo';
+export const ESTADO_COTIZACION_PROYECTO_EN_CURSO = 'Proyecto en curso';
+
 export type EstadoCotizacion =
-  | 'Borrador'
-  | 'En analisis'
-  | 'Cotizada'
-  | 'Probable'
-  | 'Aprobada'
-  | 'Rechazada'
-  | 'Convertida en proyecto'
-  | 'Cancelada'
+  | typeof ESTADO_COTIZACION_ACTIVO
+  | typeof ESTADO_COTIZACION_INACTIVO
+  | typeof ESTADO_COTIZACION_PROYECTO_EN_CURSO
   | (string & {});
 
 /** Proyecto potencial todavia no confirmado (seccion 1). */
@@ -137,8 +166,14 @@ export interface Cotizacion {
   pesoPrioridad: number | null;
   estado: EstadoCotizacion;
   observaciones: string | null;
+  /** ID de HubSpot (solo digitos, unico). Informativo: el motor no lo usa. */
+  idHubspot?: string | null;
+  /** Fecha en que se cotizo. Solo registro: el motor no la usa. */
+  fechaCotizada?: ISODate | null;
   /** Id del proyecto creado al convertirla (seccion 13). */
   proyectoConvertidoId: string | null;
+  /** Solo con 2 o mas areas; ver `Proyecto.tramos`. */
+  tramos?: readonly TramoCotizacion[];
 }
 
 // ---------------------------------------------------------------------------
@@ -168,6 +203,30 @@ export interface Asignacion {
   pesoDedicacion: number | null;
   /** Si `modo === 'horas'`: horas totales asignadas para todo el rango de vigencia. */
   horasAsignadas: number | null;
+  /**
+   * Solo con `modo === 'porcentaje'`. `'persona'` (lo de siempre): el porcentaje es de
+   * la capacidad de la persona. `'proyecto'`: el porcentaje es de las horas totales del
+   * proyecto (o cotizacion), y el motor lo pasa a horas igual que una asignacion en horas.
+   */
+  porcentajeSobre?: 'persona' | 'proyecto';
+  /**
+   * Tope de la parte del proyecto (o cotizacion) que le toca a esta persona, como fraccion
+   * de las horas totales (0 a 1). Se combina con la dedicacion de la persona (% u horas, o
+   * exclusiva): la persona aporta a su ritmo hasta cubrir `tope x horas totales` y, al
+   * llegar, deja de aportar y su tiempo queda libre. `null`/ausente = sin tope.
+   */
+  topePorcentajeProyecto?: number | null;
+  /**
+   * Lo mismo que `topePorcentajeProyecto` pero en horas fijas del proyecto (por ejemplo 400 h),
+   * que no cambian si cambian las horas del proyecto. Una u otra, nunca las dos.
+   */
+  topeHorasProyecto?: number | null;
+  /**
+   * Area que "representa" la persona dentro de un proyecto con varias areas: aporta su
+   * capacidad a ese tramo. Si falta, se usa el area de la persona.
+   */
+  areaRepresentada?: string | null;
+  subareaRepresentada?: string | null;
 }
 
 // ---------------------------------------------------------------------------

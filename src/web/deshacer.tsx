@@ -11,7 +11,7 @@
  * los campos queda identico, confirmado como aceptable por el usuario.
  */
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 export interface AccionDeshacer {
   /** Se muestra en el aviso despues de deshacer, p. ej. "alta de Proyecto \"X\"". */
@@ -21,6 +21,8 @@ export interface AccionDeshacer {
 
 interface ContextoDeshacer {
   registrar: (accion: AccionDeshacer) => void;
+  /** Avisa cada vez que se termina de deshacer algo; devuelve la funcion para dejar de avisar. */
+  suscribir: (alDeshacer: () => void) => () => void;
 }
 
 const Contexto = createContext<ContextoDeshacer | null>(null);
@@ -39,10 +41,19 @@ export function ProveedorDeshacer({ children }: { children: ReactNode }) {
   const pilaRef = useRef<AccionDeshacer[]>([]);
   const [deshaciendo, setDeshaciendo] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
+  const oyentesRef = useRef(new Set<() => void>());
 
   const registrar = useCallback((accion: AccionDeshacer) => {
     pilaRef.current = [...pilaRef.current, accion].slice(-MAX_ACCIONES);
   }, []);
+
+  const suscribir = useCallback((alDeshacer: () => void) => {
+    oyentesRef.current.add(alDeshacer);
+    return () => {
+      oyentesRef.current.delete(alDeshacer);
+    };
+  }, []);
+  const valor = useMemo(() => ({ registrar, suscribir }), [registrar, suscribir]);
 
   useEffect(() => {
     const alPresionarTecla = (e: KeyboardEvent): void => {
@@ -55,7 +66,11 @@ export function ProveedorDeshacer({ children }: { children: ReactNode }) {
       setDeshaciendo(true);
       accion
         .deshacer()
-        .then(() => setAviso(`Se deshizo: ${accion.descripcion}`))
+        .then(() => {
+          // Los mensajes de lo que se acaba de deshacer ("Ausencia cargada.") ya no valen.
+          for (const alDeshacer of oyentesRef.current) alDeshacer();
+          setAviso(`Se deshizo: ${accion.descripcion}`);
+        })
         .catch((err: unknown) => setAviso(`No se pudo deshacer (${accion.descripcion}): ${(err as Error).message}`))
         .finally(() => setDeshaciendo(false));
     };
@@ -70,7 +85,7 @@ export function ProveedorDeshacer({ children }: { children: ReactNode }) {
   }, [aviso]);
 
   return (
-    <Contexto.Provider value={{ registrar }}>
+    <Contexto.Provider value={valor}>
       {children}
       {aviso !== null && (
         <div className="aviso-deshacer" role="status">
@@ -86,4 +101,17 @@ export function useRegistrarDeshacer(): (accion: AccionDeshacer) => void {
   const ctx = useContext(Contexto);
   if (ctx === null) throw new Error('useRegistrarDeshacer debe usarse dentro de ProveedorDeshacer.');
   return ctx.registrar;
+}
+
+/**
+ * Para que un panel limpie los mensajes que muestra ("Ausencia cargada.", un error viejo) cuando
+ * se deshace algo con Ctrl+Z: el mensaje describe lo que se hizo, y ya no es cierto.
+ */
+export function useAlDeshacer(alDeshacer: () => void): void {
+  const ctx = useContext(Contexto);
+  if (ctx === null) throw new Error('useAlDeshacer debe usarse dentro de ProveedorDeshacer.');
+  const ultimo = useRef(alDeshacer);
+  ultimo.current = alDeshacer;
+  const { suscribir } = ctx;
+  useEffect(() => suscribir(() => ultimo.current()), [suscribir]);
 }

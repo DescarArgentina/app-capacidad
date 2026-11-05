@@ -12,11 +12,59 @@ import {
   validarRangoDeFechas,
   type AsignacionPropuesta,
   type ResultadoValidacion,
+  validarRangoDeParametro,
 } from '../motor/reglas';
 import { diaDeSemanaISO, lunesDe } from '../motor/calendario';
 import type { DatosModelo, ISODate } from '../motor/tipos';
-import { ahora, nuevoId, registrarAuditoria, USUARIO_IMPORTACION, USUARIO_SISTEMA, type BaseDatos } from './db';
+import {
+  areasConAsignacionesQueNoSePuedenSacar,
+  areasDeCotizacionConAsignacionesQueNoSePuedenSacar,
+  guardarAreasDeCotizacion,
+  guardarAreasDeProyecto,
+  leerAreasDeCotizacion,
+  leerAreasDeProyecto,
+  tieneVariasAreas,
+  validarAreas,
+  type AreaEntrada,
+} from './areasMultiples';
+import {
+  ahora,
+  ESTADO_COTIZACION_ACTIVO,
+  ESTADO_COTIZACION_PROYECTO_EN_CURSO,
+  nuevoId,
+  registrarAuditoria,
+  USUARIO_IMPORTACION,
+  USUARIO_SISTEMA,
+  type BaseDatos,
+} from './db';
 import { cargarDatosModelo } from './repositorio';
+
+/** Fecha de hoy en la hora local (no UTC: de noche, en Argentina, UTC ya es el dia siguiente). */
+export function fechaDeHoy(): ISODate {
+  const d = new Date();
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mes}-${dia}`;
+}
+
+/**
+ * Busca otro registro de la tabla con el mismo nombre sin distinguir mayusculas, tildes ni espacios
+ * de mas ("akron" y "AKRON" son el mismo cliente). Devuelve el que choca, si hay.
+ */
+function buscarNombreRepetido(
+  db: BaseDatos,
+  tabla: 'colaborador' | 'cliente' | 'proyecto',
+  nombre: string,
+  idExcluido?: string,
+): { id: string } | undefined {
+  const clave = (t: string): string =>
+    t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/s+/g, ' ').trim().toLocaleLowerCase('es');
+  const buscada = clave(nombre);
+  return db
+    .prepare<[], { id: string; nombre: string }>(`SELECT id, nombre FROM ${tabla}`)
+    .all()
+    .find((f) => f.id !== idExcluido && clave(f.nombre) === buscada);
+}
 
 export class ErrorDeValidacion extends Error {
   constructor(
@@ -487,9 +535,7 @@ function validarColaborador(db: BaseDatos, entrada: EntradaColaborador, idExiste
   const nombre = entrada.nombre.trim();
   if (nombre === '') errores.push('El nombre es obligatorio.');
 
-  const duplicado = db
-    .prepare<[string], { id: string }>('SELECT id FROM colaborador WHERE nombre = ?')
-    .get(nombre);
+  const duplicado = buscarNombreRepetido(db, 'colaborador', nombre, idExistente);
   if (duplicado !== undefined && duplicado.id !== idExistente) {
     errores.push(`Ya existe un colaborador llamado "${nombre}".`);
   }
@@ -709,9 +755,7 @@ function validarCliente(db: BaseDatos, entrada: EntradaCliente, idExistente?: st
   const nombre = entrada.nombre.trim();
   if (nombre === '') errores.push('El nombre es obligatorio.');
 
-  const duplicado = db
-    .prepare<[string], { id: string }>('SELECT id FROM cliente WHERE nombre = ?')
-    .get(nombre);
+  const duplicado = buscarNombreRepetido(db, 'cliente', nombre, idExistente);
   if (duplicado !== undefined && duplicado.id !== idExistente) {
     errores.push(`Ya existe un cliente llamado "${nombre}".`);
   }
@@ -918,6 +962,10 @@ function guardarAusencia(
     errores.push(...validarHorasPositivas(horas, `Horas de ${tipo}`, false));
   }
   errores.push(...validarHorasPositivas(entrada.horasExtra, 'Horas extra', false));
+  const horasCargadas = Object.values(entrada.horasPorTipo).reduce((t, h) => t + Math.max(0, h), 0) + Math.max(0, entrada.horasExtra);
+  if (errores.length === 0 && horasCargadas <= 0) {
+    errores.push('La ausencia no tiene horas: carga horas de algun tipo (vacaciones, enfermedad...) o horas extra.');
+  }
   exigir(errores);
 
   const semana = lunesDe(entrada.fecha);
@@ -935,7 +983,11 @@ function guardarAusencia(
   }
 
   const id = idExistente ?? nuevoId();
-  let detalleAuditoria = `Semana ${semana}.`;
+  const horasDelAlta = [
+    ...Object.entries(entrada.horasPorTipo).filter(([, h]) => h > 0).map(([tipo, h]) => `${tipo} ${h} h`),
+    ...(entrada.horasExtra > 0 ? [`horas extra ${entrada.horasExtra} h`] : []),
+  ].join(', ');
+  let detalleAuditoria = `${nombreDe(ctx.db, 'colaborador', entrada.colaboradorId) ?? '(colaborador)'}: semana ${semana}; ${horasDelAlta}.`;
   if (idExistente === undefined) {
     ctx.db
       .prepare(
@@ -1262,9 +1314,62 @@ export interface ProyectoListado {
   modificadoEn: string | null;
   /** Pausa activa (D32), si la tiene: todavia no se reanudo. */
   pausaActiva: { id: string; desde: ISODate } | null;
+  /** Siempre trae al menos una: las areas del proyecto, con las horas y el seguimiento de cada una. */
+  areas: AreaDeProyectoListada[];
+  porcentajeAvance: number | null;
+  horasConsumidas: number | null;
+}
+
+/** Una de las areas de un proyecto. `tramoId` es null cuando el proyecto tiene una sola area. */
+export interface AreaDeProyectoListada {
+  tramoId: string | null;
+  areaId: string;
+  area: string;
+  subareaId: string | null;
+  subarea: string | null;
+  horas: number;
+  porcentajeAvance: number | null;
+  horasConsumidas: number | null;
 }
 
 export function listarProyectos(db: BaseDatos): ProyectoListado[] {
+  const tramosPorProyecto = new Map<string, AreaDeProyectoListada[]>();
+  for (const t of db
+    .prepare<
+      [],
+      {
+        id: string;
+        proyecto_id: string;
+        area_id: string;
+        area: string;
+        subarea_id: string | null;
+        subarea: string | null;
+        horas_presupuestadas: number;
+        porcentaje_avance: number | null;
+        horas_consumidas: number | null;
+      }
+    >(
+      `SELECT t.id, t.proyecto_id, t.area_id, a.nombre AS area, t.subarea_id, s.nombre AS subarea,
+              t.horas_presupuestadas, t.porcentaje_avance, t.horas_consumidas
+         FROM proyecto_area t
+         JOIN area a ON a.id = t.area_id
+         LEFT JOIN subarea s ON s.id = t.subarea_id
+        ORDER BY t.proyecto_id, t.orden, t.id`,
+    )
+    .all()) {
+    const lista = tramosPorProyecto.get(t.proyecto_id) ?? [];
+    lista.push({
+      tramoId: t.id,
+      areaId: t.area_id,
+      area: t.area,
+      subareaId: t.subarea_id,
+      subarea: t.subarea,
+      horas: t.horas_presupuestadas,
+      porcentajeAvance: t.porcentaje_avance,
+      horasConsumidas: t.horas_consumidas,
+    });
+    tramosPorProyecto.set(t.proyecto_id, lista);
+  }
   return db
     .prepare<
       [],
@@ -1288,12 +1393,14 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
         modificado_en: string | null;
         pausa_activa_id: string | null;
         pausa_activa_desde: string | null;
+        porcentaje_avance: number | null;
+        horas_consumidas: number | null;
       }
     >(
       `SELECT p.id, p.nombre, p.numero_presupuesto, p.cliente_id, cl.nombre AS cliente,
               p.area_id, a.nombre AS area, p.subarea_id, s.nombre AS subarea,
               p.horas_totales, p.fecha_inicio, p.fecha_deadline, p.fecha_fin_real, p.peso_prioridad,
-              p.observaciones, p.modificado_en,
+              p.observaciones, p.modificado_en, p.porcentaje_avance, p.horas_consumidas,
               (SELECT COUNT(*) FROM asignacion x WHERE x.proyecto_id = p.id) AS asignaciones,
               pa.id AS pausa_activa_id, pa.fecha_desde AS pausa_activa_desde
          FROM proyecto p
@@ -1324,6 +1431,20 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
       modificadoEn: f.modificado_en,
       pausaActiva:
         f.pausa_activa_id === null ? null : { id: f.pausa_activa_id, desde: f.pausa_activa_desde! },
+      porcentajeAvance: f.porcentaje_avance,
+      horasConsumidas: f.horas_consumidas,
+      areas: tramosPorProyecto.get(f.id) ?? [
+        {
+          tramoId: null,
+          areaId: f.area_id,
+          area: f.area,
+          subareaId: f.subarea_id,
+          subarea: f.subarea,
+          horas: f.horas_totales,
+          porcentajeAvance: f.porcentaje_avance,
+          horasConsumidas: f.horas_consumidas,
+        },
+      ],
     }));
 }
 
@@ -1339,16 +1460,41 @@ export interface EntradaProyecto {
   fechaFinReal: ISODate | null;
   pesoPrioridad: number | null;
   observaciones: string | null;
+  /**
+   * Con 2 o mas areas, el proyecto reparte sus horas entre ellas (tienen que sumar
+   * `horasPresupuestadas`) y cada una cubre su parte con la capacidad de SU area.
+   * Sin esto, o con una sola, es un proyecto de una area (`areaId` / `subareaId`).
+   * Al editar un proyecto que ya tiene varias, si no se manda se conservan las que tiene.
+   */
+  areas?: AreaEntrada[];
 }
 
-function validarProyecto(db: BaseDatos, entrada: EntradaProyecto, idExistente?: string): void {
+/**
+ * Con varias areas, el area del proyecto es la primera; sin `areas` en una edicion de un
+ * proyecto que ya tiene varias, se conservan las que tiene (y su suma manda sobre las horas).
+ */
+function conAreasNormalizadas(db: BaseDatos, entrada: EntradaProyecto, id?: string): EntradaProyecto {
+  let areas = entrada.areas;
+  let horas = entrada.horasPresupuestadas;
+  if (areas === undefined && id !== undefined) {
+    const actuales = leerAreasDeProyecto(db, id);
+    if (actuales.length >= 2) {
+      areas = actuales.map((a) => ({ areaId: a.areaId, subareaId: a.subareaId, horas: a.horas }));
+      horas = areas.reduce((s, a) => s + a.horas, 0);
+    }
+  }
+  if (!tieneVariasAreas(areas)) return { ...entrada, areas: areas?.length === 1 ? areas : undefined };
+  const lista = areas ?? [];
+  return { ...entrada, areas: [...lista], areaId: lista[0]!.areaId, subareaId: lista[0]!.subareaId, horasPresupuestadas: horas };
+}
+
+function validarProyecto(db: BaseDatos, entradaCruda: EntradaProyecto, idExistente?: string): void {
+  const entrada = conAreasNormalizadas(db, entradaCruda, idExistente);
   const errores: string[] = [];
   const nombre = entrada.nombre.trim();
   if (nombre === '') errores.push('El nombre del proyecto es obligatorio.');
 
-  const duplicado = db
-    .prepare<[string], { id: string }>('SELECT id FROM proyecto WHERE nombre = ?')
-    .get(nombre);
+  const duplicado = buscarNombreRepetido(db, 'proyecto', nombre, idExistente);
   if (duplicado !== undefined && duplicado.id !== idExistente) {
     errores.push(`Ya existe un proyecto llamado "${nombre}".`);
   }
@@ -1366,6 +1512,16 @@ function validarProyecto(db: BaseDatos, entrada: EntradaProyecto, idExistente?: 
     errores.push('El cliente indicado no existe en el maestro.');
   }
   errores.push(...validarHorasPositivas(entrada.horasPresupuestadas, 'Horas presupuestadas', true));
+  if (tieneVariasAreas(entrada.areas)) {
+    errores.push(...validarAreas(db, entrada.areas ?? [], entrada.horasPresupuestadas, 'horas presupuestadas del proyecto'));
+  }
+  if (idExistente !== undefined) {
+    // También al volver a una sola área: las personas que representaban otra no pueden quedar sin aviso.
+    const quedan = tieneVariasAreas(entrada.areas)
+      ? (entrada.areas ?? [])
+      : [{ areaId: entrada.areaId, subareaId: entrada.subareaId, horas: entrada.horasPresupuestadas }];
+    errores.push(...areasConAsignacionesQueNoSePuedenSacar(db, idExistente, quedan));
+  }
   errores.push(
     ...validarRangoDeFechas(entrada.fechaInicio, entrada.fechaDeadline, 'Fecha de inicio', 'Fecha limite'),
   );
@@ -1378,9 +1534,21 @@ function validarProyecto(db: BaseDatos, entrada: EntradaProyecto, idExistente?: 
   exigir(errores);
 }
 
-export function crearProyecto(ctx: Contexto, entrada: EntradaProyecto): { id: string } {
-  validarProyecto(ctx.db, entrada);
+/** "Diseño (600 h) + Simulacion / FEM (400 h)": para la auditoria. */
+function textoDeAreas(db: BaseDatos, areas: readonly AreaEntrada[], conHoras = true): string {
+  return areas
+    .map((a) => {
+      const sub = a.subareaId === null ? '' : ` / ${nombreDe(db, 'subarea', a.subareaId) ?? '?'}`;
+      return `${nombreDe(db, 'area', a.areaId) ?? '?'}${sub}${conHoras ? ` (${a.horas} h)` : ''}`;
+    })
+    .join(' + ');
+}
+
+export function crearProyecto(ctx: Contexto, entradaCruda: EntradaProyecto): { id: string } {
+  validarProyecto(ctx.db, entradaCruda);
+  const entrada = conAreasNormalizadas(ctx.db, entradaCruda);
   const id = nuevoId();
+  ctx.db.transaction(() => {
   ctx.db
     .prepare(
       `INSERT INTO proyecto
@@ -1404,23 +1572,50 @@ export function crearProyecto(ctx: Contexto, entrada: EntradaProyecto): { id: st
       ctx.usuarioId,
       ahora(),
     );
+  if (tieneVariasAreas(entrada.areas)) {
+    guardarAreasDeProyecto(ctx.db, id, entrada.areas ?? [], {
+      areaId: entrada.areaId,
+      subareaId: entrada.subareaId,
+      porcentajeAvance: null,
+      horasConsumidas: null,
+    });
+  }
   registrarAuditoria(ctx.db, {
     entidad: 'proyecto',
     entidadId: id,
     accion: 'alta',
     usuarioId: ctx.usuarioId,
-    detalle: entrada.nombre.trim(),
+    detalle: tieneVariasAreas(entrada.areas)
+      ? `${entrada.nombre.trim()} (areas: ${textoDeAreas(ctx.db, entrada.areas ?? [])})`
+      : entrada.nombre.trim(),
   });
+  })();
   return { id };
 }
 
 export function actualizarProyecto(
   ctx: Contexto,
   id: string,
-  entrada: EntradaProyecto,
+  entradaCruda: EntradaProyecto,
   modificadoEnEsperado?: string | null,
 ): void {
-  validarProyecto(ctx.db, entrada, id);
+  validarProyecto(ctx.db, entradaCruda, id);
+  const entrada = conAreasNormalizadas(ctx.db, entradaCruda, id);
+  const areasAntes = leerAreasDeProyecto(ctx.db, id).map((a) => ({
+    areaId: a.areaId,
+    subareaId: a.subareaId,
+    horas: a.horas,
+  }));
+  ctx.db.transaction(() => actualizarProyectoValidado(ctx, id, entrada, modificadoEnEsperado, areasAntes))();
+}
+
+function actualizarProyectoValidado(
+  ctx: Contexto,
+  id: string,
+  entrada: EntradaProyecto,
+  modificadoEnEsperado: string | null | undefined,
+  areasAntes: readonly AreaEntrada[],
+): void {
   const actual = ctx.db
     .prepare<
       [string],
@@ -1436,10 +1631,12 @@ export function actualizarProyecto(
         fecha_fin_real: string | null;
         peso_prioridad: number | null;
         observaciones: string | null;
+        porcentaje_avance: number | null;
+        horas_consumidas: number | null;
       }
     >(
       `SELECT nombre, numero_presupuesto, cliente_id, area_id, subarea_id, horas_totales, fecha_inicio,
-              fecha_deadline, fecha_fin_real, peso_prioridad, observaciones
+              fecha_deadline, fecha_fin_real, peso_prioridad, observaciones, porcentaje_avance, horas_consumidas
          FROM proyecto WHERE id = ?`,
     )
     .get(id);
@@ -1471,6 +1668,18 @@ export function actualizarProyecto(
   if (resultado.changes === 0) {
     errorDeActualizacionFallida(ctx.db, 'proyecto', id, 'El proyecto no existe.');
   }
+  if (actual !== undefined) {
+    // Con una sola area se pasa esa (la que queda), para que conserve su avance y sus horas consumidas.
+    const quedan = tieneVariasAreas(entrada.areas)
+      ? (entrada.areas ?? [])
+      : [{ areaId: entrada.areaId, subareaId: entrada.subareaId, horas: entrada.horasPresupuestadas }];
+    guardarAreasDeProyecto(ctx.db, id, quedan, {
+      areaId: actual.area_id,
+      subareaId: actual.subarea_id,
+      porcentajeAvance: actual.porcentaje_avance,
+      horasConsumidas: actual.horas_consumidas,
+    });
+  }
   registrarAuditoria(ctx.db, {
     entidad: 'proyecto',
     entidadId: id,
@@ -1481,6 +1690,16 @@ export function actualizarProyecto(
         ? undefined
         : formatearCambios([
             { etiqueta: 'Nombre', anterior: actual.nombre, nuevo: entrada.nombre.trim() },
+            {
+              etiqueta: 'Areas',
+              anterior:
+                areasAntes.length >= 2
+                  ? textoDeAreas(ctx.db, areasAntes)
+                  : textoDeAreas(ctx.db, [{ areaId: actual.area_id, subareaId: actual.subarea_id, horas: actual.horas_totales }], false),
+              nuevo: tieneVariasAreas(entrada.areas)
+                ? textoDeAreas(ctx.db, entrada.areas ?? [])
+                : textoDeAreas(ctx.db, [{ areaId: entrada.areaId, subareaId: entrada.subareaId, horas: entrada.horasPresupuestadas }], false),
+            },
             { etiqueta: 'N° presupuesto', anterior: actual.numero_presupuesto, nuevo: entrada.numeroPresupuesto },
             {
               etiqueta: 'Cliente',
@@ -1516,6 +1735,13 @@ export interface CambiosSeguimientoProyecto {
   fechaDeadline?: ISODate | null;
   /** Hs a facturar solicitadas por areas de servicio, en % (columna "Facturacion"). */
   porcentajeFacturacion?: number | null;
+  /**
+   * Solo en proyectos con varias areas: el area (tramo) cuyo avance, horas consumidas u
+   * horas presupuestadas se cambian. Sin esto el cambio es sobre el proyecto entero:
+   * el avance se aplica igual a todas las areas, las horas consumidas se reparten segun la
+   * parte del presupuesto de cada una, y las horas presupuestadas se escalan en proporcion.
+   */
+  tramoId?: string;
 }
 
 /**
@@ -1548,6 +1774,15 @@ export function actualizarSeguimientoProyecto(
     )
     .get(id);
   if (actual === undefined) throw new ErrorDeValidacion(['El proyecto no existe.']);
+
+  const tramos = leerAreasDeProyecto(ctx.db, id);
+  if (tramos.length >= 2) {
+    actualizarSeguimientoMultiarea(ctx, id, cambios, actual, tramos);
+    return;
+  }
+  if (cambios.tramoId !== undefined) {
+    throw new ErrorDeValidacion(['Este proyecto tiene una sola area: no hay un area puntual que editar.']);
+  }
 
   const porcentajeAvance =
     cambios.porcentajeAvance !== undefined ? cambios.porcentajeAvance : actual.porcentaje_avance;
@@ -1614,6 +1849,129 @@ export function actualizarSeguimientoProyecto(
   });
 }
 
+/**
+ * Seguimiento de un proyecto con varias areas. El avance y las horas consumidas viven en
+ * cada area; la deadline y la facturacion siguen siendo del proyecto.
+ */
+function actualizarSeguimientoMultiarea(
+  ctx: Contexto,
+  id: string,
+  cambios: CambiosSeguimientoProyecto,
+  actual: {
+    fecha_inicio: string;
+    horas_totales: number;
+    fecha_deadline: string | null;
+    porcentaje_facturacion: number | null;
+    facturacion_modificado_en: string | null;
+  },
+  tramos: ReturnType<typeof leerAreasDeProyecto>,
+): void {
+  const objetivo = cambios.tramoId === undefined ? undefined : tramos.find((t) => t.id === cambios.tramoId);
+  if (cambios.tramoId !== undefined && objetivo === undefined) {
+    throw new ErrorDeValidacion(['Esa area no pertenece al proyecto.']);
+  }
+  const afectadas = objetivo === undefined ? tramos : [objetivo];
+  const totalPresupuesto = tramos.reduce((s, t) => s + t.horas, 0);
+  const totalAfectadas = afectadas.reduce((s, t) => s + t.horas, 0);
+
+  const fechaDeadline = cambios.fechaDeadline !== undefined ? cambios.fechaDeadline : actual.fecha_deadline;
+  const porcentajeFacturacion =
+    cambios.porcentajeFacturacion !== undefined ? cambios.porcentajeFacturacion : actual.porcentaje_facturacion;
+
+  const errores = [
+    ...validarRangoDeFechas(actual.fecha_inicio, fechaDeadline, 'Fecha de inicio', 'Fecha limite'),
+  ];
+  if (cambios.horasConsumidas !== undefined) {
+    errores.push(...validarHorasPositivas(cambios.horasConsumidas, 'Horas consumidas', false));
+  }
+  if (cambios.horasPresupuestadas !== undefined) {
+    errores.push(...validarHorasPositivas(cambios.horasPresupuestadas, 'Horas presupuestadas', true));
+  }
+  if (cambios.porcentajeAvance !== undefined && cambios.porcentajeAvance !== null) {
+    if (cambios.porcentajeAvance < 0 || cambios.porcentajeAvance > 100) errores.push('El porcentaje de avance va de 0 a 100.');
+  }
+  if (porcentajeFacturacion !== null && (porcentajeFacturacion < 0 || porcentajeFacturacion > 100)) {
+    errores.push('El porcentaje de facturacion va de 0 a 100.');
+  }
+  exigir(errores);
+
+  // Horas presupuestadas: de un area puntual, o del proyecto entero escaladas en proporcion
+  // (la ultima absorbe el redondeo para que la suma sea exactamente la pedida).
+  const nuevasHoras = new Map<string, number>(tramos.map((t) => [t.id, t.horas]));
+  if (cambios.horasPresupuestadas !== undefined) {
+    if (objetivo !== undefined) {
+      nuevasHoras.set(objetivo.id, cambios.horasPresupuestadas);
+    } else {
+      let acumulado = 0;
+      tramos.forEach((t, i) => {
+        const horas =
+          i === tramos.length - 1
+            ? cambios.horasPresupuestadas! - acumulado
+            : Math.round(((t.horas * cambios.horasPresupuestadas!) / totalPresupuesto) * 100) / 100;
+        acumulado += horas;
+        nuevasHoras.set(t.id, horas);
+      });
+    }
+  }
+  const nuevoTotal = [...nuevasHoras.values()].reduce((s, h) => s + h, 0);
+  if ([...nuevasHoras.values()].some((h) => h <= 0)) {
+    throw new ErrorDeValidacion(['Con ese valor, alguna area quedaria sin horas: ajustalo.']);
+  }
+
+  const facturacionCambio = porcentajeFacturacion !== actual.porcentaje_facturacion;
+  const facturacionModificadoEn = facturacionCambio ? ahora() : actual.facturacion_modificado_en;
+  const lineas: Array<{ etiqueta: string; anterior: unknown; nuevo: unknown }> = [];
+
+  ctx.db.transaction(() => {
+    for (const t of tramos) {
+      const horas = nuevasHoras.get(t.id)!;
+      const esAfectada = afectadas.some((a) => a.id === t.id);
+      let avance = t.porcentajeAvance;
+      let consumidas = t.horasConsumidas;
+      if (esAfectada && cambios.porcentajeAvance !== undefined) avance = cambios.porcentajeAvance;
+      if (esAfectada && cambios.horasConsumidas !== undefined) {
+        // Del proyecto entero: se reparte segun la parte del presupuesto de cada area.
+        consumidas =
+          cambios.horasConsumidas === null
+            ? null
+            : objetivo !== undefined
+              ? cambios.horasConsumidas
+              : Math.round(((cambios.horasConsumidas * t.horas) / totalAfectadas) * 100) / 100;
+      }
+      ctx.db
+        .prepare('UPDATE proyecto_area SET horas_presupuestadas = ?, porcentaje_avance = ?, horas_consumidas = ? WHERE id = ?')
+        .run(horas, avance, consumidas, t.id);
+      const area = nombreDe(ctx.db, 'area', t.areaId) ?? '?';
+      if (avance !== t.porcentajeAvance) lineas.push({ etiqueta: `% avance (${area})`, anterior: t.porcentajeAvance, nuevo: avance });
+      if (consumidas !== t.horasConsumidas) lineas.push({ etiqueta: `Horas consumidas (${area})`, anterior: t.horasConsumidas, nuevo: consumidas });
+      if (horas !== t.horas) lineas.push({ etiqueta: `Horas presupuestadas (${area})`, anterior: t.horas, nuevo: horas });
+    }
+    ctx.db
+      .prepare(
+        `UPDATE proyecto
+            SET horas_totales = ?, fecha_deadline = ?, porcentaje_facturacion = ?, facturacion_modificado_en = ?,
+                modificado_por = ?, modificado_en = ?
+          WHERE id = ?`,
+      )
+      .run(nuevoTotal, fechaDeadline, porcentajeFacturacion, facturacionModificadoEn, ctx.usuarioId, ahora(), id);
+    if (fechaDeadline !== actual.fecha_deadline) {
+      lineas.push({ etiqueta: 'Fecha limite', anterior: actual.fecha_deadline, nuevo: fechaDeadline });
+    }
+    if (facturacionCambio) {
+      lineas.push({ etiqueta: 'Facturacion', anterior: actual.porcentaje_facturacion, nuevo: porcentajeFacturacion });
+    }
+    registrarAuditoria(ctx.db, {
+      entidad: 'proyecto',
+      entidadId: id,
+      accion: 'edicion',
+      usuarioId: ctx.usuarioId,
+      detalle: formatearCambios(lineas) === undefined
+        ? undefined
+        : (objetivo === undefined ? 'Edicion del proyecto entero (todas las areas). ' : '') + formatearCambios(lineas),
+    });
+  })();
+}
+
 /** Cierre del proyecto: se completa la fecha de fin real (sección 21). */
 export function cerrarProyecto(ctx: Contexto, id: string, fechaFinReal: ISODate): void {
   const actual = ctx.db
@@ -1654,8 +2012,8 @@ export function cerrarProyecto(ctx: Contexto, id: string, fechaFinReal: ISODate)
  */
 export function pausarProyecto(ctx: Contexto, id: string, fechaDesde: ISODate): void {
   const actual = ctx.db
-    .prepare<[string], { nombre: string; fecha_inicio: string; fecha_fin_real: string | null }>(
-      'SELECT nombre, fecha_inicio, fecha_fin_real FROM proyecto WHERE id = ?',
+    .prepare<[string], { nombre: string; fecha_inicio: string; fecha_fin_real: string | null; fecha_deadline: string | null }>(
+      'SELECT nombre, fecha_inicio, fecha_fin_real, fecha_deadline FROM proyecto WHERE id = ?',
     )
     .get(id);
   if (actual === undefined) throw new ErrorDeValidacion(['El proyecto no existe.']);
@@ -1687,7 +2045,9 @@ export function pausarProyecto(ctx: Contexto, id: string, fechaDesde: ISODate): 
     entidadId: id,
     accion: 'edicion',
     usuarioId: ctx.usuarioId,
-    detalle: `${actual.nombre} pausado desde el ${fechaDesde}.`,
+    detalle:
+      `${actual.nombre} pausado desde el ${fechaDesde}.` +
+      (actual.fecha_deadline === null ? '' : ` Se quita la fecha limite mientras dure la pausa (era ${actual.fecha_deadline}).`),
   });
 }
 
@@ -1767,6 +2127,22 @@ export interface AsignacionListada {
   horasAsignadas: number | null;
   fechaDerivada: boolean;
   modificadoEn: string | null;
+  /** Con `modo: 'porcentaje'`: de la persona (lo de siempre) o de las horas del proyecto. */
+  porcentajeSobre: 'persona' | 'proyecto';
+  /** Tope de la parte del proyecto de la persona (escala 0 a 1 de las horas totales); null = sin tope. */
+  topePorcentajeProyecto: number | null;
+  /** Lo mismo en horas fijas del proyecto; null = sin tope en horas. */
+  topeHorasProyecto: number | null;
+  /**
+   * `true` mientras la asignacion siga como se cargaba antes (nunca se guardo con el formulario que
+   * tiene las dos formas de carga): la pantalla la marca para que se revise y se actualice.
+   */
+  pendienteDeActualizar: boolean;
+  /** Area que representa la persona en un proyecto con varias areas; null = la suya. */
+  areaRepresentadaId: string | null;
+  areaRepresentada: string | null;
+  subareaRepresentadaId: string | null;
+  subareaRepresentada: string | null;
 }
 
 export function listarAsignaciones(db: BaseDatos): AsignacionListada[] {
@@ -1790,18 +2166,30 @@ export function listarAsignaciones(db: BaseDatos): AsignacionListada[] {
         horas_asignadas: number | null;
         fecha_derivada: number;
         modificado_en: string | null;
+        porcentaje_sobre: 'persona' | 'proyecto';
+        tope_porcentaje_proyecto: number | null;
+        tope_horas_proyecto: number | null;
+        formato_nuevo: number;
+        area_representada_id: string | null;
+        area_representada: string | null;
+        subarea_representada_id: string | null;
+        subarea_representada: string | null;
       }
     >(
       `SELECT x.id, x.colaborador_id, c.nombre AS colaborador, a.nombre AS area, s.nombre AS subarea,
               x.proyecto_id, x.cotizacion_id, p.nombre AS proyecto, q.nombre AS cotizacion,
               x.fecha_desde, x.fecha_hasta, x.modo, x.peso_dedicacion, x.horas_asignadas, x.fecha_derivada,
-              x.modificado_en
+              x.modificado_en, x.porcentaje_sobre, x.tope_porcentaje_proyecto, x.tope_horas_proyecto, x.formato_nuevo,
+              x.area_representada_id, ar.nombre AS area_representada,
+              x.subarea_representada_id, sr.nombre AS subarea_representada
          FROM asignacion x
          JOIN colaborador c ON c.id = x.colaborador_id
          JOIN area a ON a.id = c.area_id
          LEFT JOIN subarea s ON s.id = c.subarea_id
          LEFT JOIN proyecto p ON p.id = x.proyecto_id
          LEFT JOIN cotizacion q ON q.id = x.cotizacion_id
+         LEFT JOIN area ar ON ar.id = x.area_representada_id
+         LEFT JOIN subarea sr ON sr.id = x.subarea_representada_id
         ORDER BY x.fecha_desde DESC, c.nombre`,
     )
     .all()
@@ -1821,6 +2209,14 @@ export function listarAsignaciones(db: BaseDatos): AsignacionListada[] {
       horasAsignadas: f.horas_asignadas,
       fechaDerivada: f.fecha_derivada === 1,
       modificadoEn: f.modificado_en,
+      porcentajeSobre: f.porcentaje_sobre,
+      topePorcentajeProyecto: f.tope_porcentaje_proyecto,
+      topeHorasProyecto: f.tope_horas_proyecto,
+      pendienteDeActualizar: f.formato_nuevo === 0,
+      areaRepresentadaId: f.area_representada_id,
+      areaRepresentada: f.area_representada,
+      subareaRepresentadaId: f.subarea_representada_id,
+      subareaRepresentada: f.subarea_representada,
     }));
 }
 
@@ -1835,6 +2231,20 @@ export interface EntradaAsignacion {
   modo: 'porcentaje' | 'horas';
   pesoDedicacion: number | null;
   horasAsignadas: number | null;
+  /** Solo con modo 'porcentaje'. Sin esto, es de la persona (lo de siempre). */
+  porcentajeSobre?: 'persona' | 'proyecto';
+  /** Tope de la parte del proyecto de la persona (0 a 1 de las horas totales). Convive con la dedicacion. */
+  topePorcentajeProyecto?: number | null;
+  /** Lo mismo en horas fijas del proyecto. Una u otra, no las dos. */
+  topeHorasProyecto?: number | null;
+  /**
+   * `true` = se guarda con el formulario nuevo: la asignacion deja de figurar como pendiente de actualizar.
+   * Sin este campo al editar se conserva el valor que ya tenia; al crear queda como pendiente.
+   */
+  actualizada?: boolean;
+  /** Area que representa la persona en un proyecto o cotizacion con varias areas. */
+  areaRepresentadaId?: string | null;
+  subareaRepresentadaId?: string | null;
 }
 
 /**
@@ -1873,7 +2283,35 @@ export function guardarAsignacion(
   modificadoEnEsperado?: string | null,
 ): { id: string; avisos: string[] } {
   const { fechaDesde, fechaDerivada } = resolverFechaDesde(datos, entrada, hoy);
-  const propuesta: AsignacionPropuesta = { ...entrada, fechaDesde, id: idExistente };
+  const porcentajeSobrePedido = entrada.porcentajeSobre ?? 'persona';
+  // Solo tiene sentido con porcentaje: lo que se guarda en horas es siempre "de la persona".
+  const porcentajeSobre = entrada.modo === 'porcentaje' ? porcentajeSobrePedido : 'persona';
+  const topePorcentajeProyecto = entrada.topePorcentajeProyecto ?? null;
+  const topeHorasProyecto = entrada.topeHorasProyecto ?? null;
+  // El area representada solo cuenta en un proyecto o cotizacion con varias areas.
+  const destino =
+    entrada.proyectoId !== null
+      ? datos.proyectos.find((p) => p.id === entrada.proyectoId)
+      : datos.cotizaciones.find((q) => q.id === entrada.cotizacionId);
+  const variasAreas = (destino?.tramos?.length ?? 0) >= 2;
+  const areaRepresentadaId = variasAreas ? (entrada.areaRepresentadaId ?? null) : null;
+  const subareaRepresentadaId = variasAreas && areaRepresentadaId !== null ? (entrada.subareaRepresentadaId ?? null) : null;
+  const propuesta: AsignacionPropuesta = {
+    colaboradorId: entrada.colaboradorId,
+    proyectoId: entrada.proyectoId,
+    cotizacionId: entrada.cotizacionId,
+    fechaDesde,
+    fechaHasta: entrada.fechaHasta,
+    modo: entrada.modo,
+    pesoDedicacion: entrada.pesoDedicacion,
+    horasAsignadas: entrada.horasAsignadas,
+    porcentajeSobre: porcentajeSobrePedido,
+    topePorcentajeProyecto,
+    topeHorasProyecto,
+    areaRepresentada: nombreDe(ctx.db, 'area', areaRepresentadaId),
+    subareaRepresentada: nombreDe(ctx.db, 'subarea', subareaRepresentadaId),
+    id: idExistente,
+  };
   const validacion = validarAsignacion(datos, propuesta, hoy);
   if (!validacion.valido) throw new ErrorDeValidacion(validacion.errores, validacion);
 
@@ -1887,8 +2325,9 @@ export function guardarAsignacion(
       .prepare(
         `INSERT INTO asignacion
            (id, colaborador_id, proyecto_id, cotizacion_id, fecha_desde, fecha_hasta, modo,
-            peso_dedicacion, horas_asignadas, fecha_derivada, creado_por, creado_en)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            peso_dedicacion, horas_asignadas, fecha_derivada, porcentaje_sobre, tope_porcentaje_proyecto, tope_horas_proyecto, formato_nuevo,
+            area_representada_id, subarea_representada_id, creado_por, creado_en)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1901,6 +2340,12 @@ export function guardarAsignacion(
         entrada.pesoDedicacion,
         entrada.horasAsignadas,
         fechaDerivada ? 1 : 0,
+        porcentajeSobre,
+        topePorcentajeProyecto,
+        topeHorasProyecto,
+        entrada.actualizada === true ? 1 : 0,
+        areaRepresentadaId,
+        subareaRepresentadaId,
         ctx.usuarioId,
         momento,
       );
@@ -1926,10 +2371,15 @@ export function guardarAsignacion(
           modo: 'porcentaje' | 'horas';
           peso_dedicacion: number | null;
           horas_asignadas: number | null;
+          porcentaje_sobre: string;
+          tope_porcentaje_proyecto: number | null;
+          tope_horas_proyecto: number | null;
+          formato_nuevo: number;
+          area_representada_id: string | null;
         }
       >(
         `SELECT colaborador_id, proyecto_id, cotizacion_id, fecha_desde, fecha_hasta, modo,
-                peso_dedicacion, horas_asignadas
+                peso_dedicacion, horas_asignadas, porcentaje_sobre, tope_porcentaje_proyecto, tope_horas_proyecto, formato_nuevo, area_representada_id
            FROM asignacion WHERE id = ?`,
       )
       .get(idExistente);
@@ -1938,6 +2388,8 @@ export function guardarAsignacion(
         `UPDATE asignacion
             SET colaborador_id = ?, proyecto_id = ?, cotizacion_id = ?, fecha_desde = ?, fecha_hasta = ?,
                 modo = ?, peso_dedicacion = ?, horas_asignadas = ?, fecha_derivada = ?,
+                porcentaje_sobre = ?, tope_porcentaje_proyecto = ?, tope_horas_proyecto = ?, formato_nuevo = ?,
+                area_representada_id = ?, subarea_representada_id = ?,
                 modificado_por = ?, modificado_en = ?
           WHERE id = ? AND ${fragmentoVersion('modificado_en')}`,
       )
@@ -1951,6 +2403,12 @@ export function guardarAsignacion(
         entrada.pesoDedicacion,
         entrada.horasAsignadas,
         fechaDerivada ? 1 : 0,
+        porcentajeSobre,
+        topePorcentajeProyecto,
+        topeHorasProyecto,
+        entrada.actualizada === undefined ? (actual?.formato_nuevo ?? 0) : entrada.actualizada ? 1 : 0,
+        areaRepresentadaId,
+        subareaRepresentadaId,
         ctx.usuarioId,
         momento,
         idExistente,
@@ -1983,6 +2441,23 @@ export function guardarAsignacion(
               { etiqueta: 'Modo', anterior: actual.modo, nuevo: entrada.modo },
               { etiqueta: 'Peso de dedicacion', anterior: actual.peso_dedicacion, nuevo: entrada.pesoDedicacion },
               { etiqueta: 'Horas asignadas', anterior: actual.horas_asignadas, nuevo: entrada.horasAsignadas },
+              { etiqueta: 'Porcentaje sobre', anterior: actual.porcentaje_sobre, nuevo: porcentajeSobre },
+              {
+                etiqueta: 'Porcentaje del proyecto (tope)',
+                anterior: actual.tope_porcentaje_proyecto,
+                nuevo: topePorcentajeProyecto,
+              },
+              { etiqueta: 'Horas del proyecto (tope)', anterior: actual.tope_horas_proyecto, nuevo: topeHorasProyecto },
+              {
+                etiqueta: 'Pendiente de actualizar',
+                anterior: actual.formato_nuevo === 0 ? 'si' : 'no',
+                nuevo: (entrada.actualizada === undefined ? actual.formato_nuevo === 0 : !entrada.actualizada) ? 'si' : 'no',
+              },
+              {
+                etiqueta: 'Area que representa',
+                anterior: nombreDe(ctx.db, 'area', actual.area_representada_id),
+                nuevo: nombreDe(ctx.db, 'area', areaRepresentadaId),
+              },
             ]),
     });
   }
@@ -1993,8 +2468,8 @@ export function guardarAsignacion(
 /**
  * Asigna varios colaboradores de una sola vez al mismo proyecto (a pedido del usuario:
  * dar de alta un proyecto y repartirlo entre varias personas sin cargar cada asignacion
- * por separado). La dedicacion se reparte por igual entre todos los elegidos
- * (1 / cantidad, modo porcentaje), con fecha desde la del proyecto y sin fecha hasta.
+ * por separado). La dedicacion queda vacia (exclusiva, D18) en todos los elegidos, con
+ * fecha desde la del proyecto y sin fecha hasta.
  * Cada asignacion queda como una fila propia en la lista de Asignaciones, igual que si
  * se hubiera cargado a mano una por una. Si alguna persona no se puede asignar (por
  * ejemplo, quedaria sobreasignada) se omite con el motivo, sin frenar a las demas.
@@ -2007,7 +2482,6 @@ export function crearAsignacionesEnLote(
   if (entrada.colaboradorIds.length === 0) {
     throw new ErrorDeValidacion(['Hay que elegir al menos un colaborador.']);
   }
-  const pesoDedicacion = 1 / entrada.colaboradorIds.length;
   const omitidas: string[] = [];
   let creadas = 0;
 
@@ -2025,8 +2499,10 @@ export function crearAsignacionesEnLote(
             fechaDesde: entrada.fechaDesde,
             fechaHasta: null,
             modo: 'porcentaje',
-            pesoDedicacion,
+            pesoDedicacion: null,
             horasAsignadas: null,
+            // Se carga con el formulario de alta del proyecto (dedicacion exclusiva, sin tope): no queda pendiente.
+            actualizada: true,
           },
           hoy,
         );
@@ -2092,12 +2568,48 @@ export interface CotizacionListada {
   pesoPrioridad: number | null;
   estado: string;
   observaciones: string | null;
+  idHubspot: string | null;
+  fechaCotizada: ISODate | null;
   proyectoConvertidoId: string | null;
   asignaciones: number;
   modificadoEn: string | null;
+  /** Siempre trae al menos una: las areas de la cotizacion con las horas de cada una. */
+  areas: AreaDeCotizacionListada[];
+}
+
+export interface AreaDeCotizacionListada {
+  areaId: string;
+  area: string;
+  subareaId: string | null;
+  subarea: string | null;
+  horas: number;
 }
 
 export function listarCotizaciones(db: BaseDatos): CotizacionListada[] {
+  const tramosPorCotizacion = new Map<string, AreaDeCotizacionListada[]>();
+  for (const t of db
+    .prepare<
+      [],
+      {
+        cotizacion_id: string;
+        area_id: string;
+        area: string;
+        subarea_id: string | null;
+        subarea: string | null;
+        horas_totales: number;
+      }
+    >(
+      `SELECT t.cotizacion_id, t.area_id, a.nombre AS area, t.subarea_id, s.nombre AS subarea, t.horas_totales
+         FROM cotizacion_area t
+         JOIN area a ON a.id = t.area_id
+         LEFT JOIN subarea s ON s.id = t.subarea_id
+        ORDER BY t.cotizacion_id, t.orden, t.id`,
+    )
+    .all()) {
+    const lista = tramosPorCotizacion.get(t.cotizacion_id) ?? [];
+    lista.push({ areaId: t.area_id, area: t.area, subareaId: t.subarea_id, subarea: t.subarea, horas: t.horas_totales });
+    tramosPorCotizacion.set(t.cotizacion_id, lista);
+  }
   return db
     .prepare<
       [],
@@ -2117,6 +2629,8 @@ export function listarCotizaciones(db: BaseDatos): CotizacionListada[] {
         peso_prioridad: number | null;
         estado: string;
         observaciones: string | null;
+        id_hubspot: string | null;
+        fecha_cotizada: string | null;
         proyecto_convertido_id: string | null;
         asignaciones: number;
         modificado_en: string | null;
@@ -2125,7 +2639,8 @@ export function listarCotizaciones(db: BaseDatos): CotizacionListada[] {
       `SELECT q.id, q.nombre, q.numero_presupuesto, q.cliente_id, cl.nombre AS cliente,
               q.area_id, a.nombre AS area, q.subarea_id, s.nombre AS subarea,
               q.horas_totales, q.fecha_inicio, q.fecha_deadline, q.peso_prioridad,
-              q.estado, q.observaciones, q.proyecto_convertido_id, q.modificado_en,
+              q.estado, q.observaciones, q.id_hubspot, q.fecha_cotizada,
+              q.proyecto_convertido_id, q.modificado_en,
               (SELECT COUNT(*) FROM asignacion x WHERE x.cotizacion_id = q.id) AS asignaciones
          FROM cotizacion q
          JOIN area a ON a.id = q.area_id
@@ -2150,9 +2665,14 @@ export function listarCotizaciones(db: BaseDatos): CotizacionListada[] {
       pesoPrioridad: f.peso_prioridad,
       estado: f.estado,
       observaciones: f.observaciones,
+      idHubspot: f.id_hubspot,
+      fechaCotizada: f.fecha_cotizada,
       proyectoConvertidoId: f.proyecto_convertido_id,
       asignaciones: f.asignaciones,
       modificadoEn: f.modificado_en,
+      areas: tramosPorCotizacion.get(f.id) ?? [
+        { areaId: f.area_id, area: f.area, subareaId: f.subarea_id, subarea: f.subarea, horas: f.horas_totales },
+      ],
     }));
 }
 
@@ -2177,11 +2697,53 @@ export interface EntradaCotizacion {
   pesoPrioridad: number | null;
   estado: string;
   observaciones: string | null;
+  /** Solo digitos. Opcional y unico entre cotizaciones. */
+  idHubspot?: string | null;
+  /** Solo registro (no entra en ningun calculo). */
+  fechaCotizada?: ISODate | null;
+  /**
+   * Con 2 o mas areas, las horas potenciales se reparten entre ellas (tienen que sumar
+   * `horasTotales`). Al editar una que ya tiene varias, si no se manda se conservan.
+   */
+  areas?: AreaEntrada[];
 }
 
-function validarCotizacion(db: BaseDatos, entrada: EntradaCotizacion): void {
+function conAreasDeCotizacionNormalizadas(db: BaseDatos, entrada: EntradaCotizacion, id: string | null): EntradaCotizacion {
+  let areas = entrada.areas;
+  let horas = entrada.horasTotales;
+  if (areas === undefined && id !== null) {
+    const actuales = leerAreasDeCotizacion(db, id);
+    if (actuales.length >= 2) {
+      areas = actuales;
+      horas = actuales.reduce((s, a) => s + a.horas, 0);
+    }
+  }
+  if (!tieneVariasAreas(areas)) return { ...entrada, areas: undefined };
+  const lista = areas ?? [];
+  return { ...entrada, areas: [...lista], areaId: lista[0]!.areaId, subareaId: lista[0]!.subareaId, horasTotales: horas };
+}
+
+function validarCotizacion(db: BaseDatos, entradaCruda: EntradaCotizacion, idExistente: string | null): void {
+  const entrada = conAreasDeCotizacionNormalizadas(db, entradaCruda, idExistente);
   const errores: string[] = [];
   if (entrada.nombre.trim() === '') errores.push('El nombre de la cotizacion es obligatorio.');
+  if (entrada.idHubspot !== undefined && entrada.idHubspot !== null) {
+    if (!/^\d+$/.test(entrada.idHubspot)) {
+      errores.push('El ID de HubSpot tiene que ser un numero (solo digitos).');
+    } else {
+      const repetida = db
+        .prepare<[string, string], { nombre: string }>(
+          'SELECT nombre FROM cotizacion WHERE id_hubspot = ? AND id <> ?',
+        )
+        .get(entrada.idHubspot, idExistente ?? '');
+      if (repetida !== undefined) {
+        errores.push(`El ID de HubSpot ${entrada.idHubspot} ya esta cargado en la cotizacion "${repetida.nombre}".`);
+      }
+    }
+  }
+  if (entrada.estado === ESTADO_COTIZACION_PROYECTO_EN_CURSO) {
+    errores.push('El estado "Proyecto en curso" se asigna solo al convertir la cotizacion en proyecto.');
+  }
   if (db.prepare('SELECT id FROM area WHERE id = ?').get(entrada.areaId) === undefined) {
     errores.push('El area indicada no existe en el maestro.');
   }
@@ -2199,6 +2761,15 @@ function validarCotizacion(db: BaseDatos, entrada: EntradaCotizacion): void {
     errores.push('El cliente indicado no existe en el maestro.');
   }
   errores.push(...validarHorasPositivas(entrada.horasTotales, 'Horas totales', true));
+  if (tieneVariasAreas(entrada.areas)) {
+    errores.push(...validarAreas(db, entrada.areas ?? [], entrada.horasTotales, 'horas totales de la cotizacion'));
+  }
+  if (idExistente !== null) {
+    const quedan = tieneVariasAreas(entrada.areas)
+      ? (entrada.areas ?? [])
+      : [{ areaId: entrada.areaId, subareaId: entrada.subareaId, horas: entrada.horasTotales }];
+    errores.push(...areasDeCotizacionConAsignacionesQueNoSePuedenSacar(db, idExistente, quedan));
+  }
   errores.push(
     ...validarRangoDeFechas(entrada.fechaInicio, entrada.fechaDeadline, 'Fecha de inicio', 'Fecha limite'),
   );
@@ -2208,16 +2779,18 @@ function validarCotizacion(db: BaseDatos, entrada: EntradaCotizacion): void {
   exigir(errores);
 }
 
-export function crearCotizacion(ctx: Contexto, entrada: EntradaCotizacion): { id: string } {
-  validarCotizacion(ctx.db, entrada);
+export function crearCotizacion(ctx: Contexto, entradaCruda: EntradaCotizacion): { id: string } {
+  validarCotizacion(ctx.db, entradaCruda, null);
+  const entrada = conAreasDeCotizacionNormalizadas(ctx.db, entradaCruda, null);
   const id = nuevoId();
+  ctx.db.transaction(() => {
   ctx.db
     .prepare(
       `INSERT INTO cotizacion
          (id, nombre, numero_presupuesto, cliente_id, area_id, subarea_id, horas_totales, fecha_inicio, fecha_deadline,
-          peso_prioridad, estado, observaciones, proyecto_convertido_id,
+          peso_prioridad, estado, observaciones, id_hubspot, fecha_cotizada, proyecto_convertido_id,
           creado_por, creado_en)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     )
     .run(
       id,
@@ -2232,26 +2805,44 @@ export function crearCotizacion(ctx: Contexto, entrada: EntradaCotizacion): { id
       entrada.pesoPrioridad,
       entrada.estado,
       entrada.observaciones,
+      entrada.idHubspot ?? null,
+      entrada.fechaCotizada ?? null,
       ctx.usuarioId,
       ahora(),
     );
+  if (tieneVariasAreas(entrada.areas)) guardarAreasDeCotizacion(ctx.db, id, entrada.areas ?? []);
   registrarAuditoria(ctx.db, {
     entidad: 'cotizacion',
     entidadId: id,
     accion: 'alta',
     usuarioId: ctx.usuarioId,
-    detalle: entrada.nombre.trim(),
+    detalle: tieneVariasAreas(entrada.areas)
+      ? `${entrada.nombre.trim()} (areas: ${textoDeAreas(ctx.db, entrada.areas ?? [])})`
+      : entrada.nombre.trim(),
   });
+  })();
   return { id };
 }
 
 export function actualizarCotizacion(
   ctx: Contexto,
   id: string,
-  entrada: EntradaCotizacion,
+  entradaCruda: EntradaCotizacion,
   modificadoEnEsperado?: string | null,
 ): void {
-  validarCotizacion(ctx.db, entrada);
+  validarCotizacion(ctx.db, entradaCruda, id);
+  const entrada = conAreasDeCotizacionNormalizadas(ctx.db, entradaCruda, id);
+  const areasAntes = leerAreasDeCotizacion(ctx.db, id);
+  ctx.db.transaction(() => actualizarCotizacionValidada(ctx, id, entrada, modificadoEnEsperado, areasAntes))();
+}
+
+function actualizarCotizacionValidada(
+  ctx: Contexto,
+  id: string,
+  entrada: EntradaCotizacion,
+  modificadoEnEsperado: string | null | undefined,
+  areasAntes: readonly AreaEntrada[],
+): void {
   const actual = ctx.db
     .prepare<
       [string],
@@ -2267,19 +2858,28 @@ export function actualizarCotizacion(
         peso_prioridad: number | null;
         estado: string;
         observaciones: string | null;
+        id_hubspot: string | null;
+        fecha_cotizada: string | null;
+        proyecto_convertido_id: string | null;
       }
     >(
       `SELECT nombre, numero_presupuesto, cliente_id, area_id, subarea_id, horas_totales, fecha_inicio,
-              fecha_deadline, peso_prioridad, estado, observaciones
+              fecha_deadline, peso_prioridad, estado, observaciones, id_hubspot, fecha_cotizada,
+              proyecto_convertido_id
          FROM cotizacion WHERE id = ?`,
     )
     .get(id);
+  if (actual?.proyecto_convertido_id !== null && actual?.proyecto_convertido_id !== undefined) {
+    throw new ErrorDeValidacion([
+      'Esta cotizacion ya fue convertida en proyecto: queda como historial y no se puede editar como cotizacion.',
+    ]);
+  }
   const resultado = ctx.db
     .prepare(
       `UPDATE cotizacion
           SET nombre = ?, numero_presupuesto = ?, cliente_id = ?, area_id = ?, subarea_id = ?, horas_totales = ?,
               fecha_inicio = ?, fecha_deadline = ?, peso_prioridad = ?, estado = ?,
-              observaciones = ?, modificado_por = ?, modificado_en = ?
+              observaciones = ?, id_hubspot = ?, fecha_cotizada = ?, modificado_por = ?, modificado_en = ?
         WHERE id = ? AND ${fragmentoVersion('modificado_en')}`,
     )
     .run(
@@ -2294,6 +2894,8 @@ export function actualizarCotizacion(
       entrada.pesoPrioridad,
       entrada.estado,
       entrada.observaciones,
+      entrada.idHubspot ?? null,
+      entrada.fechaCotizada ?? null,
       ctx.usuarioId,
       ahora(),
       id,
@@ -2302,6 +2904,7 @@ export function actualizarCotizacion(
   if (resultado.changes === 0) {
     errorDeActualizacionFallida(ctx.db, 'cotizacion', id, 'La cotizacion no existe.');
   }
+  guardarAreasDeCotizacion(ctx.db, id, entrada.areas ?? []);
   registrarAuditoria(ctx.db, {
     entidad: 'cotizacion',
     entidadId: id,
@@ -2312,6 +2915,16 @@ export function actualizarCotizacion(
         ? undefined
         : formatearCambios([
             { etiqueta: 'Nombre', anterior: actual.nombre, nuevo: entrada.nombre.trim() },
+            {
+              etiqueta: 'Areas',
+              anterior:
+                areasAntes.length >= 2
+                  ? textoDeAreas(ctx.db, areasAntes)
+                  : textoDeAreas(ctx.db, [{ areaId: actual.area_id, subareaId: actual.subarea_id, horas: actual.horas_totales }], false),
+              nuevo: tieneVariasAreas(entrada.areas)
+                ? textoDeAreas(ctx.db, entrada.areas ?? [])
+                : textoDeAreas(ctx.db, [{ areaId: entrada.areaId, subareaId: entrada.subareaId, horas: entrada.horasTotales }], false),
+            },
             { etiqueta: 'N° presupuesto', anterior: actual.numero_presupuesto, nuevo: entrada.numeroPresupuesto },
             {
               etiqueta: 'Cliente',
@@ -2333,9 +2946,44 @@ export function actualizarCotizacion(
             { etiqueta: 'Fecha limite', anterior: actual.fecha_deadline, nuevo: entrada.fechaDeadline },
             { etiqueta: 'Peso de prioridad', anterior: actual.peso_prioridad, nuevo: entrada.pesoPrioridad },
             { etiqueta: 'Estado', anterior: actual.estado, nuevo: entrada.estado },
+            { etiqueta: 'ID HubSpot', anterior: actual.id_hubspot, nuevo: entrada.idHubspot ?? null },
+            { etiqueta: 'Fecha cotizada', anterior: actual.fecha_cotizada, nuevo: entrada.fechaCotizada ?? null },
             { etiqueta: 'Observaciones', anterior: actual.observaciones, nuevo: entrada.observaciones },
           ]),
   });
+}
+
+/** Las asignaciones que cuelgan de un proyecto o cotizacion, con el nombre de la persona, para dejar rastro de cada una si se borran. */
+function asignacionesParaAuditar(
+  db: BaseDatos,
+  columna: 'proyecto_id' | 'cotizacion_id',
+  id: string,
+): Array<{ id: string; colaborador: string }> {
+  return db
+    .prepare<[string], { id: string; colaborador: string }>(
+      `SELECT x.id AS id, c.nombre AS colaborador
+         FROM asignacion x JOIN colaborador c ON c.id = x.colaborador_id
+        WHERE x.${columna} = ?`,
+    )
+    .all(id);
+}
+
+/** Una fila de auditoria de baja por cada asignacion que se llevo por delante el borrado de su proyecto o cotizacion. */
+function auditarBajasDeAsignaciones(
+  ctx: Contexto,
+  asignaciones: ReadonlyArray<{ id: string; colaborador: string }>,
+  destino: string,
+  motivo: string,
+): void {
+  for (const a of asignaciones) {
+    registrarAuditoria(ctx.db, {
+      entidad: 'asignacion',
+      entidadId: a.id,
+      accion: 'baja',
+      usuarioId: ctx.usuarioId,
+      detalle: `${a.colaborador} -> ${destino}. ${motivo}`,
+    });
+  }
 }
 
 export function borrarCotizacion(ctx: Contexto, id: string): void {
@@ -2351,6 +2999,7 @@ export function borrarCotizacion(ctx: Contexto, id: string): void {
       'Esta cotizacion ya fue convertida en proyecto y se conserva como historial: no se puede borrar.',
     ]);
   }
+  const asignaciones = asignacionesParaAuditar(ctx.db, 'cotizacion_id', id);
   ctx.db.transaction(() => {
     ctx.db.prepare('DELETE FROM asignacion WHERE cotizacion_id = ?').run(id);
     ctx.db.prepare('DELETE FROM cotizacion WHERE id = ?').run(id);
@@ -2360,8 +3009,9 @@ export function borrarCotizacion(ctx: Contexto, id: string): void {
     entidadId: id,
     accion: 'baja',
     usuarioId: ctx.usuarioId,
-    detalle: convertida.nombre,
+    detalle: asignaciones.length === 0 ? convertida.nombre : `${convertida.nombre} (con ${asignaciones.length} asignacion(es))`,
   });
+  auditarBajasDeAsignaciones(ctx, asignaciones, convertida.nombre, 'Se borro la cotizacion.');
 }
 
 export interface ResultadoConversion {
@@ -2375,8 +3025,13 @@ export interface ResultadoConversion {
  * de colaboradores, ya como asignaciones confirmadas sobre el proyecto nuevo (a pedido
  * del usuario: el equipo sigue trabajando sin recargar nada a mano). La cotización
  * original no se borra — queda como historial, marcada como convertida.
+ *
+ * Antes de confirmar, cada asignacion copiada se valida como si se cargara a mano sobre el
+ * proyecto (sobreasignacion de la seccion 7.1, topes de horas, baja del colaborador, area
+ * representada): si alguna falla se rechaza la conversion completa, sin crear nada, y el
+ * mensaje dice exactamente cual hay que corregir primero.
  */
-export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConversion {
+export function convertirCotizacion(ctx: Contexto, id: string, hoy: ISODate = fechaDeHoy()): ResultadoConversion {
   const fila = ctx.db
     .prepare<
       [string],
@@ -2403,6 +3058,11 @@ export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConvers
   if (fila.proyecto_convertido_id !== null) {
     throw new ErrorDeValidacion(['Esta cotizacion ya fue convertida en proyecto.']);
   }
+  if (buscarNombreRepetido(ctx.db, 'proyecto', fila.nombre) !== undefined) {
+    throw new ErrorDeValidacion([
+      `Ya existe un proyecto llamado "${fila.nombre}": cambia el nombre de la cotizacion antes de convertirla.`,
+    ]);
+  }
 
   const asignacionesPotenciales = ctx.db
     .prepare<
@@ -2414,12 +3074,20 @@ export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConvers
         modo: 'porcentaje' | 'horas';
         peso_dedicacion: number | null;
         horas_asignadas: number | null;
+        porcentaje_sobre: 'persona' | 'proyecto';
+        tope_porcentaje_proyecto: number | null;
+        tope_horas_proyecto: number | null;
+        formato_nuevo: number;
+        area_representada_id: string | null;
+        subarea_representada_id: string | null;
       }
     >(
-      `SELECT colaborador_id, fecha_desde, fecha_hasta, modo, peso_dedicacion, horas_asignadas
+      `SELECT colaborador_id, fecha_desde, fecha_hasta, modo, peso_dedicacion, horas_asignadas,
+              porcentaje_sobre, tope_porcentaje_proyecto, tope_horas_proyecto, formato_nuevo, area_representada_id, subarea_representada_id
          FROM asignacion WHERE cotizacion_id = ?`,
     )
     .all(id);
+  const areasDeLaCotizacion = leerAreasDeCotizacion(ctx.db, id);
 
   const proyectoId = nuevoId();
   const momento = ahora();
@@ -2448,16 +3116,29 @@ export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConvers
         momento,
       );
 
+    // Las areas de la cotizacion pasan al proyecto antes de copiar las asignaciones.
+    if (tieneVariasAreas(areasDeLaCotizacion)) {
+      guardarAreasDeProyecto(ctx.db, proyectoId, areasDeLaCotizacion, {
+        areaId: fila.area_id,
+        subareaId: fila.subarea_id,
+        porcentajeAvance: null,
+        horasConsumidas: null,
+      });
+    }
+    const copiadas: Array<{ id: string; a: (typeof asignacionesPotenciales)[number] }> = [];
     for (const a of asignacionesPotenciales) {
+      const idCopia = nuevoId();
+      copiadas.push({ id: idCopia, a });
       ctx.db
         .prepare(
           `INSERT INTO asignacion
              (id, colaborador_id, proyecto_id, cotizacion_id, fecha_desde, fecha_hasta, modo,
-              peso_dedicacion, horas_asignadas, fecha_derivada, creado_por, creado_en)
-           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 0, ?, ?)`,
+              peso_dedicacion, horas_asignadas, fecha_derivada, porcentaje_sobre, tope_porcentaje_proyecto, tope_horas_proyecto, formato_nuevo,
+              area_representada_id, subarea_representada_id, creado_por, creado_en)
+           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
-          nuevoId(),
+          idCopia,
           a.colaborador_id,
           proyectoId,
           a.fecha_desde,
@@ -2465,15 +3146,57 @@ export function convertirCotizacion(ctx: Contexto, id: string): ResultadoConvers
           a.modo,
           a.peso_dedicacion,
           a.horas_asignadas,
+          a.porcentaje_sobre,
+          a.tope_porcentaje_proyecto,
+          a.tope_horas_proyecto,
+          a.formato_nuevo,
+          a.area_representada_id,
+          a.subarea_representada_id,
           ctx.usuarioId,
           momento,
         );
     }
 
+    // Validacion con el proyecto y las asignaciones ya cargados (en esta misma transaccion): cada copia
+    // se compara contra las asignaciones reales existentes y contra las otras copias.
+    const datosConvertidos = cargarDatosModelo(ctx.db);
+    const problemas: string[] = [];
+    for (const { id: idCopia, a } of copiadas) {
+      const propuesta: AsignacionPropuesta = {
+        id: idCopia,
+        colaboradorId: a.colaborador_id,
+        proyectoId,
+        cotizacionId: null,
+        fechaDesde: a.fecha_desde,
+        fechaHasta: a.fecha_hasta,
+        modo: a.modo,
+        pesoDedicacion: a.peso_dedicacion,
+        horasAsignadas: a.horas_asignadas,
+        porcentajeSobre: a.porcentaje_sobre,
+        topePorcentajeProyecto: a.tope_porcentaje_proyecto,
+        topeHorasProyecto: a.tope_horas_proyecto,
+        areaRepresentada: nombreDe(ctx.db, 'area', a.area_representada_id),
+        subareaRepresentada: nombreDe(ctx.db, 'subarea', a.subarea_representada_id),
+      };
+      const validacion = validarAsignacion(datosConvertidos, propuesta, hoy);
+      if (validacion.valido) continue;
+      const quien = nombreDe(ctx.db, 'colaborador', a.colaborador_id) ?? 'Un colaborador';
+      for (const error of validacion.errores) {
+        const texto = `${quien}: ${error}`;
+        if (!problemas.includes(texto)) problemas.push(texto);
+      }
+    }
+    if (problemas.length > 0) {
+      throw new ErrorDeValidacion([
+        'No se puede convertir la cotizacion: al pasar a asignaciones confirmadas quedaria un dato inconsistente. Corregi primero lo siguiente en las asignaciones de la cotizacion:',
+        ...problemas,
+      ]);
+    }
+
     ctx.db
       .prepare(
         `UPDATE cotizacion
-            SET estado = 'Convertida en proyecto', proyecto_convertido_id = ?,
+            SET estado = '${ESTADO_COTIZACION_PROYECTO_EN_CURSO}', proyecto_convertido_id = ?,
                 modificado_por = ?, modificado_en = ?
           WHERE id = ?`,
       )
@@ -2522,7 +3245,7 @@ function huellaAsignaciones(db: BaseDatos, columna: 'proyecto_id' | 'cotizacion_
 
 /**
  * Deshace una conversión (sección 13, a pedido del usuario): borra el proyecto creado
- * y sus asignaciones, y devuelve la cotización a "Borrador" (la base no guarda cuál
+ * y sus asignaciones, y devuelve la cotización a "Activo" (la base no guarda cuál
  * era su estado antes de convertir, así que siempre vuelve a ese, el único estado con
  * el que hoy se puede cargar una cotización nueva).
  *
@@ -2573,6 +3296,7 @@ export function revertirConversion(ctx: Contexto, cotizacionId: string): void {
     ]);
   }
 
+  const asignacionesDelProyecto = asignacionesParaAuditar(ctx.db, 'proyecto_id', proyectoId);
   const momento = ahora();
   ctx.db.transaction(() => {
     // El orden importa: `cotizacion.proyecto_convertido_id` tiene una FK a proyecto(id),
@@ -2580,7 +3304,7 @@ export function revertirConversion(ctx: Contexto, cotizacionId: string): void {
     // base rechaza el DELETE con "FOREIGN KEY constraint failed").
     ctx.db
       .prepare(
-        `UPDATE cotizacion SET estado = 'Borrador', proyecto_convertido_id = NULL,
+        `UPDATE cotizacion SET estado = '${ESTADO_COTIZACION_ACTIVO}', proyecto_convertido_id = NULL,
                                 modificado_por = ?, modificado_en = ?
           WHERE id = ?`,
       )
@@ -2603,8 +3327,9 @@ export function revertirConversion(ctx: Contexto, cotizacionId: string): void {
     entidadId: cotizacionId,
     accion: 'edicion',
     usuarioId: ctx.usuarioId,
-    detalle: `Revertida la conversion: volvio a Borrador y se borro el proyecto "${cotizacion.nombre}"`,
+    detalle: `Revertida la conversion: volvio a Activo y se borro el proyecto "${cotizacion.nombre}"`,
   });
+  auditarBajasDeAsignaciones(ctx, asignacionesDelProyecto, cotizacion.nombre, 'Se revirtio la conversion de la cotizacion.');
 }
 
 // ---------------------------------------------------------------------------
@@ -2649,6 +3374,7 @@ export function actualizarParametro(
   if (cambios.valor !== undefined && !Number.isFinite(cambios.valor)) {
     throw new ErrorDeValidacion(['El valor tiene que ser un numero.']);
   }
+  if (cambios.valor !== undefined) exigir(validarRangoDeParametro(clave, cambios.valor));
   const actual = ctx.db
     .prepare<[string], { valor: number; descripcion: string | null }>(
       'SELECT valor, descripcion FROM parametro WHERE clave = ?',

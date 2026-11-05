@@ -8,11 +8,16 @@ echo Analizando el Excel. Todavia no se escribe nada.
 echo.
 call npm run importar
 if errorlevel 2 goto :conErrores
+rem Codigo 1: no hay Excel (o no se lo encuentra). El mensaje ya lo mostro el comando.
+if errorlevel 1 goto :fin
 
 echo.
 echo ===============================================================
-echo Esto REEMPLAZA todos los datos de la base con los del Excel.
-echo El archivo Excel no se toca.
+echo Esto REEMPLAZA los colaboradores, proyectos, cotizaciones,
+echo asignaciones, ausencias y feriados de la base con los del Excel.
+echo Antes hace un respaldo automatico en datos\_respaldos.
+echo No borra la auditoria, los clientes ni los parametros que
+echo hayas editado en la aplicacion. El archivo Excel no se toca.
 echo ===============================================================
 set "RESP="
 set /p RESP="Escribi SI y Enter para aplicar (cualquier otra cosa cancela): "

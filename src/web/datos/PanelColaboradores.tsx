@@ -17,8 +17,8 @@ import {
   type ColaboradorListado,
   type TodoLosDatos,
 } from './api';
-import { useRegistrarDeshacer } from '../deshacer';
-import { formatearFecha, formatearFechaOSino } from '../formato';
+import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
+import { formatearFecha, formatearFechaOSino, formatearNumero } from '../formato';
 import { SelectorUnico } from '../SelectorMultiple';
 import {
   Buscador,
@@ -77,6 +77,11 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
   const [renombrarAreaTexto, setRenombrarAreaTexto] = useState('');
   const [renombrarSubareaId, setRenombrarSubareaId] = useState<string | null>(null);
   const [renombrarSubareaTexto, setRenombrarSubareaTexto] = useState('');
+  // Los mensajes de lo que se acaba de deshacer ya no valen.
+  useAlDeshacer(() => {
+    setAvisos([]);
+    setErrores([]);
+  });
 
   const opcionesArea: Opcion[] = datos.areas.map((a) => ({ valor: a.id, etiqueta: a.nombre }));
   const opcionesSubarea: Opcion[] = useMemo(() => {
@@ -186,36 +191,34 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
   const pedirBaja = (c: ColaboradorListado): void => {
     onConfirmar({
       titulo: `Dar de baja a ${c.nombre}`,
-      mensaje: `El registro NO se borra: se conserva junto con sus ${c.asignaciones} asignacion(es) y su historial de ausencias.`,
+      mensaje: `El registro NO se borra: se conserva junto con sus ${c.asignaciones} asignación(es) y su historial de ausencias.`,
       detalle: 'Despues de la fecha de baja, no va a aportar capacidad en las semanas posteriores a esa fecha.',
       textoConfirmar: 'Dar de baja',
       campoFecha: { etiqueta: 'Fecha de baja', valorInicial: hoy },
+      // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async (fechaBaja) => {
-        try {
-          await darDeBajaColaborador(c.id, fechaBaja!);
-          await onRecargar();
-          setAvisos([`${c.nombre} quedo con fecha de baja ${formatearFecha(fechaBaja!)}.`]);
-          registrarDeshacer({
-            descripcion: `baja de "${c.nombre}"`,
-            deshacer: async () => {
-              await reactivarColaborador(c.id);
-              await onRecargar();
-            },
-          });
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
+        await darDeBajaColaborador(c.id, fechaBaja!);
+        setErrores([]);
+        await onRecargar();
+        setAvisos([`${c.nombre} quedó con fecha de baja ${formatearFecha(fechaBaja!)}.`]);
+        registrarDeshacer({
+          descripcion: `baja de "${c.nombre}"`,
+          deshacer: async () => {
+            await reactivarColaborador(c.id);
+            await onRecargar();
+          },
+        });
       },
     });
   };
 
   const reactivar = async (c: ColaboradorListado): Promise<void> => {
+    setErrores([]);
     try {
       const fechaBajaAnterior = c.fechaBaja;
       await reactivarColaborador(c.id);
       await onRecargar();
-      setAvisos([`Se quito la fecha de baja de ${c.nombre}.`]);
+      setAvisos([`Se quitó la fecha de baja de ${c.nombre}.`]);
       if (fechaBajaAnterior !== null) {
         registrarDeshacer({
           descripcion: `reactivacion de "${c.nombre}"`,
@@ -226,8 +229,10 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
         });
       }
     } catch (e) {
+      // La lista queda lejos del formulario donde se ven los errores: se sube la pantalla.
       const error = e as ErrorServidor;
       setErrores(error.errores.length > 0 ? error.errores : [error.message]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -248,17 +253,14 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
       titulo: `Borrar area "${a.nombre}"`,
       mensaje: 'Esta accion no se puede deshacer.',
       textoConfirmar: 'Borrar',
+      // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async () => {
-        try {
-          await borrarArea(a.id);
-          if (borrador.areaId === a.id) setBorrador((b) => ({ ...b, areaId: null, subareaId: null }));
-          if (filtroArea === a.id) setFiltroArea(null);
-          await onRecargar();
-          setAvisos([`Area "${a.nombre}" borrada.`]);
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
+        await borrarArea(a.id);
+        if (borrador.areaId === a.id) setBorrador((b) => ({ ...b, areaId: null, subareaId: null }));
+        if (filtroArea === a.id) setFiltroArea(null);
+        setErrores([]);
+        await onRecargar();
+        setAvisos([`Area "${a.nombre}" borrada.`]);
       },
     });
   };
@@ -280,16 +282,13 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
       titulo: `Borrar subarea "${s.nombre}"`,
       mensaje: 'Esta accion no se puede deshacer.',
       textoConfirmar: 'Borrar',
+      // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async () => {
-        try {
-          await borrarSubarea(s.id);
-          if (borrador.subareaId === s.id) setBorrador((b) => ({ ...b, subareaId: null }));
-          await onRecargar();
-          setAvisos([`Subarea "${s.nombre}" borrada.`]);
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
+        await borrarSubarea(s.id);
+        if (borrador.subareaId === s.id) setBorrador((b) => ({ ...b, subareaId: null }));
+        setErrores([]);
+        await onRecargar();
+        setAvisos([`Subarea "${s.nombre}" borrada.`]);
       },
     });
   };
@@ -591,7 +590,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
                   <td>{c.nombre}</td>
                   <td>{c.area}</td>
                   <td>{c.subarea ?? '—'}</td>
-                  <td>{c.horasPorSemana}</td>
+                  <td>{formatearNumero(c.horasPorSemana)}</td>
                   <td>{formatearFecha(c.fechaAlta)}</td>
                   <td>{formatearFechaOSino(c.fechaBaja)}</td>
                   <td>{c.asignaciones}</td>

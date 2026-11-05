@@ -6,18 +6,17 @@
  *     los registros y junta TODOS los problemas encontrados. No escribe nada.
  *  2. `aplicarImportacion` recién entonces escribe en la base, y solo si no hay errores.
  *
- * Aplica las mismas validaciones que el resto del sistema (sección 24.6), incluida la
- * regla de sobreasignación de la sección 7.1 sobre las asignaciones confirmadas.
+ * Aplica las mismas validaciones que el resto del sistema (sección 24.6): horas y fechas
+ * de los feriados y las reglas de asignación (baja del colaborador, topes de horas y la
+ * sobreasignación de la sección 7.1), que son las mismas funciones del motor que usa el panel.
  */
 
-import {
-  diferenciaEnDias,
-  lunesDe,
-  semanasEntre,
-  sumarDias,
-  rangoTocaSemana,
-} from '../motor/calendario';
+import { diaDeSemanaISO, diferenciaEnDias, lunesDe } from '../motor/calendario';
+import { validarContraFechaDeBaja, validarHorasPositivas, validarRangoDeParametro } from '../motor/reglas';
 import type { ISODate } from '../motor/tipos';
+import { abrirBase, USUARIO_IMPORTACION } from '../servidor/db';
+import { escribirPlan } from './aplicar';
+import { problemasDeAsignaciones } from './validarAsignaciones';
 import {
   celdaVacia,
   fechaDeCelda,
@@ -136,7 +135,7 @@ export interface PlanImportacion {
 }
 
 /** Estado con el que entran las cotizaciones importadas: el Excel no trae columna de estado. */
-export const ESTADO_COTIZACION_POR_OMISION = 'Borrador';
+export const ESTADO_COTIZACION_POR_OMISION = 'Activo';
 
 /** Hoja de documentación del archivo de origen: no se importa. */
 const HOJAS_IGNORADAS = new Set(['INSTRUCTIVO']);
@@ -202,7 +201,7 @@ export async function analizarImportacion(ruta: string): Promise<PlanImportacion
   plan.parametros = mapearParametros(planilla, problemas);
 
   validarReferencias(plan, problemas);
-  validarSobreasignacionConfirmada(plan, problemas);
+  validarAsignacionesContraElMotor(plan, problemas);
 
   return plan;
 }
@@ -452,6 +451,14 @@ function mapearExcepciones(planilla: Planilla, problemas: Problema[]): Excepcion
       error(ctx, 'Horas_A_Descontar', 'Valor obligatorio vacio.');
       continue;
     }
+    // Mismas reglas que el panel (crud.ts): un feriado cae en un dia habil y descuenta horas.
+    const finDeSemana = diaDeSemanaISO(fecha) >= 6; // 1 = lunes ... 7 = domingo
+    const erroresHoras = validarHorasPositivas(horas, 'Horas_A_Descontar', true);
+    if (finDeSemana) {
+      error(ctx, 'Fecha', 'La fecha cae sabado o domingo: un feriado tiene que caer en un dia habil.');
+    }
+    for (const mensaje of erroresHoras) error(ctx, 'Horas_A_Descontar', mensaje);
+    if (finDeSemana || erroresHoras.length > 0) continue;
     resultado.push({ semana: lunesDe(fecha), motivo, horasADescontar: horas, fila: fila.fila });
   }
   return resultado;
@@ -611,6 +618,12 @@ function mapearParametros(planilla: Planilla, problemas: Problema[]): ParametroI
       continue;
     }
     const clave = CLAVES_PARAMETRO[claveOrigen];
+    // Mismos rangos que el panel de Parametros (una eficiencia negativa romperia todo el calculo).
+    const fueraDeRango = validarRangoDeParametro(clave ?? claveOrigen, valor);
+    if (fueraDeRango.length > 0) {
+      error(ctx, 'valor', fueraDeRango.join(' '));
+      continue;
+    }
     if (clave === undefined) {
       aviso(ctx, 'parametro', `Parametro "${claveOrigen}" no reconocido: se importa tal cual.`);
     }
@@ -678,18 +691,14 @@ function validarReferencias(plan: PlanImportacion, problemas: Problema[]): void 
         campo: 'Nombre_Persona',
         mensaje: `"${a.nombrePersona}" no existe en la hoja Colaboradores.`,
       });
-    } else if (
-      colaborador.fechaBaja !== null &&
-      diferenciaEnDias(colaborador.fechaBaja, a.fechaDesde) > 0
-    ) {
-      // Sección 21: no se puede asignar a alguien en un rango posterior a su baja.
-      problemas.push({
-        gravedad: 'error',
-        hoja: 'Asignaciones_Proyecto',
-        fila: a.fila,
-        campo: 'Fecha_Desde',
-        mensaje: `${a.nombrePersona} tiene fecha de baja ${colaborador.fechaBaja}, anterior al inicio de la asignacion (${a.fechaDesde}).`,
-      });
+    } else {
+      // Sección 21: no se puede asignar a alguien en un rango posterior a su baja, y la
+      // asignación tiene que terminar a más tardar ese día (misma regla que el panel).
+      const mensajes = validarContraFechaDeBaja({ id: colaborador.nombre, ...colaborador }, a.fechaDesde, a.fechaHasta, true);
+      const campo = colaborador.fechaBaja !== null && diferenciaEnDias(colaborador.fechaBaja, a.fechaDesde) > 0 ? 'Fecha_Desde' : 'Fecha_Hasta';
+      for (const mensaje of mensajes) {
+        problemas.push({ gravedad: 'error', hoja: 'Asignaciones_Proyecto', fila: a.fila, campo, mensaje });
+      }
     }
     if (!proyectos.has(a.nombreProyecto)) {
       problemas.push({
@@ -789,66 +798,35 @@ function ausenciasIguales(a: AusenciaImportada, b: AusenciaImportada): boolean {
 }
 
 /**
- * Regla de sobreasignación de la sección 7.1 aplicada a las asignaciones confirmadas
- * que llegan por importación (sección 24.6: la importación no puede meter un dato que
- * el sistema rechazaría si se cargara a mano).
+ * Reglas de asignación del panel aplicadas a las asignaciones que llegan por importación
+ * (sección 24.6: la importación no puede meter un dato que el sistema rechazaría si se
+ * cargara a mano), en particular la sobreasignación de la sección 7.1.
  *
- * Según D18, la violación existe cuando la suma de los pesos EXPLÍCITOS de una persona
- * supera 1,00 en alguna semana. Las asignaciones sin peso se reparten lo que quedó
- * libre, así que por sí solas nunca generan sobreasignación.
+ * No repite las reglas: escribe el plan en una base en memoria y le pasa cada asignación a
+ * `validarAsignacion` del motor, la misma que usa el panel (incluido su criterio de cierre
+ * efectivo cuando el proyecto vence antes del inicio de la asignación). Las asignaciones sin
+ * peso se reparten lo que quedó libre y por sí solas nunca sobreasignan (D18).
+ *
+ * Acá se evalúa solo contra lo que trae el Excel; contra lo que ya hay en la base se
+ * vuelve a comprobar al aplicar (`aplicarImportacion`), en los modos omitir y actualizar.
  */
-function validarSobreasignacionConfirmada(plan: PlanImportacion, problemas: Problema[]): void {
-  const proyectos = new Map(plan.proyectos.map((p) => [p.nombre, p]));
-  const porPersona = new Map<string, AsignacionImportada[]>();
-  for (const a of plan.asignaciones) {
-    if (a.pesoDedicacion === null) continue;
-    const lista = porPersona.get(a.nombrePersona);
-    if (lista === undefined) porPersona.set(a.nombrePersona, [a]);
-    else lista.push(a);
+function validarAsignacionesContraElMotor(plan: PlanImportacion, problemas: Problema[]): void {
+  if (plan.asignaciones.length === 0) return;
+  const db = abrirBase({ enMemoria: true });
+  try {
+    const { asignaciones } = escribirPlan(db, plan, 'reemplazar', USUARIO_IMPORTACION);
+    problemas.push(...problemasDeAsignaciones(db, asignaciones, problemas));
+  } catch (error) {
+    problemas.push({
+      gravedad: 'aviso',
+      hoja: 'Asignaciones_Proyecto',
+      fila: null,
+      campo: null,
+      mensaje: `No se pudieron comprobar las reglas de asignacion (sobreasignacion, seccion 7.1): ${(error as Error).message}`,
+    });
+  } finally {
+    db.close();
   }
-
-  for (const [persona, asignaciones] of porPersona) {
-    if (asignaciones.length < 2) continue;
-
-    // Horizonte de la comprobación: hasta el cierre conocido más lejano, o un año.
-    const rangos = asignaciones.map((a) => ({
-      asignacion: a,
-      desde: a.fechaDesde,
-      hasta: a.fechaHasta ?? cierreDeProyecto(proyectos.get(a.nombreProyecto), a.fechaDesde),
-    }));
-    const desdeGlobal = rangos.reduce((min, r) => (diferenciaEnDias(r.desde, min) > 0 ? r.desde : min), rangos[0]!.desde);
-    const hastaGlobal = rangos.reduce((max, r) => (diferenciaEnDias(max, r.hasta) > 0 ? r.hasta : max), rangos[0]!.hasta);
-
-    for (const semana of semanasEntre(desdeGlobal, hastaGlobal)) {
-      const activas = rangos.filter((r) => rangoTocaSemana(semana, { desde: r.desde, hasta: r.hasta }));
-      if (activas.length < 2) continue;
-      const suma = activas.reduce((t, r) => t + (r.asignacion.pesoDedicacion ?? 0), 0);
-      if (suma > 1 + 1e-9) {
-        const detalle = activas
-          .map((r) => `${r.asignacion.nombreProyecto} ${(r.asignacion.pesoDedicacion! * 100).toFixed(0)} %`)
-          .join(' + ');
-        problemas.push({
-          gravedad: 'error',
-          hoja: 'Asignaciones_Proyecto',
-          fila: activas[activas.length - 1]!.asignacion.fila,
-          campo: 'Peso_Dedicacion',
-          mensaje:
-            `Sobreasignacion confirmada (seccion 7.1): ${persona} llega al ${(suma * 100).toFixed(0)} % ` +
-            `en la semana del ${semana} (${detalle}). Excede en ${((suma - 1) * 100).toFixed(0)} puntos. ` +
-            `Hay que corregir el porcentaje o las fechas antes de importar.`,
-        });
-        break; // Un aviso por persona alcanza: el detalle ya indica la semana.
-      }
-    }
-  }
-}
-
-function cierreDeProyecto(proyecto: ProyectoImportado | undefined, desde: ISODate): ISODate {
-  if (proyecto !== undefined) {
-    if (proyecto.fechaFinReal !== null) return proyecto.fechaFinReal;
-    if (proyecto.fechaDeadline !== null) return proyecto.fechaDeadline;
-  }
-  return sumarDias(desde, 365);
 }
 
 // ---------------------------------------------------------------------------

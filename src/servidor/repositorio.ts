@@ -16,6 +16,8 @@ import type {
   Parametros,
   Pausa,
   Proyecto,
+  TramoArea,
+  TramoCotizacion,
 } from '../motor/tipos';
 import { PARAMETROS_INICIALES } from '../motor/tipos';
 import type { BaseDatos } from './db';
@@ -135,8 +137,49 @@ function cargarPausasPorProyecto(db: BaseDatos): Map<string, Pausa[]> {
   return porProyecto;
 }
 
+/** Areas de los proyectos que tienen 2 o mas, agrupadas por proyecto_id (en el orden en que se cargaron). */
+function cargarAreasPorProyecto(db: BaseDatos): Map<string, TramoArea[]> {
+  const filas = db
+    .prepare<
+      [],
+      {
+        id: string;
+        proyecto_id: string;
+        area: string;
+        subarea: string | null;
+        horas_presupuestadas: number;
+        porcentaje_avance: number | null;
+        horas_consumidas: number | null;
+      }
+    >(
+      `SELECT t.id, t.proyecto_id, a.nombre AS area, s.nombre AS subarea,
+              t.horas_presupuestadas, t.porcentaje_avance, t.horas_consumidas
+         FROM proyecto_area t
+         JOIN area a ON a.id = t.area_id
+         LEFT JOIN subarea s ON s.id = t.subarea_id
+        ORDER BY t.proyecto_id, t.orden, t.id`,
+    )
+    .all();
+  const porProyecto = new Map<string, TramoArea[]>();
+  for (const f of filas) {
+    const tramo: TramoArea = {
+      id: f.id,
+      area: f.area,
+      subarea: f.subarea,
+      horasPresupuestadas: f.horas_presupuestadas,
+      porcentajeAvance: f.porcentaje_avance,
+      horasConsumidas: f.horas_consumidas,
+    };
+    const lista = porProyecto.get(f.proyecto_id);
+    if (lista === undefined) porProyecto.set(f.proyecto_id, [tramo]);
+    else lista.push(tramo);
+  }
+  return porProyecto;
+}
+
 export function cargarProyectos(db: BaseDatos): Proyecto[] {
   const pausasPorProyecto = cargarPausasPorProyecto(db);
+  const areasPorProyecto = cargarAreasPorProyecto(db);
   return db
     .prepare<[], FilaProyecto>(
       `SELECT p.id, p.nombre, p.numero_presupuesto, cl.nombre AS cliente, a.nombre AS area, s.nombre AS subarea,
@@ -169,6 +212,7 @@ export function cargarProyectos(db: BaseDatos): Proyecto[] {
       porcentajeFacturacion: f.porcentaje_facturacion,
       facturacionModificadoEn: f.facturacion_modificado_en,
       pausas: pausasPorProyecto.get(f.id) ?? [],
+      ...((areasPorProyecto.get(f.id)?.length ?? 0) >= 2 ? { tramos: areasPorProyecto.get(f.id)! } : {}),
     }));
 }
 
@@ -185,15 +229,41 @@ interface FilaCotizacion {
   peso_prioridad: number | null;
   estado: string;
   observaciones: string | null;
+  id_hubspot: string | null;
+  fecha_cotizada: string | null;
   proyecto_convertido_id: string | null;
 }
 
+function cargarAreasPorCotizacion(db: BaseDatos): Map<string, TramoCotizacion[]> {
+  const filas = db
+    .prepare<
+      [],
+      { id: string; cotizacion_id: string; area: string; subarea: string | null; horas_totales: number }
+    >(
+      `SELECT t.id, t.cotizacion_id, a.nombre AS area, s.nombre AS subarea, t.horas_totales
+         FROM cotizacion_area t
+         JOIN area a ON a.id = t.area_id
+         LEFT JOIN subarea s ON s.id = t.subarea_id
+        ORDER BY t.cotizacion_id, t.orden, t.id`,
+    )
+    .all();
+  const porCotizacion = new Map<string, TramoCotizacion[]>();
+  for (const f of filas) {
+    const tramo: TramoCotizacion = { id: f.id, area: f.area, subarea: f.subarea, horasTotales: f.horas_totales };
+    const lista = porCotizacion.get(f.cotizacion_id);
+    if (lista === undefined) porCotizacion.set(f.cotizacion_id, [tramo]);
+    else lista.push(tramo);
+  }
+  return porCotizacion;
+}
+
 export function cargarCotizaciones(db: BaseDatos): Cotizacion[] {
+  const areasPorCotizacion = cargarAreasPorCotizacion(db);
   return db
     .prepare<[], FilaCotizacion>(
       `SELECT c.id, c.nombre, c.numero_presupuesto, cl.nombre AS cliente, a.nombre AS area, s.nombre AS subarea,
               c.horas_totales, c.fecha_inicio, c.fecha_deadline, c.peso_prioridad,
-              c.estado, c.observaciones, c.proyecto_convertido_id
+              c.estado, c.observaciones, c.id_hubspot, c.fecha_cotizada, c.proyecto_convertido_id
          FROM cotizacion c
          JOIN area a ON a.id = c.area_id
          LEFT JOIN subarea s ON s.id = c.subarea_id
@@ -214,7 +284,10 @@ export function cargarCotizaciones(db: BaseDatos): Cotizacion[] {
       pesoPrioridad: f.peso_prioridad,
       estado: f.estado,
       observaciones: f.observaciones,
+      idHubspot: f.id_hubspot,
+      fechaCotizada: f.fecha_cotizada,
       proyectoConvertidoId: f.proyecto_convertido_id,
+      ...((areasPorCotizacion.get(f.id)?.length ?? 0) >= 2 ? { tramos: areasPorCotizacion.get(f.id)! } : {}),
     }));
 }
 
@@ -229,6 +302,11 @@ interface FilaAsignacion {
   peso_dedicacion: number | null;
   horas_asignadas: number | null;
   fecha_derivada: number;
+  porcentaje_sobre: 'persona' | 'proyecto';
+  tope_porcentaje_proyecto: number | null;
+  tope_horas_proyecto: number | null;
+  area_representada: string | null;
+  subarea_representada: string | null;
 }
 
 function mapearAsignacion(f: FilaAsignacion): Asignacion {
@@ -242,11 +320,19 @@ function mapearAsignacion(f: FilaAsignacion): Asignacion {
     modo: f.modo,
     pesoDedicacion: f.peso_dedicacion,
     horasAsignadas: f.horas_asignadas,
+    porcentajeSobre: f.porcentaje_sobre,
+    topePorcentajeProyecto: f.tope_porcentaje_proyecto,
+    topeHorasProyecto: f.tope_horas_proyecto,
+    areaRepresentada: f.area_representada,
+    subareaRepresentada: f.subarea_representada,
   };
 }
 
 const SQL_ASIGNACION = `SELECT id, colaborador_id, proyecto_id, cotizacion_id, fecha_desde, fecha_hasta,
-                               modo, peso_dedicacion, horas_asignadas, fecha_derivada
+                               modo, peso_dedicacion, horas_asignadas, fecha_derivada, porcentaje_sobre,
+                               tope_porcentaje_proyecto, tope_horas_proyecto,
+                               (SELECT nombre FROM area WHERE id = asignacion.area_representada_id) AS area_representada,
+                               (SELECT nombre FROM subarea WHERE id = asignacion.subarea_representada_id) AS subarea_representada
                           FROM asignacion`;
 
 /** Asignaciones confirmadas: las que cuelgan de un proyecto. */

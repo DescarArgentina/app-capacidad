@@ -10,8 +10,8 @@ import {
   type ExcepcionListada,
   type TodoLosDatos,
 } from './api';
-import { useRegistrarDeshacer } from '../deshacer';
-import { formatearFecha } from '../formato';
+import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
+import { formatearFecha, formatearNumero } from '../formato';
 import { CampoFecha, CampoNumero, CampoTexto, Mensajes, useOrden, type PedidoConfirmacion } from './primitivos';
 
 interface Props {
@@ -36,6 +36,11 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
   const [errores, setErrores] = useState<string[]>([]);
   const [avisos, setAvisos] = useState<string[]>([]);
   const [guardando, setGuardando] = useState(false);
+  // "Feriado cargado." describe algo que, tras Ctrl+Z, ya no es cierto.
+  useAlDeshacer(() => {
+    setAvisos([]);
+    setErrores([]);
+  });
 
   const { ordenadas, encabezado } = useOrden<ExcepcionListada>(datos.excepciones, 'semana');
 
@@ -121,24 +126,21 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
   const pedirBorrado = (e: ExcepcionListada): void => {
     onConfirmar({
       titulo: `Borrar "${e.motivo}"`,
-      mensaje: `Se va a borrar el feriado de la semana ${formatearFecha(e.semana)} (${e.horasADescontar} h a descontar).`,
+      mensaje: `Se va a borrar el feriado de la semana ${formatearFecha(e.semana)} (${formatearNumero(e.horasADescontar)} h a descontar).`,
       textoConfirmar: 'Borrar',
+      // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async () => {
-        try {
-          await borrarExcepcion(e.id);
-          await onRecargar();
-          setAvisos(['Feriado borrado.']);
-          registrarDeshacer({
-            descripcion: `borrado de feriado "${e.motivo}"`,
-            deshacer: async () => {
-              await crearExcepcion({ fecha: e.semana, motivo: e.motivo, horasADescontar: e.horasADescontar });
-              await onRecargar();
-            },
-          });
-        } catch (err) {
-          const error = err as ErrorServidor;
-          setErrores(error.errores.length > 0 ? error.errores : [error.message]);
-        }
+        await borrarExcepcion(e.id);
+        setErrores([]);
+        await onRecargar();
+        setAvisos(['Feriado borrado.']);
+        registrarDeshacer({
+          descripcion: `borrado de feriado "${e.motivo}"`,
+          deshacer: async () => {
+            await crearExcepcion({ fecha: e.semana, motivo: e.motivo, horasADescontar: e.horasADescontar });
+            await onRecargar();
+          },
+        });
       },
     });
   };
@@ -209,7 +211,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
                 <tr key={e.id}>
                   <td>{formatearFecha(e.semana)}</td>
                   <td style={{ textAlign: 'left' }}>{e.motivo}</td>
-                  <td>{e.horasADescontar}</td>
+                  <td>{formatearNumero(e.horasADescontar)}</td>
                   <td>
                     <button type="button" className="boton-fila" onClick={() => editar(e)}>
                       Editar

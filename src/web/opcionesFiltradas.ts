@@ -31,8 +31,14 @@ export function itemsFiltrados(
   filtro: Pick<FiltroVista, 'areas' | 'subareas' | 'estados'>,
 ): OpcionesDeFiltro['items'] {
   return opciones.items.filter((i) => {
-    if (filtro.areas.length > 0 && !filtro.areas.includes(i.area)) return false;
-    if (filtro.subareas.length > 0 && !filtro.subareas.includes(claveSubarea(i.area, i.subarea))) return false;
+    // Un proyecto con varias areas pasa si alguna de ellas pasa el filtro.
+    if (filtro.areas.length > 0 && !i.areas.some((a) => filtro.areas.includes(a.area))) return false;
+    if (
+      filtro.subareas.length > 0 &&
+      !i.areas.some((a) => filtro.subareas.includes(claveSubarea(a.area, a.subarea)))
+    ) {
+      return false;
+    }
     if (filtro.estados.length > 0 && !filtro.estados.includes(i.estado)) return false;
     return true;
   });

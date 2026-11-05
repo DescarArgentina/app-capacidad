@@ -7,7 +7,15 @@
  * un solo algoritmo de cálculo, no uno "para cotizaciones".
  */
 
-import type { Asignacion, Cotizacion, DatosModelo, ISODate, Pausa, Proyecto } from './tipos';
+import type {
+  Asignacion,
+  Colaborador,
+  Cotizacion,
+  DatosModelo,
+  ISODate,
+  Pausa,
+  Proyecto,
+} from './tipos';
 
 export type TipoItem = 'proyecto' | 'cotizacion';
 
@@ -40,6 +48,21 @@ export interface ItemPlanificable {
   facturacionModificadoEn: string | null;
   /** Historial de pausas (D32; solo proyectos, siempre vacio en cotizaciones). */
   pausas: readonly Pausa[];
+  /**
+   * Id del proyecto o cotizacion al que pertenece. Es igual a `id` salvo cuando el
+   * proyecto tiene varias areas: ahi cada area es un item propio (con su pool, sus horas
+   * y su fecha de fin) y todos comparten este id.
+   */
+  proyectoId: string;
+  /** Horas totales (efectivas) del proyecto o cotizacion completo, sumando todas sus areas. */
+  horasTotalesProyecto: number;
+  /** Id del area (tramo) si es una de varias; `null` en un proyecto de una sola area. */
+  tramoId: string | null;
+}
+
+/** Id del item que representa a una de las areas de un proyecto o cotizacion con varias. */
+export function idDeTramo(padreId: string, tramoId: string): string {
+  return `${padreId}#${tramoId}`;
 }
 
 export interface Escenario {
@@ -61,7 +84,7 @@ function normalizarPrioridad(peso: number | null): { valor: number; normalizada:
  * asignaciones): horasConsumidas x100/porcentajeAvance. Requiere las dos; si falta
  * alguna, no hay con que proyectar (`null`, no una division por cero).
  */
-function horasFinalesEstimadasDe(p: Pick<Proyecto, 'horasConsumidas' | 'porcentajeAvance'>): number | null {
+export function horasFinalesEstimadasDe(p: Pick<Proyecto, 'horasConsumidas' | 'porcentajeAvance'>): number | null {
   if (p.horasConsumidas === null || p.porcentajeAvance === null || p.porcentajeAvance <= 0) return null;
   return (p.horasConsumidas * 100) / p.porcentajeAvance;
 }
@@ -94,7 +117,35 @@ function itemDeProyecto(p: Proyecto): ItemPlanificable {
     porcentajeFacturacion: p.porcentajeFacturacion,
     facturacionModificadoEn: p.facturacionModificadoEn,
     pausas: p.pausas,
+    proyectoId: p.id,
+    horasTotalesProyecto: horasTotalesEfectivas,
+    tramoId: null,
   };
+}
+
+/**
+ * Un item por proyecto, o uno por cada area si el proyecto tiene varias. Las horas que
+ * usa el motor en cada area son las suyas: la proyeccion de ESA area si tiene horas
+ * consumidas y avance cargados, o su presupuesto mientras no.
+ */
+function itemsDeProyecto(p: Proyecto): ItemPlanificable[] {
+  const tramos = p.tramos ?? [];
+  const base = itemDeProyecto(p);
+  if (tramos.length < 2) return [base];
+  const efectivas = tramos.map((t) => horasFinalesEstimadasDe(t) ?? t.horasPresupuestadas);
+  const total = efectivas.reduce((s, h) => s + h, 0);
+  return tramos.map((t, i) => ({
+    ...base,
+    id: idDeTramo(p.id, t.id),
+    area: t.area,
+    subarea: t.subarea,
+    horasTotales: efectivas[i]!,
+    horasPresupuestadas: t.horasPresupuestadas,
+    porcentajeAvance: t.porcentajeAvance,
+    horasConsumidas: t.horasConsumidas,
+    horasTotalesProyecto: total,
+    tramoId: t.id,
+  }));
 }
 
 function itemDeCotizacion(c: Cotizacion): ItemPlanificable {
@@ -119,6 +170,70 @@ function itemDeCotizacion(c: Cotizacion): ItemPlanificable {
     porcentajeFacturacion: null,
     facturacionModificadoEn: null,
     pausas: [],
+    proyectoId: c.id,
+    horasTotalesProyecto: c.horasTotales,
+    tramoId: null,
+  };
+}
+
+function itemsDeCotizacion(c: Cotizacion): ItemPlanificable[] {
+  const tramos = c.tramos ?? [];
+  const base = itemDeCotizacion(c);
+  if (tramos.length < 2) return [base];
+  return tramos.map((t) => ({
+    ...base,
+    id: idDeTramo(c.id, t.id),
+    area: t.area,
+    subarea: t.subarea,
+    horasTotales: t.horasTotales,
+    tramoId: t.id,
+  }));
+}
+
+/**
+ * Area (tramo) a la que aporta una asignacion cuando el proyecto o cotizacion tiene
+ * varias: la que la asignacion dice representar, o si no el area de la persona, o si
+ * tampoco coincide ninguna, la primera. La carga de la asignacion exige elegirla en ese
+ * caso, asi que el ultimo recurso solo cubre datos viejos.
+ */
+export function elegirTramo<T extends { id: string; area: string; subarea: string | null }>(
+  tramos: readonly T[],
+  asignacion: Pick<Asignacion, 'areaRepresentada' | 'subareaRepresentada'>,
+  colaborador: Pick<Colaborador, 'area' | 'subarea'> | undefined,
+): T {
+  const coincide = (area: string | null | undefined, subarea: string | null | undefined): T | undefined => {
+    if (area === null || area === undefined || area === '') return undefined;
+    return tramos.find((t) => t.area === area && t.subarea === (subarea ?? null)) ?? tramos.find((t) => t.area === area);
+  };
+  return (
+    coincide(asignacion.areaRepresentada, asignacion.subareaRepresentada) ??
+    coincide(colaborador?.area, colaborador?.subarea) ??
+    tramos[0]!
+  );
+}
+
+/**
+ * Id del item al que cuelga una asignacion: el proyecto o cotizacion tal cual, o el item
+ * de SU area si ese proyecto o cotizacion tiene varias. Lo usan el motor y el Gantt para
+ * que las dos vean lo mismo.
+ */
+export function resolutorDeItemId(
+  datos: Pick<DatosModelo, 'proyectos' | 'cotizaciones' | 'colaboradores'>,
+): (a: Asignacion) => string | null {
+  const colaboradores = new Map(datos.colaboradores.map((c) => [c.id, c]));
+  const tramosDeProyecto = new Map(
+    datos.proyectos.filter((p) => (p.tramos?.length ?? 0) >= 2).map((p) => [p.id, p.tramos!]),
+  );
+  const tramosDeCotizacion = new Map(
+    datos.cotizaciones.filter((c) => (c.tramos?.length ?? 0) >= 2).map((c) => [c.id, c.tramos!]),
+  );
+  return (a) => {
+    const padreId = a.proyectoId ?? a.cotizacionId;
+    if (padreId === null) return null;
+    const tramos: readonly { id: string; area: string; subarea: string | null }[] | undefined =
+      a.proyectoId !== null ? tramosDeProyecto.get(padreId) : tramosDeCotizacion.get(padreId);
+    if (tramos === undefined) return padreId;
+    return idDeTramo(padreId, elegirTramo(tramos, a, colaboradores.get(a.colaboradorId)).id);
   };
 }
 
@@ -138,8 +253,13 @@ export function armarEscenario(
   datos: DatosModelo,
   cotizacionesIncluidas: readonly string[] = [],
 ): Escenario {
-  const items = datos.proyectos.map(itemDeProyecto);
-  const asignaciones: Asignacion[] = [...datos.asignaciones];
+  const items = datos.proyectos.flatMap(itemsDeProyecto);
+  const itemIdDe = resolutorDeItemId(datos);
+  // Una asignacion a un proyecto con varias areas pasa a colgar del item de SU area.
+  const asignaciones: Asignacion[] = datos.asignaciones.map((a) => {
+    const itemId = itemIdDe(a);
+    return a.proyectoId === null || itemId === a.proyectoId ? a : { ...a, proyectoId: itemId };
+  });
 
   const seleccionadas = new Set(cotizacionesIncluidas);
   const incluidas: string[] = [];
@@ -147,10 +267,12 @@ export function armarEscenario(
   for (const c of datos.cotizaciones) {
     if (!seleccionadas.has(c.id)) continue;
     if (c.proyectoConvertidoId !== null) continue; // ya vive como proyecto confirmado
-    items.push(itemDeCotizacion(c));
+    items.push(...itemsDeCotizacion(c));
     incluidas.push(c.id);
     for (const a of datos.asignacionesCotizacion) {
-      if (a.cotizacionId === c.id) asignaciones.push(a);
+      if (a.cotizacionId !== c.id) continue;
+      const itemId = itemIdDe(a);
+      asignaciones.push(itemId === a.cotizacionId ? a : { ...a, cotizacionId: itemId });
     }
   }
 

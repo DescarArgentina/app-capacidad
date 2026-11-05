@@ -117,6 +117,12 @@ export interface ResultadoItem {
   facturacionModificadoEn: string | null;
   /** Historial de pausas (D32; solo proyectos, siempre vacio en cotizaciones). */
   pausas: readonly Pausa[];
+  /** Ver `ItemPlanificable.proyectoId`: el proyecto/cotizacion al que pertenece este item. */
+  proyectoId: string;
+  /** Horas totales (efectivas) del proyecto/cotizacion entero, sumando todas sus areas. */
+  horasTotalesProyecto: number;
+  /** Id del area si el item es una de varias de un proyecto; `null` si es de una sola area. */
+  tramoId: string | null;
 }
 
 export interface SemanaDeColaborador {
@@ -207,6 +213,14 @@ interface AsignacionPreparada {
   rangoDeclarado: Rango;
   /** Peso en escala 0 a 1. `null` = sin peso, o sea dedicación exclusiva (D18). */
   peso: number | null;
+  /**
+   * Horas que esta persona puede aportar como máximo a este item (tope de su parte del
+   * proyecto x horas totales). `null` = sin tope. Al alcanzarlo deja de aportar y su
+   * tiempo queda libre.
+   */
+  topeHoras: number | null;
+  /** Horas que esta asignación ya aportó en las semanas cerradas. Solo se usa con tope. */
+  consumidas: number;
 }
 
 /**
@@ -218,6 +232,8 @@ interface RegistroColaborador {
   detalle: DetalleCapacidadSemanal;
   horasPorItem: Map<string, number>;
   pesoPorItem: Map<string, number>;
+  /** Lo mismo que `horasPorItem`, pero por asignación: sirve para llevar la cuenta de los topes. */
+  horasPorAsignacion: Map<AsignacionPreparada, number>;
   horasAlPool: number;
   demandaAcumulada: number;
 }
@@ -229,6 +245,8 @@ interface EstadoItem {
   porSemana: SemanaDeItem[];
   fechaFinEstimada: ISODate | null;
   tuvoAsignacionDirecta: boolean;
+  /** Horas que le ofrecio cada semana su capacidad (no las que consumio): sirve para medir lo hecho hasta un dia puntual. */
+  ofrecidoPorSemana: Map<SemanaISO, number>;
 }
 
 /** Ventana en la que el item consume capacidad. Un proyecto terminado cierra en su fin real (D20). */
@@ -298,8 +316,18 @@ export function partesDeClavePool(clave: string): { area: string; subarea: strin
   return { area: clave.startsWith('A:') ? clave.slice(2) : clave, subarea: null };
 }
 
-function acumular(mapa: Map<string, number>, clave: string, valor: number): void {
+function acumular<K>(mapa: Map<K, number>, clave: K, valor: number): void {
   mapa.set(clave, (mapa.get(clave) ?? 0) + valor);
+}
+
+/**
+ * Horas que todavia puede aportar una asignacion antes de llegar a su tope (lo ya cerrado
+ * en semanas anteriores mas lo que lleva aportado en la semana en curso). Sin tope, no
+ * hay limite.
+ */
+function restanteDelTope(p: AsignacionPreparada, aportadoEstaSemana: ReadonlyMap<AsignacionPreparada, number>): number {
+  if (p.topeHoras === null) return Number.POSITIVE_INFINITY;
+  return p.topeHoras - p.consumidas - (aportadoEstaSemana.get(p) ?? 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -457,6 +485,7 @@ export function calcular(
       porSemana: [],
       fechaFinEstimada: null,
       tuvoAsignacionDirecta: false,
+      ofrecidoPorSemana: new Map(),
     });
   }
 
@@ -512,6 +541,7 @@ export function calcular(
       const asignaciones = asignacionesPorColaborador.get(colaborador.id) ?? [];
       const horasPorItemLocal = new Map<string, number>();
       const pesoAcumuladoPorItem = new Map<string, number>();
+      const horasPorAsignacionLocal = new Map<AsignacionPreparada, number>();
       let horasEnAsignaciones = 0;
       let horasAlPool = 0;
       let demandaAcumulada = 0;
@@ -521,7 +551,10 @@ export function calcular(
           if (!p.rangos.some((r) => dentroDeRango(dia, r))) return false;
           const estado = estados.get(p.itemId);
           // Un item que ya cubrió sus horas deja de consumir: su capacidad vuelve al pool.
-          return estado !== undefined && estado.horasRestantes > EPS;
+          if (estado === undefined || estado.horasRestantes <= EPS) return false;
+          // Lo mismo si la persona ya cubrió su parte del proyecto (tope): deja de aportar
+          // y su tiempo queda libre, igual que cuando concluye otra asignacion.
+          return restanteDelTope(p, horasPorAsignacionLocal) > EPS;
         });
 
         if (activas.length === 0) {
@@ -544,8 +577,10 @@ export function calcular(
         );
         const sumaExplicitaOriginal = explicitas.reduce((s, p) => s + (p.peso ?? 0), 0);
         const huboConcluidas = vigentesDeclaradas.length > explicitas.length;
+        // Solo se redistribuye hacia ARRIBA: si las que siguen activas ya suman 1 o mas, se queda
+        // como esta y la sobreasignacion se ve (nunca se achica un exceso real a 100 %, seccion 19).
         const factorRedistribucion =
-          huboConcluidas && sumaExplicitaOriginal > EPS ? 1 / sumaExplicitaOriginal : 1;
+          huboConcluidas && sumaExplicitaOriginal > EPS && sumaExplicitaOriginal < 1 ? 1 / sumaExplicitaOriginal : 1;
         const sumaExplicita = sumaExplicitaOriginal * factorRedistribucion;
 
         // Lo que no reservaron los pesos explícitos: se lo llevan las asignaciones sin
@@ -558,9 +593,17 @@ export function calcular(
         // (sección 7.2), nunca se recorta en silencio.
         const divisor = Math.max(1, sumaExplicita);
 
+        /** Acota las horas del dia al tope de la asignacion; lo que no aporta vuelve al pool. */
+        const acotarAlTope = (p: AsignacionPreparada, pedidas: number): number => {
+          const horas = Math.min(pedidas, Math.max(0, restanteDelTope(p, horasPorAsignacionLocal)));
+          horasAlPool += pedidas - horas;
+          acumular(horasPorAsignacionLocal, p, horas);
+          return horas;
+        };
+
         for (const p of explicitas) {
           const pesoEfectivo = (p.peso ?? 0) * factorRedistribucion;
-          const horas = (porDia * pesoEfectivo) / divisor;
+          const horas = acotarAlTope(p, (porDia * pesoEfectivo) / divisor);
           acumular(horasPorItemLocal, p.itemId, horas);
           acumular(pesoAcumuladoPorItem, p.itemId, pesoEfectivo);
           horasEnAsignaciones += horas;
@@ -570,7 +613,7 @@ export function calcular(
         if (sinPeso.length > 0) {
           const pesoCadaUna = remanente / sinPeso.length;
           for (const p of sinPeso) {
-            const horas = (porDia * pesoCadaUna) / divisor;
+            const horas = acotarAlTope(p, (porDia * pesoCadaUna) / divisor);
             acumular(horasPorItemLocal, p.itemId, horas);
             acumular(pesoAcumuladoPorItem, p.itemId, pesoCadaUna);
             horasEnAsignaciones += horas;
@@ -597,6 +640,7 @@ export function calcular(
         detalle,
         horasPorItem: horasPorItemLocal,
         pesoPorItem: pesoAcumuladoPorItem,
+        horasPorAsignacion: horasPorAsignacionLocal,
         horasAlPool,
         demandaAcumulada,
       });
@@ -635,6 +679,24 @@ export function calcular(
         if (ajustado > EPS) horasPorItemAjustado[itemId] = ajustado;
         horasConsumidas += ajustado;
         horasNoConsumidas += horas - ajustado;
+      }
+
+      // Cuenta de los topes: lo que cada asignacion con tope aporto de verdad esta semana.
+      for (const [p, horas] of registro.horasPorAsignacion) {
+        if (p.topeHoras === null) continue;
+        const pedidas = directasPedidas.get(p.itemId) ?? 0;
+        const usadas = directasAplicadas.get(p.itemId) ?? 0;
+        p.consumidas += pedidas <= EPS ? 0 : horas * (usadas / pedidas);
+      }
+
+      // El tiempo que el item ya no necesito (porque termino a mitad de semana) vuelve al pool del area
+      // de la persona desde el dia siguiente: queda disponible para los items sin asignacion directa.
+      if (horasNoConsumidas > EPS) {
+        acumular(
+          poolDisponible,
+          clavePoolDeColaborador(registro.colaborador.area, registro.colaborador.subarea),
+          horasNoConsumidas,
+        );
       }
 
       const nDias = registro.detalle.diasActivos.length;
@@ -698,6 +760,7 @@ export function calcular(
 
       const previo = acumuladoPrevio.get(estado.item.id) ?? 0;
       const totalSemana = estado.horasAsignadas - previo;
+      estado.ofrecidoPorSemana.set(semana, ofrecidoPorItem.get(estado.item.id) ?? totalSemana);
       estado.porSemana.push({
         semana,
         horasDirectas: directasAplicadas.get(estado.item.id) ?? 0,
@@ -819,7 +882,19 @@ function prepararAsignaciones(
     const rangoDeclarado = interseccion(rangoAsignacion, { desde: item.fechaInicio, hasta: null });
 
     const peso = resolverPeso(asignacion, item, rangos, semanas, horasPorDia, avisos);
-    preparadas.push({ itemId, colaboradorId: asignacion.colaboradorId, rangos, rangoDeclarado, peso });
+    // La parte del proyecto, en % (sobre las horas totales de hoy) o en horas fijas.
+    const topePorcentaje = asignacion.topePorcentajeProyecto ?? null;
+    const topeHoras =
+      asignacion.topeHorasProyecto ?? (topePorcentaje === null ? null : topePorcentaje * item.horasTotalesProyecto);
+    preparadas.push({
+      itemId,
+      colaboradorId: asignacion.colaboradorId,
+      rangos,
+      rangoDeclarado,
+      peso,
+      topeHoras,
+      consumidas: 0,
+    });
   }
 
   return preparadas;
@@ -833,9 +908,15 @@ function resolverPeso(
   horasPorDia: (colaboradorId: string, semana: SemanaISO) => number,
   avisos: string[],
 ): number | null {
-  if (asignacion.modo === 'porcentaje') return asignacion.pesoDedicacion;
+  // Porcentaje de la persona: es el peso tal cual. Porcentaje del PROYECTO: se pasa a
+  // horas sobre las horas totales del proyecto entero y de ahi se trata como horas.
+  const porcentajeDelProyecto =
+    asignacion.modo === 'porcentaje' && asignacion.porcentajeSobre === 'proyecto' && asignacion.pesoDedicacion !== null;
+  if (asignacion.modo === 'porcentaje' && !porcentajeDelProyecto) return asignacion.pesoDedicacion;
 
-  const horas = asignacion.horasAsignadas ?? 0;
+  const horas = porcentajeDelProyecto
+    ? asignacion.pesoDedicacion! * item.horasTotalesProyecto
+    : (asignacion.horasAsignadas ?? 0);
   const disponible = capacidadEnRango(asignacion.colaboradorId, rangos, semanas, horasPorDia);
   if (disponible <= EPS) {
     avisos.push(
@@ -1043,13 +1124,18 @@ function armarResultadoItem(estado: EstadoItem): ResultadoItem {
     porcentajeFacturacion: item.porcentajeFacturacion,
     facturacionModificadoEn: item.facturacionModificadoEn,
     pausas: item.pausas,
+    proyectoId: item.proyectoId,
+    horasTotalesProyecto: item.horasTotalesProyecto,
+    tramoId: item.tramoId,
   };
 }
 
 /**
  * Horas acumuladas al cierre de un día exacto. La semana en la que cae la fecha se
  * prorratea por sus días hábiles hasta ese día, así un deadline que cae martes solo
- * cuenta lo que se logra hasta ese martes (sección 10).
+ * cuenta lo que se logra hasta ese martes (sección 10). Se reparte lo que la capacidad
+ * OFRECIA por dia (no lo consumido): un item que necesita 19 h y arranca el lunes con 9 h
+ * por dia lleva 18 h hechas el martes, aunque la semana le haya dado solo 19 h en total.
  */
 function acumuladoHasta(estado: EstadoItem, fecha: ISODate): number {
   let total = 0;
@@ -1063,7 +1149,8 @@ function acumuladoHasta(estado: EstadoItem, fecha: ISODate): number {
     const diasHastaFecha = diasHabilesDeSemanaEn(s.semana, { desde: null, hasta: fecha }).length;
     const diasDeLaSemana = diasHabilesActivosDeSemana(s.semana, estado.item).length;
     const fraccion = diasDeLaSemana === 0 ? 0 : Math.min(1, diasHastaFecha / diasDeLaSemana);
-    total += s.horasTotales * fraccion;
+    const ofrecido = estado.ofrecidoPorSemana.get(s.semana) ?? s.horasTotales;
+    total += Math.min(s.horasTotales, ofrecido * fraccion);
   }
   return total;
 }

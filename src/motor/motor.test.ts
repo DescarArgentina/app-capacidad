@@ -126,7 +126,7 @@ describe('prueba de consistencia obligatoria (secciones 4 y 24.3)', () => {
         fechaInicio: W1,
         fechaDeadline: null,
         pesoPrioridad: 40,
-        estado: 'Cotizada',
+        estado: 'Activo',
         observaciones: null,
         proyectoConvertidoId: null,
       } satisfies Cotizacion,
@@ -418,7 +418,7 @@ describe('sobreasignacion en un escenario con cotizacion (seccion 7.2)', () => {
         {
           id: 'c1', nombre: 'Cotizacion', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Activo', observaciones: null, proyectoConvertidoId: null,
         },
       ],
       asignacionesCotizacion: [
@@ -958,7 +958,7 @@ describe('agregado semanal', () => {
         {
           id: 'c1', nombre: 'Cotizacion', numeroPresupuesto: null, cliente: null, area: 'Simulacion', subarea: 'Procesos',
           horasTotales: 4500, fechaInicio: W1, fechaDeadline: null, pesoPrioridad: null,
-          estado: 'Cotizada', observaciones: null, proyectoConvertidoId: null,
+          estado: 'Activo', observaciones: null, proyectoConvertidoId: null,
         },
       ],
       asignacionesCotizacion: [

@@ -82,8 +82,10 @@ export function cotizacion(id: string, over: Partial<Cotizacion> = {}): Cotizaci
     fechaInicio: W1,
     fechaDeadline: null,
     pesoPrioridad: null,
-    estado: 'Cotizada',
+    estado: 'Activo',
     observaciones: null,
+    idHubspot: null,
+    fechaCotizada: null,
     proyectoConvertidoId: null,
     ...over,
   };

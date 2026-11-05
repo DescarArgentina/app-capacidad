@@ -1,5 +1,7 @@
 /** Cliente del panel de carga y edición (sección 21). */
 
+import type { AnalisisAusencias, DecisionGrupo, ResultadoImportacionAusencias } from '../../servidor/importarAusencias';
+import { formatearMensaje } from '../formato';
 import { encabezadoUsuario } from '../usuario';
 import type {
   AreaListada,
@@ -60,7 +62,8 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
     } catch {
       // Respuesta no JSON: queda el detalle del estado HTTP.
     }
-    throw new ErrorServidor(mensaje, errores);
+    // Fechas dd/mm/aaaa y decimales con coma, aunque el servidor las arme en ISO / con punto.
+    throw new ErrorServidor(formatearMensaje(mensaje), errores.map(formatearMensaje));
   }
   return (await respuesta.json()) as T;
 }
@@ -112,12 +115,20 @@ export const actualizarAusencia = (
   id: string,
   entrada: EntradaAusencia & { modificadoEn?: string | null },
 ) => enviar<unknown>(`/api/datos/ausencias/${id}`, 'PUT', entrada);
-export const crearAusenciasEnLote = (entrada: {
+/** El resultado de una carga en lote, con los motivos de lo omitido ya en formato de pantalla. */
+const conOmitidasLegibles = (r: { creadas: number; omitidas: string[] }): { creadas: number; omitidas: string[] } => ({
+  ...r,
+  omitidas: r.omitidas.map(formatearMensaje),
+});
+export const crearAusenciasEnLote = async (entrada: {
   colaboradorIds: string[];
   fecha: string;
   horasPorTipo: Record<string, number>;
   horasExtra: number;
-}) => enviar<{ creadas: number; omitidas: string[] }>('/api/datos/ausencias/lote', 'POST', entrada);
+}) =>
+  conOmitidasLegibles(
+    await enviar<{ creadas: number; omitidas: string[] }>('/api/datos/ausencias/lote', 'POST', entrada),
+  );
 export const borrarAusencia = (id: string) => enviar<unknown>(`/api/datos/ausencias/${id}`, 'DELETE');
 
 // ------------------------------------------------------------ excepciones
@@ -145,20 +156,28 @@ export const reanudarProyecto = (id: string, fechaHasta: string) =>
 export const borrarProyecto = (id: string) => enviar<unknown>(`/api/datos/proyectos/${id}`, 'DELETE');
 
 // ------------------------------------------------------------ asignaciones
-export const crearAsignacion = (entrada: EntradaAsignacion & { hoy?: string }) =>
-  enviar<{ id: string; avisos: string[] }>('/api/datos/asignaciones', 'POST', entrada);
-export const actualizarAsignacion = (
+/** Los avisos que devuelve el servidor al guardar una asignacion, ya en formato de pantalla. */
+const conAvisosLegibles = (r: { id: string; avisos: string[] }): { id: string; avisos: string[] } => ({
+  ...r,
+  avisos: r.avisos.map(formatearMensaje),
+});
+export const crearAsignacion = async (entrada: EntradaAsignacion & { hoy?: string }) =>
+  conAvisosLegibles(await enviar<{ id: string; avisos: string[] }>('/api/datos/asignaciones', 'POST', entrada));
+export const actualizarAsignacion = async (
   id: string,
   entrada: EntradaAsignacion & { hoy?: string; modificadoEn?: string | null },
-) => enviar<{ id: string; avisos: string[] }>(`/api/datos/asignaciones/${id}`, 'PUT', entrada);
+) => conAvisosLegibles(await enviar<{ id: string; avisos: string[] }>(`/api/datos/asignaciones/${id}`, 'PUT', entrada));
 export const borrarAsignacion = (id: string) =>
   enviar<unknown>(`/api/datos/asignaciones/${id}`, 'DELETE');
-export const crearAsignacionesEnLote = (entrada: {
+export const crearAsignacionesEnLote = async (entrada: {
   proyectoId: string;
   colaboradorIds: string[];
   fechaDesde: string;
   hoy?: string;
-}) => enviar<{ creadas: number; omitidas: string[] }>('/api/datos/asignaciones/lote-proyecto', 'POST', entrada);
+}) =>
+  conOmitidasLegibles(
+    await enviar<{ creadas: number; omitidas: string[] }>('/api/datos/asignaciones/lote-proyecto', 'POST', entrada),
+  );
 
 // ------------------------------------------------------------ cotizaciones
 export const crearCotizacion = (entrada: EntradaCotizacion) =>
@@ -178,7 +197,52 @@ export const actualizarParametro = (
   cambios: { valor?: number; descripcion?: string | null; modificadoEn?: string | null },
 ) => enviar<unknown>(`/api/datos/parametros/${clave}`, 'PUT', cambios);
 
+// ----------------------------------------------- importacion de ausencias desde Excel
+async function errorDeRespuesta(respuesta: Response): Promise<ErrorServidor> {
+  let mensaje = `${respuesta.status} ${respuesta.statusText}`;
+  let errores: string[] = [];
+  try {
+    const cuerpo = (await respuesta.json()) as { error?: string; errores?: string[] };
+    if (typeof cuerpo.error === 'string') mensaje = cuerpo.error;
+    if (Array.isArray(cuerpo.errores)) errores = cuerpo.errores;
+  } catch {
+    // La respuesta no era JSON: queda el detalle del estado HTTP.
+  }
+  return new ErrorServidor(formatearMensaje(mensaje), errores.map(formatearMensaje));
+}
+
+/** Baja el Excel vacio, con los encabezados exactos, para completarlo. */
+export async function descargarPlantillaAusencias(): Promise<void> {
+  const respuesta = await fetch('/api/datos/ausencias/plantilla', { headers: encabezadoUsuario() });
+  if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
+  const url = URL.createObjectURL(await respuesta.blob());
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = 'Plantilla Ausencias y Horas Extra.xlsx';
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** Sube el Excel y devuelve la vista previa (no guarda nada). */
+export async function analizarExcelDeAusencias(archivo: File): Promise<AnalisisAusencias> {
+  const respuesta = await fetch('/api/datos/ausencias/importar/analizar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', ...encabezadoUsuario() },
+    body: await archivo.arrayBuffer(),
+  });
+  if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
+  return (await respuesta.json()) as AnalisisAusencias;
+}
+
+export const confirmarImportacionDeAusencias = (decisiones: DecisionGrupo[]) =>
+  enviar<ResultadoImportacionAusencias>('/api/datos/ausencias/importar/confirmar', 'POST', { decisiones });
+
 export type {
+  AnalisisAusencias,
+  DecisionGrupo,
+  ResultadoImportacionAusencias,
   AreaListada,
   AsignacionListada,
   AusenciaListada,

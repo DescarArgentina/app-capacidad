@@ -17,7 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 
 import { claveSubarea, type EstadoGantt, type FilaSoloPool, type FiltroGantt } from '../motor/vistas';
 import { traerVistaGantt, type Contexto, type RespuestaGantt } from './api';
-import { formatearFecha } from './formato';
+import { etiquetaArea, formatearFecha, formatearNumero } from './formato';
 import { subareasFiltradas } from './opcionesFiltradas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { useAutoRefresh } from './useAutoRefresh';
@@ -54,10 +54,7 @@ function ChipSoloPool({ item }: { item: FilaSoloPool }) {
       {item.nombre}
       <div className="solo-pool-tooltip" role="tooltip">
         <div className="titulo">{item.nombre}</div>
-        <div className="subtitulo">
-          {item.area}
-          {item.subarea !== null ? ` / ${item.subarea}` : ''}
-        </div>
+        <div className="subtitulo">{etiquetaArea(item.area, item.subarea)}</div>
 
         <div className="grupo">Aporta al pool esta semana</div>
         {item.contribuyentes.length === 0 ? (
@@ -79,7 +76,7 @@ function ChipSoloPool({ item }: { item: FilaSoloPool }) {
               {item.proyectos.map((p) => (
                 <li key={p.itemId}>
                   <span>{p.nombre}</span>
-                  <span className="horas">{p.horas.toFixed(1)} h</span>
+                  <span className="horas">{formatearNumero(p.horas)} h</span>
                 </li>
               ))}
             </ul>

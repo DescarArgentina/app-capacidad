@@ -238,6 +238,11 @@ CREATE TABLE IF NOT EXISTS cotizacion (
   peso_prioridad          REAL CHECK (peso_prioridad IS NULL OR peso_prioridad >= 0),
   estado                  TEXT NOT NULL REFERENCES estado_cotizacion(nombre),
   observaciones           TEXT,
+  -- ID de HubSpot: solo digitos, opcional y unico entre cotizaciones (el indice unico
+  -- se crea en db.ts, despues de asegurar que la columna exista en bases viejas).
+  id_hubspot              TEXT,
+  -- Solo registro: no participa de ningun calculo.
+  fecha_cotizada          TEXT,
   proyecto_convertido_id  TEXT REFERENCES proyecto(id),
   creado_por              TEXT NOT NULL REFERENCES usuario(id),
   creado_en               TEXT NOT NULL,
@@ -271,6 +276,21 @@ CREATE TABLE IF NOT EXISTS asignacion (
   horas_asignadas   REAL CHECK (horas_asignadas IS NULL OR horas_asignadas > 0),
   -- Marca de trazabilidad: la fecha no venía en el origen y se derivó (D19).
   fecha_derivada    INTEGER NOT NULL DEFAULT 0 CHECK (fecha_derivada IN (0, 1)),
+  -- Con modo 'porcentaje': 'persona' = % de la capacidad de la persona (lo de siempre);
+  -- 'proyecto' = % de las horas totales del proyecto (o cotizacion).
+  porcentaje_sobre  TEXT NOT NULL DEFAULT 'persona' CHECK (porcentaje_sobre IN ('persona', 'proyecto')),
+  -- Tope de la parte del proyecto (o cotizacion) que le toca a la persona, en escala 0 a 1
+  -- de las horas totales. Convive con la dedicacion de la persona. NULL = sin tope.
+  tope_porcentaje_proyecto REAL CHECK (tope_porcentaje_proyecto IS NULL OR (tope_porcentaje_proyecto > 0 AND tope_porcentaje_proyecto <= 1)),
+  -- Lo mismo, pero en horas fijas del proyecto. Una u otra (se valida al guardar).
+  tope_horas_proyecto REAL CHECK (tope_horas_proyecto IS NULL OR tope_horas_proyecto > 0),
+  -- 1 = la asignacion se guardo con el formulario que tiene las dos formas de carga (Persona -> Proyecto
+  -- y Proyecto -> Persona). 0 = quedo como se cargaba antes: se marca en pantalla hasta que se actualice.
+  formato_nuevo INTEGER NOT NULL DEFAULT 0 CHECK (formato_nuevo IN (0, 1)),
+  -- Area que "representa" la persona en un proyecto con varias areas (aporta su capacidad
+  -- a ese tramo). NULL = la de la propia persona.
+  area_representada_id    TEXT REFERENCES area(id),
+  subarea_representada_id TEXT REFERENCES subarea(id),
   creado_por        TEXT NOT NULL REFERENCES usuario(id),
   creado_en         TEXT NOT NULL,
   modificado_por    TEXT REFERENCES usuario(id),
@@ -290,6 +310,39 @@ CREATE INDEX IF NOT EXISTS ix_asignacion_proyecto ON asignacion(proyecto_id);
 CREATE INDEX IF NOT EXISTS ix_asignacion_cotizacion ON asignacion(cotizacion_id);
 
 -- --------------------------------------------------------------------------
+-- Proyectos y cotizaciones con VARIAS areas. Un proyecto de una sola area (todos los de
+-- siempre) no tiene filas aca: vale proyecto.area_id / subarea_id y su seguimiento. Con
+-- 2 o mas areas, estas filas son las areas (con sus horas y su seguimiento propio) y
+-- proyecto.area_id es la primera, proyecto.horas_totales la suma de todas.
+-- --------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS proyecto_area (
+  id                    TEXT PRIMARY KEY,
+  proyecto_id           TEXT NOT NULL REFERENCES proyecto(id) ON DELETE CASCADE,
+  area_id               TEXT NOT NULL REFERENCES area(id),
+  subarea_id            TEXT REFERENCES subarea(id),
+  horas_presupuestadas  REAL NOT NULL CHECK (horas_presupuestadas > 0),
+  porcentaje_avance     REAL CHECK (porcentaje_avance IS NULL OR porcentaje_avance >= 0),
+  horas_consumidas      REAL CHECK (horas_consumidas IS NULL OR horas_consumidas >= 0),
+  orden                 INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_proyecto_area
+  ON proyecto_area(proyecto_id, area_id, COALESCE(subarea_id, ''));
+
+CREATE TABLE IF NOT EXISTS cotizacion_area (
+  id                TEXT PRIMARY KEY,
+  cotizacion_id     TEXT NOT NULL REFERENCES cotizacion(id) ON DELETE CASCADE,
+  area_id           TEXT NOT NULL REFERENCES area(id),
+  subarea_id        TEXT REFERENCES subarea(id),
+  horas_totales     REAL NOT NULL CHECK (horas_totales > 0),
+  orden             INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_cotizacion_area
+  ON cotizacion_area(cotizacion_id, area_id, COALESCE(subarea_id, ''));
+
+-- --------------------------------------------------------------------------
 -- Parámetros generales del modelo (sección 21)
 -- --------------------------------------------------------------------------
 
@@ -301,4 +354,16 @@ CREATE TABLE IF NOT EXISTS parametro (
   creado_en       TEXT NOT NULL,
   modificado_por  TEXT REFERENCES usuario(id),
   modificado_en   TEXT
+);
+
+-- --------------------------------------------------------------------------
+-- Informe semanal automatico: un registro por cada lunes ya generado, con la foto de
+-- los indicadores de ese momento (para comparar con la semana siguiente).
+-- --------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS informe_semanal (
+  lunes        TEXT PRIMARY KEY,
+  generado_en  TEXT NOT NULL,
+  archivos     TEXT NOT NULL,
+  foto         TEXT NOT NULL
 );

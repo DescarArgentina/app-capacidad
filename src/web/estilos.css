@@ -1030,6 +1030,14 @@ td.celda-editable input {
   margin-top: 2px;
 }
 
+.ok-celda {
+  color: var(--gantt-en-plazo);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: normal;
+  margin-top: 2px;
+}
+
 /* A pedido del usuario: los numeros de esta tabla van centrados (no a la derecha como
    el resto de las tablas de la app). Proyecto/Area/Estado siguen alineados a la
    izquierda porque fijan su propio `text-align: left` inline. */
@@ -1397,4 +1405,163 @@ table.datos .fila-total td {
   flex: 1;
   border: none;
   width: 100%;
+}
+
+/* ----------------------------------------------- editor de areas (varias areas) */
+
+.editor-areas-filas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor-areas-fila {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.editor-areas-fila {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.editor-areas-fila.con-horas {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+
+/* En pantallas anchas solo la primera fila lleva etiquetas (las demas las repetirian);
+   en las angostas, donde los campos se acomodan en varios renglones, se muestran todas. */
+@media (min-width: 900px) {
+  .editor-areas-fila.con-horas {
+    grid-template-columns: minmax(170px, 1.4fr) minmax(170px, 1.4fr) minmax(90px, 0.7fr) minmax(90px, 0.7fr) auto;
+  }
+  .editor-areas-fila + .editor-areas-fila .campo > label {
+    display: none;
+  }
+}
+
+.editor-areas-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.suma-ok {
+  color: var(--gantt-en-plazo);
+  font-weight: 600;
+}
+
+.suma-mal {
+  color: var(--alerta);
+  font-weight: 600;
+}
+
+/* Celda con varias areas (una por renglon, y el texto se ajusta si no entra). */
+td.celda-areas {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------- pestaña Cotizaciones (7.2, 12, 16) */
+
+/* Alerta visual de sobreasignacion (seccion 7.2): una por persona, bien marcada. */
+.alertas-sobreasignacion {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 16px 14px;
+}
+
+.alerta-sobreasignacion {
+  background: var(--alerta-fondo);
+  border: 1px solid #f0c8c0;
+  border-left: 6px solid var(--alerta);
+  border-radius: var(--radio);
+  padding: 10px 14px;
+  color: var(--texto);
+}
+
+.alerta-sobreasignacion .titulo {
+  color: var(--alerta);
+  font-size: 18.5px;
+  font-weight: 700;
+}
+
+.alerta-sobreasignacion .detalle {
+  color: var(--texto-suave);
+  font-size: 15.5px;
+  margin-top: 2px;
+}
+
+.alerta-sobreasignacion ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 16px;
+}
+
+.alerta-sobreasignacion li + li {
+  margin-top: 3px;
+}
+
+/* La que ya existia sin ninguna cotizacion: mismo formato, mas discreta. */
+.alerta-sobreasignacion.previa {
+  background: #fdf3e6;
+  border-color: #f2dcbd;
+  border-left-color: #c8841f;
+}
+
+.alerta-sobreasignacion.previa .titulo {
+  color: #9a5b12;
+}
+
+.marca-sobreasignado {
+  display: inline-block;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 2px 7px;
+  background: var(--alerta-fondo);
+  color: var(--alerta);
+  border: 1px solid #f0c8c0;
+  white-space: nowrap;
+}
+
+.marca-sin-exceso {
+  display: inline-block;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 4px;
+  padding: 2px 7px;
+  background: #e8f3ec;
+  color: #2c6e49;
+  border: 1px solid #c5e2d1;
+  white-space: nowrap;
+}
+
+.subtitulo-panel {
+  padding: 0 16px;
+  margin: 10px 0;
+  color: var(--texto-suave);
+  font-size: 16.5px;
+}
+
+table.datos td.sobre,
+table.datos td.faltan {
+  color: var(--alerta);
+  font-weight: 600;
+}
+
+table.datos td.subtexto-celda,
+table.datos .subtexto {
+  color: var(--texto-tenue);
+  font-size: 14.5px;
+}
+
+/* Tabla del factor estacional auditable: la subarea se lee como hija de su area. */
+table.datos tr.factor-sin-historia td {
+  color: var(--texto-tenue);
 }

@@ -6,17 +6,24 @@
 import type { AlertaSobreasignacion } from '../motor/motor';
 import type { Parametros } from '../motor/tipos';
 import type { CambiosSeguimientoProyecto } from '../servidor/crud';
+import { formatearMensaje } from './formato';
 import { encabezadoUsuario } from './usuario';
 import type {
+  AlertasSobreasignacion,
+  DeficitCotizaciones,
+  FilaAuditoriaFactor,
   FilaCotizacion,
   FilaDetalleProyecto,
   FilaGantt,
+  FilaImpactoArea,
+  FilaImpactoColaborador,
   FilaImpactoProyecto,
   FilaPivotFactor,
   FilaSoloPool,
   FiltroGantt,
   FiltroVista,
   OpcionesDeFiltro,
+  PeriodoDeCotizaciones,
   ResumenSemanal,
   ResumenTrimestral,
 } from '../motor/vistas';
@@ -72,7 +79,8 @@ async function pedir<T>(ruta: string, opciones?: RequestInit): Promise<T> {
     } catch {
       // La respuesta no era JSON: se queda el detalle del estado HTTP.
     }
-    throw new Error(detalle);
+    // Fechas dd/mm/aaaa y decimales con coma, aunque el servidor las arme en ISO / con punto.
+    throw new Error(formatearMensaje(detalle));
   }
   return (await respuesta.json()) as T;
 }
@@ -110,6 +118,33 @@ export function traerAuditoria(): Promise<FilaAuditoria[]> {
   return pedir<FilaAuditoria[]>('/api/auditoria');
 }
 
+export type FormatoInforme = 'pdf' | 'xlsx';
+
+/** Pide el informe completo al servidor y lo baja como archivo (formato a elegir). */
+export async function descargarInforme(formato: FormatoInforme): Promise<string> {
+  const respuesta = await fetch(`/api/informe/exportar?formato=${formato}`, { headers: encabezadoUsuario() });
+  if (!respuesta.ok) {
+    let detalle = `${respuesta.status} ${respuesta.statusText}`;
+    try {
+      const cuerpo = (await respuesta.json()) as { error?: string };
+      if (typeof cuerpo.error === 'string') detalle = cuerpo.error;
+    } catch {
+      // La respuesta no era JSON: se queda el detalle del estado HTTP.
+    }
+    throw new Error(detalle);
+  }
+  const nombre = /filename="([^"]+)"/.exec(respuesta.headers.get('Content-Disposition') ?? '')?.[1] ?? `Informe.${formato}`;
+  const url = URL.createObjectURL(await respuesta.blob());
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
+  return nombre;
+}
+
 export function traerVistaSemanal(args: {
   filtro: FiltroVista;
   cotizacionesIncluidas: string[];
@@ -126,6 +161,9 @@ export function traerVistaSemanal(args: {
 export interface RespuestaProyectos {
   semanaActual: string;
   proyectos: FilaDetalleProyecto[];
+  totalProyectosSinFiltrar: number;
+  /** Factor estacional por area / subarea y trimestre, con su base historica (secciones 9 y 20.2). */
+  factoresEstacionales: FilaAuditoriaFactor[];
 }
 
 export function traerVistaProyectos(args: {
@@ -152,6 +190,7 @@ export function actualizarSeguimientoProyecto(
 
 export interface RespuestaTrimestral extends ResumenTrimestral {
   factorEstacionalPorArea: FilaPivotFactor[];
+  factoresEstacionales: FilaAuditoriaFactor[];
 }
 
 export function traerVistaTrimestral(args: {
@@ -185,6 +224,15 @@ export interface RespuestaCotizaciones {
   semanal: ResumenSemanal;
   impactoProyectos: FilaImpactoProyecto[];
   alertasSobreasignacion: AlertaSobreasignacion[];
+  /** Las mismas alertas, agrupadas por persona y por periodo (seccion 7.2). */
+  alertasPorColaborador: AlertasSobreasignacion;
+  /** Avisos del motor que aparecen por incorporar las cotizaciones. */
+  avisos: string[];
+  impactoColaboradores: FilaImpactoColaborador[];
+  impactoAreas: FilaImpactoArea[];
+  deficit: DeficitCotizaciones;
+  /** Semanas en que estan activas las cotizaciones tildadas; `null` si no hay ninguna. */
+  periodoCotizaciones: PeriodoDeCotizaciones | null;
 }
 
 export function traerVistaCotizaciones(args: {

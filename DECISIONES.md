@@ -547,6 +547,260 @@ subárea), no por persona individual — no hay un cálculo previo que se pueda 
   nuevo). `/api/vista/gantt` devuelve este listado junto a `filas`, ya filtrado por Área/Subárea
   igual que el resto de la vista.
 
+## D37 — Estados de cotización, ID HubSpot y fecha cotizada (a pedido explícito del usuario, 2026-11-03)
+
+Ningún cambio toca el motor ni el cálculo: el estado, el ID y la fecha son datos de registro.
+
+- **Estados:** pasan de 8 a 3 — `Activo`, `Inactivo` y `Proyecto en curso`. `Proyecto en curso` lo
+  pone solo la conversión a proyecto (no se elige a mano, ni al crear ni al editar) y la reversión
+  de la conversión devuelve la cotización a `Activo`. Una cotización convertida queda como historial
+  y no se puede editar como cotización (el servidor lo rechaza; la pantalla la muestra en solo
+  lectura, con el botón de revertir).
+- **Pestaña Cotizaciones (Tablero):** lista solo las `Activo` y ya no muestra la columna Estado. Una
+  cotización `Inactivo` o `Proyecto en curso` queda fuera de la lista y por lo tanto no puede tildarse
+  ni entra en el escenario con cotización (el servidor además descarta cualquier id tildado que ya no esté Activo).
+- **Datos → Cotizaciones:** es el historial completo, con filtro por estado y buscador por cualquier
+  atributo (nombre, cliente, área, subárea, ID HubSpot, N° de presupuesto, estado, observaciones).
+- **Migración de lo existente** (idempotente, al abrir la base): convertida → `Proyecto en curso`;
+  `Rechazada` y `Cancelada` → `Inactivo`; cualquier otro estado viejo (Borrador, En análisis,
+  Cotizada, Probable, Aprobada) → `Activo`. Los 8 estados viejos se retiran de la lista. **Supuesto
+  mío, a confirmar:** que `Rechazada`/`Cancelada` deben pasar a `Inactivo` (el usuario no lo definió
+  explícitamente).
+- **ID HubSpot:** solo dígitos, opcional y **único** entre cotizaciones (índice único en la base más
+  validación en el servidor). El formulario avisa en vivo si el número ya existe y a qué cotización
+  pertenece, y no deja guardar el repetido.
+- **Fecha cotizada:** campo de solo registro, editable desde Datos → Cotizaciones. No participa de
+  ningún cálculo.
+- Una asignación a una cotización `Inactivo` ya no se puede cargar (los estados terminales no se
+  ofrecen en el formulario de asignaciones, igual que antes con Rechazada/Cancelada).
+
+## D38 — Varios colaboradores a la vez en un proyecto nuevo: dedicación vacía (a pedido explícito del usuario, 2026-11-03)
+
+Antes, al elegir varios colaboradores en el alta de un proyecto, cada uno recibía `1/N` de
+dedicación. Como el peso es **por persona sobre su propia capacidad** (D18), eso hacía que cada
+persona aportara solo `1/N` de su tiempo. Ahora cada asignación se crea con **dedicación vacía**
+(exclusiva, D18): sin porcentaje, y el motor reparte entre sus proyectos como siempre.
+
+## D39 — Informe de toda la app, semanal automático y a pedido (a pedido explícito del usuario, 2026-11-03)
+
+- **Botón en Auditoría:** exporta el informe en PDF, Word o Excel a elección (`/api/informe/exportar`).
+- **Automático:** todos los lunes a las 8:30 el servidor guarda un PDF y un Excel en la carpeta
+  `carpetaInformes` de `config.json` (nombre: `Analisis Capacidad Semanal_AAAA-MM-DD`, con la fecha en
+  que se generó). Si el servidor estaba apagado a esa hora, lo genera apenas arranca y sin avisar,
+  con la fecha del día en que se generó. Si no se puede escribir en la carpeta, no registra la semana
+  y reintenta a los 10 minutos. Sin `carpetaInformes` configurada no hace nada.
+- **Contenido:** cambios significativos, los tres resúmenes del Tablero (semanal, por proyecto,
+  trimestral) y las tablas de Datos (proyectos, asignaciones, cotizaciones, colaboradores). Solo lee:
+  no recalcula nada, usa las mismas capas de vistas que las pantallas (sección 24.5).
+- **Cambios significativos** (contra el último informe semanal guardado; una exportación a pedido
+  compara pero no guarda): eficiencia de un proyecto ±10 puntos; horas presupuestadas o estimadas
+  ±50 h; fecha estimada de fin ±14 días (o pasar a/desde "no llega"); ocupación de un área ±5 puntos;
+  y proyectos nuevos, pausados o cerrados. El primer informe no tiene con qué comparar y lo avisa.
+- **Supuesto mío, a confirmar:** "ocupación de un área" se mide sobre todo el horizonte calculado
+  (capacidad y horas ocupadas de las personas de esa área), la misma cifra que da el filtro de Área
+  del resumen semanal.
+
+## D40 — Proyectos y cotizaciones con varias áreas (a pedido explícito del usuario, 2026-11-04)
+
+El motor sigue siendo uno solo y el algoritmo no cambió: cada **área (o subárea) de un proyecto con
+varias áreas es un item propio del motor**, con sus horas y su pool (D12), como si fuera un proyecto
+chico; todas comparten fechas, prioridad y pausas. Un proyecto de una sola área (todos los de antes)
+no tiene ninguna fila nueva y da **exactamente** el mismo resultado: se comparó el programa anterior
+contra el nuevo sobre los datos reales (items, colaboradores, resúmenes semanal y trimestral,
+detalle con 7 filtros distintos, Gantt, cotizaciones e impacto): 35 bloques idénticos.
+
+- **Reglas confirmadas por el usuario:** las horas de las áreas suman siempre las horas del proyecto
+  (se pueden cargar como horas o como % del total); cada área reparte lo que tiene libre su propia área;
+  el proyecto termina cuando termina su última área; los proyectos existentes siguen con su área y se
+  les puede agregar otras editándolos.
+- **Horas del motor por área:** las estimadas de esa área (consumidas × 100 / avance) si tiene ambos
+  datos cargados, o su presupuesto si no. **El proyecto suma las de cada área** (ejemplo del usuario:
+  Diseño 600 h al 10 % con 100 h consumidas = 1.000 h; Simulación 400 h al 100 % = 400 h; total 1.400 h;
+  eficiencia = 1.000 / 1.400 = 71,4 %). El **% de avance** del proyecto es el promedio ponderado por el
+  presupuesto de cada área (en el ejemplo: 46 %). Un área sin avance cargado cuenta como 0 % en ese
+  promedio (**supuesto mío**).
+- **Detalle por proyecto:** sin filtro de Área, una fila con las áreas sumadas; con un Área filtrada, solo
+  su parte (presupuestadas, consumidas, avance, eficiencia). La columna Área lista todas y el texto se
+  ajusta. Doble click: con un área filtrada se edita solo esa; sin filtro se edita el proyecto entero y
+  se avisa antes de guardar (el avance se aplica igual a todas las áreas, las consumidas se reparten según
+  el presupuesto de cada una, las presupuestadas se escalan en proporción — **definición mía** de qué
+  significa editar "el proyecto entero"; esa edición no tiene "deshacer").
+- **Una persona representa un área:** en un proyecto con varias áreas, cada asignación aporta al área que
+  "representa" (la persona suma su capacidad a esa área y se descuenta de la de su propia área). Si la
+  persona es de una de las áreas del proyecto, por omisión representa la suya; si no es de ninguna, tiene
+  que elegir. No se puede sacar un área si hay asignaciones que la representan.
+- **Datos:** tablas `proyecto_area` y `cotizacion_area` (solo existen filas con 2 o más áreas) y columnas
+  nuevas en `asignacion`; migración aditiva e idempotente (verificada sobre una copia de la base original).
+  Al convertir una cotización, sus áreas y la forma de cargar cada asignación pasan al proyecto.
+
+## D41 — Asignaciones: porcentaje de la persona o del proyecto, y topes (a pedido explícito del usuario, 2026-11-04)
+
+Dos formas de cargar que no se mezclan: **Persona → Proyecto** (porcentaje de su tiempo, o horas — lo de
+siempre) y **Proyecto → Persona** (porcentaje de las **horas totales del proyecto**, solo en %). El motor
+pasa el % del proyecto a horas (porcentaje × horas del proyecto entero, estimadas si hay seguimiento) y
+de ahí lo trata igual que una asignación en horas: no cambia el algoritmo. La fecha estimada de fin
+resulta de cuándo hay disponibilidad para hacer esas horas.
+
+- **Topes que bloquean al guardar en un proyecto** (en una cotización solo avisan, como el tope por persona
+  de la sección 7): una persona no puede pasar el 100 % de su tiempo en el plazo asignado (ya existía);
+  los % del proyecto sumados a las horas cargadas a las personas no pueden pasar de las horas del proyecto.
+  El % de la persona en % (sin horas fijas) no cuenta para el tope del proyecto (depende del tiempo).
+  Por debajo del 100 % se pide confirmar, como siempre.
+- En la pantalla, las sumas se hacen por clase: % de la persona con % de la persona, % del proyecto con
+  % del proyecto. La edición en línea de las listas relacionadas conserva todos los campos y avisa
+  "Guardado: persona → proyecto"; al cargar una asignación nueva el formulario se vacía y el cartel
+  "Asignación cargada: Juan Pérez → MACA" se borra solo a los 5 segundos.
+
+## D42 — Informe con gráficos, y guía de uso actualizada (a pedido explícito del usuario, 2026-11-04)
+
+El informe (D39) suma cuatro gráficos dibujados como SVG y pasados a imagen al armar cada formato (PDF, Word
+y Excel): horas ocupadas/libres por semana (con el objetivo), por trimestre, ocupación por área y eficiencia
+por proyecto (los 15 más bajos). Dependencias nuevas: `pdfkit` y `docx` (los formatos PDF y Word) y
+`@resvg/resvg-js` (pasar los gráficos a imagen). La guía de uso (`public/instructivo.html`) se actualizó con
+estados de cotización, ID HubSpot, varias áreas, las dos formas de cargar asignaciones, topes, el Total del
+Detalle por proyecto y el informe.
+
+## D43 — Asignaciones: dedicación de la persona y parte del proyecto, a la vez (a pedido explícito del usuario, 2026-11-04)
+
+Reemplaza la elección "una u otra" de D41. El formulario ya no tiene selector "Cargar desde": se muestran siempre los dos
+campos, **Persona → Proyecto** (dedicación en % u horas, o vacía = exclusiva) y **Proyecto → Persona** (parte del
+proyecto en %, opcional), y se pueden cargar los dos en la misma asignación. Ejemplo del usuario: 8 h por día, 50 %
+(4 h por día) en un proyecto de 800 h donde le toca el 50 % (400 h) → 100 días, y la fecha de fin sale de ese ritmo.
+
+- **Motor** (cambio de cálculo pedido y confirmado): la persona aporta cada día su dedicación, pero solo hasta cubrir
+  `parte × horas totales del proyecto` (estimadas si hay seguimiento; las del proyecto entero aunque tenga varias
+  áreas). Al llegar al tope deja de aportar: se trata igual que cuando concluye otra asignación (su peso se reparte
+  entre las que siguen activas, y si no hay otra, su tiempo va al pool de su área). Se corta día por día, así que el tope
+  puede cerrarse a mitad de semana. Sin parte del proyecto, nada cambia (verificado: 35/35 bloques idénticos sobre
+  los datos reales). Dato nuevo: `asignacion.tope_porcentaje_proyecto` (0 a 1, nulo = sin tope), migración aditiva.
+- **Respuestas del usuario:** al llegar al tope la persona deja de aportar y se libera su tiempo; la parte del proyecto
+  se combina con dedicación en % **o en horas**; la dedicación puede ir vacía (exclusiva con tope).
+- **Topes:** las partes de todas las personas de un proyecto no pueden pasar del 100 % (en una cotización solo avisa);
+  con la dedicación en horas más la parte, cuenta lo menor de las dos para esa suma.
+- **Supuesto mío (para confirmar):** una asignación vieja cargada solo como "% del proyecto" (D41, sin dedicación) se
+  sigue calculando como antes; al editarla, ese valor pasa al campo de la parte del proyecto y la dedicación queda
+  vacía (exclusiva con tope), que es lo que el usuario pidió para el caso de dedicación vacía. En los datos reales no
+  hay ninguna cargada de esa forma.
+
+## D44 — Parte del proyecto en horas, y ajustes del informe (a pedido explícito del usuario, 2026-11-04)
+
+- **Asignaciones:** la parte del proyecto (Proyecto → Persona) se puede cargar en **% o en horas** fijas (columna
+  `tope_horas_proyecto`; una u otra, no las dos). Las horas no cambian si cambian las horas del proyecto; el %
+  sí se recalcula. Entre todas las personas de un proyecto, la suma (en % y en horas, convertidas a horas) no puede
+  pasar de las horas totales del proyecto (en una cotización solo avisa). Con la dedicación de la persona en horas
+  más la parte en horas, para esa suma cuenta la menor de las dos.
+- **Tiempo liberado al terminar el proyecto** (consulta del usuario): ya era así y se dejó cubierto con tests: desde la
+  fecha estimada de fin, o desde el día siguiente a la fecha de fin real, la asignación deja de consumir capacidad y
+  ese tiempo vuelve al pool de su área. No hubo que cambiar el cálculo.
+- **Informe:** solo PDF y Excel (se quitó Word y la dependencia `docx`). Cambios significativos: eficiencia ±10 puntos,
+  fecha estimada de fin ±14 días, ocupación de un área ±10 puntos (antes 5), y proyectos nuevos, pausados o
+  terminados; se mantiene también el cambio de horas ±50 h pedido antes (el usuario no lo nombró en la última lista:
+  **pendiente confirmar si se quita**). Gráficos: horas ocupadas y libres por semana de toda la empresa y uno por
+  cada área; ocupación por área del **trimestre fiscal en curso**, con cada mes (la semana cuenta en el mes de su
+  lunes, igual que el resumen trimestral) y el total del trimestre; eficiencia por proyecto en barras verticales.
+  Se agregó la tabla "Tablero - Ocupacion area y mes" (el nombre es corto por el límite de 31 caracteres de las hojas
+  de Excel).
+
+## D45 — Correcciones de la validación completa contra la especificación (a pedido explícito del usuario, 2026-11-05)
+
+Se validó toda la app contra `docs/especificacion-original.md` (recuperada del primer mensaje del proyecto) y las
+decisiones D1–D44. Quedaron las siguientes reglas, todas confirmadas por el usuario salvo donde se indica.
+
+**Decididas por el usuario en esta vuelta**
+- **Tiempo liberado:** cuando un proyecto termina (fecha estimada de fin, o fecha de fin real), la capacidad de cada
+  persona que quedaba asignada vuelve al pool de su área **desde el día siguiente**, incluso en la misma semana en
+  que termina (antes recién volvía la semana siguiente). Cambio de cálculo en `motor.ts` (Paso 2b: las horas
+  "no consumidas" se suman al pool de la persona antes del Paso 3). Sobre los datos reales adelanta la fecha de fin de
+  4 proyectos sin asignación directa (entre 3 y 9 días) y cambia las horas de uno más. Con la fecha de fin real ya liberaba día por día.
+- **Período de la sobreasignación (7.1):** se mide **por semana**, aunque el motor reparta por día.
+- **Parte del proyecto > 100 %:** bloquea también en cotizaciones (reemplaza lo de D41/D44, "en una cotización solo
+  avisa"): la suma de partes del proyecto (en % o en horas) de todas las personas no puede pasar de las horas del proyecto.
+- **Parámetros** (rangos): eficiencia base mayor que 0 y hasta 1 (el campo se carga como fracción, 0,8 = 80 %; el usuario
+  pidió "entre 0 y 100", se interpretó como 0 a 100 %); jornada semanal mayor que 0; objetivos de horas 0 o más;
+  horizonte entero mayor que 0. Fuera de rango se rechaza al guardar.
+- **Celular (375 px):** no se mejora (el usuario dijo que no importa).
+- No hay ningún Excel: el importador queda como herramienta de carga inicial que no se usa a diario.
+
+**Correcciones de la sección 13 y de validaciones (la especificación ya lo pedía)**
+- **Convertir cotización → proyecto:** cada asignación copiada se valida como si se cargara a mano sobre el proyecto
+  (sobreasignación semanal 7.1, tope de horas, baja del colaborador, área representada). Si alguna falla, se rechaza la
+  conversión completa, no se crea nada y el mensaje dice a quién y por qué. También se rechaza si ya existe un proyecto
+  con ese nombre (mensaje legible en vez de un error de base de datos).
+- **Baja de un colaborador (sección 21):** una asignación no puede pasar de su fecha de baja: tiene que terminar ese día
+  o antes (si tiene baja cargada, la Fecha hasta es obligatoria). Quien tiene una baja futura sigue disponible para asignar.
+- **Proyectos cerrados:** sus asignaciones dejan de contar, desde la fecha de fin real, para la sobreasignación de las
+  asignaciones nuevas de la misma persona (antes la dejaban al 20 % hasta editar a mano la vieja).
+- **Ausencias:** no se guarda una ausencia sin horas (ni con horas negativas); el alta queda auditada con la persona,
+  la semana y las horas.
+- **Nombres repetidos:** clientes, colaboradores y proyectos no pueden repetirse aunque cambien mayúsculas, tildes o
+  espacios ("akron" = "AKRON").
+- **Atajo de colaboradores al armar un proyecto:** las asignaciones creadas no quedan "⚠ Actualizar".
+- **Horas faltantes para el deadline (20.2):** se miden con lo que la capacidad ofrecía por día, no repartiendo parejo lo
+  consumido en la semana (un proyecto de 19 h con límite el martes falta 1 h, no 11,4 h; si cumple, 0).
+- **Auditoría:** borrar una cotización con asignaciones y revertir una conversión dejan una baja por cada asignación;
+  pausar un proyecto guarda la fecha límite que se quita.
+- **Fecha de "hoy" del servidor:** hora local, no UTC (de noche en Argentina UTC ya es el día siguiente).
+- **Parámetros en una base nueva:** `eficiencia_base` (1) y `horizonte_semanas` (52) figuran en la tabla (el motor ya
+  usaba esos valores) para poder verlos y editarlos desde el panel.
+- **Asignaciones viejas ("⚠ Actualizar"):** una asignación que nunca se guardó con el formulario de las dos formas de
+  carga muestra un triángulo amarillo (junto al colaborador y en la dedicación, filtro "Solo pendientes de actualizar")
+  hasta que se la abre con Editar y se guarda; la edición en línea de las listas no la actualiza. Lo importado desde Excel
+  y lo anterior a esta versión queda pendiente. (Columna `asignacion.formato_nuevo`.)
+
+**Pestaña Cotizaciones, factor estacional y pulido (hecho; supuestos del asistente, a confirmar)**
+- *Ocupación* = `demanda` del motor (fracción de la capacidad de la semana que piden las asignaciones directas), en %; promedio = media simple semanal, pico = máximo; "semanas sobreasignadas" = las que el motor marca.
+- *Impacto por colaborador:* solo personas con horas en las cotizaciones tildadas; las semanas son las de cada persona en que una cotización que la involucra está activa (desde su inicio hasta su fin estimado, o el fin del horizonte) y su demanda difiere de la real.
+- *Horas extra necesarias para cubrir la cotización* = suma de `horasSinCubrir` del motor; la nota suma aparte las horas para llegar a las fechas límite. *Horas faltantes para cumplir* (tabla) = `horasFaltantesParaDeadline`, solo con fecha límite y cotización tildada.
+- *Impacto por área:* período desde el inicio de la primera cotización hasta el fin estimado de la última; filas = áreas de cada parte de la cotización más las de quienes aportan por asignación directa o por pool (D12).
+- Alertas, impactos y déficit no se recortan por los filtros de Área/Subárea/período de la pestaña. Los avisos mostrados son solo los que aparecen o cambian al incorporar las cotizaciones.
+- La tabla del factor estacional (n, horas base y netas, primera/última semana, por subárea) está en Resumen trimestral y en Detalle por proyecto.
+- Colaborador "vigente" para los desplegables de Asignaciones, Proyectos y Ausencias: sin baja o con baja posterior a hoy.
+- **Hallazgo del motor, SIN corregir (decisión del usuario pendiente):** la redistribución de D18 puede ocultar una sobreasignación de cotización cuando una asignación vieja con peso explícito ya concluyó (ver CONTEXTO-COMPLETO.md, 16.2).
+
+**Importador de Excel (corregido; el usuario no lo usa a diario ni tiene Excel hoy)**
+- Fechas imposibles son un problema de la fila; una fila vacía no hace perder las siguientes; `actualizar` actualiza de verdad asignaciones y cotizaciones (una asignación actualizada vuelve a "pendiente"; una cotización conserva su estado) y deja auditoría;
+  `reemplazar` hace un respaldo automático antes, conserva auditoría, clientes y parámetros editados por usuarios, y no falla con proyectos pausados; las asignaciones importadas se validan con las mismas reglas que el panel (7.1, topes, baja) y los parámetros con los mismos rangos.
+- Con el Excel inexistente los comandos y los `.bat` avisan sin error técnico. Pregunta abierta: al reemplazar se pierde el vínculo proyecto-cliente de los proyectos reimportados.
+
+**Reglas que estaban implementadas pero no escritas acá (se documentan ahora)**
+- Un feriado no puede caer sábado o domingo ni descontar 0 horas.
+- Control de versión optimista: si otra persona modificó el registro, el guardado responde 409 y pide recargar.
+  El usuario se elige sin contraseña; sin usuario válido la acción se atribuye a "sistema".
+- La auditoría no registra ediciones sin cambios reales.
+- Clientes: alta/edición/baja lógica, con migración desde el texto libre anterior; % de facturación con marca de
+  "modificado esta semana".
+- Bloqueos de borrado: proyecto con asignaciones, área o subárea en uso, cotización convertida. Revertir una conversión se
+  bloquea si el proyecto ya se movió (cerrado, con seguimiento, con pausa o con asignaciones distintas).
+- Una ausencia por persona y semana (la semana se edita en vez de duplicarla).
+- El objetivo trimestral vale 11.500 h en la base real (el valor por omisión del código es 8.840).
+- Cuando sobra capacidad de las subáreas y el área tiene proyectos sin subárea, el sobrante se reparte entre esos
+  proyectos (regla de reparto en dos etapas de la sección 8).
+- Importador: el modo por omisión es `reemplazar`; duplicados idénticos de ausencias se tratan como aviso.
+
+## D46 — Importar ausencias y horas extra desde Excel, eficiencia en % y pestaña Cotizaciones como siempre (a pedido explícito del usuario, 2026-11-05)
+
+- **Importador de ausencias y horas extra** (Datos → Ajustes de horas, botones "Descargar plantilla de Excel" e "Importar desde Excel").
+  Formato: hoja "Ausencias" con encabezados en la fila 1 — `Fecha`, `Nombre_Persona`, una columna `Horas_<Tipo>` por tipo de ausencia (Vacaciones, Enfermedad, Estudio, Otros) y `Horas_Extra_Semana` — y una fila por persona y semana (la fecha puede
+  ser cualquier día de la semana; se ancla al lunes). Es el mismo formato de la hoja `Ausencias` del Excel original (sección 22), con nombre de persona sin distinguir mayúsculas ni tildes. Hay vista previa antes de guardar.
+  Decisiones del usuario para no duplicar: (1) semana ya cargada en la aplicación → elegir **omitir** (por omisión), **reemplazar** (pisa las horas de esa semana) o **sumar** (se agrega a lo que hay), para todas a la vez o una por una; (2) el Excel repite persona y semana →
+  se marca como **error** y hay que elegir **sumar las filas** u **omitirlas** (se cargan a mano); no se importa mientras haya repetidas sin elegir. **Supuestos del asistente (a confirmar):** las columnas `Horas_` solo pueden ser de tipos de ausencia que ya existen (una desconocida
+  frena el archivo, para no crear tipos por un error de tipeo); las filas con problemas (persona inexistente, fecha inválida, horas negativas o no numéricas, fila sin horas) no se importan y se listan con su número de fila; una fila sin horas es un error.
+  La confirmación vuelve a leer la base y a validar con las reglas del panel, va en una transacción y deja auditoría (una fila por ausencia y un resumen `importacion`).
+- **Eficiencia base como porcentaje:** se tipea "80" u "80 %" y se ve "80 %"; internamente sigue siendo la fracción 0,8 (la API y el cálculo no cambian). Rango: mayor que 0 y hasta 100 %. El detalle de la auditoría sigue mostrando la fracción.
+- **Pestaña Cotizaciones:** el usuario dijo que se habían agregado "muchos datos que no eran necesarios" y pidió dejarla como se veía antes. Quedó: filtros, lista con casillas (con ID HubSpot y Fecha cotizada, sin columna Estado), 3 tarjetas, gráfico de capacidad real vs. con
+  cotizaciones e impacto en proyectos reales. Se retiraron de pantalla las alertas de sobreasignación por persona, el impacto por colaborador y por área, las tarjetas extra de 20.3, la columna de horas faltantes, los avisos y el marcador/objetivo del gráfico. Las funciones de
+  `vistas.ts` siguen disponibles. **Esto reemplaza los supuestos de pantalla de D45 sobre esas secciones.**
+
+## D47 — Sobreasignación visible, informe sin cambio de horas y cierre de pendientes (a pedido explícito del usuario, 2026-11-05)
+
+- **Sobreasignación que podía quedar oculta (D18 + sección 19):** el usuario pidió "que dé error para que el usuario lo corrija" y eligió **bloquear al guardar en cotizaciones**. Dos cambios: (1) en `motor.ts` la redistribución del peso de una asignación concluida solo
+  sube las que siguen activas hasta 1, nunca las achica (antes, con un exceso real, las normalizaba a 100 % y la alerta desaparecía); (2) en `reglas.ts` una asignación a una **cotización** que deje a alguien por encima del 100 % de su capacidad semanal se **rechaza** igual que en un
+  proyecto (mensaje con el % total, el exceso, la capacidad libre real y las semanas afectadas). **Esto cambia la regla 7.2 de la especificación original** (en cotizaciones solo avisaba). Consecuencias: las pruebas que fijaban "en cotización solo avisa" pasaron a fijar el rechazo;
+  una conversión que deje a alguien sobreasignado se detecta cuando entre la carga de la cotización y la conversión alguien tomó otras horas reales (la validación de la conversión sigue rechazando todo). Sobre los datos reales el cambio de motor no movió ningún resultado (35 bloques idénticos).
+- **Informe:** se **desestima** el cambio significativo de horas presupuestadas/estimadas ±50 h (código, umbral, nota del informe, pruebas y guía). Quedan: eficiencia ±10 puntos, fecha estimada de fin ±14 días, ocupación de un área ±10 puntos y proyectos nuevos, pausados o terminados.
+- **Área `ZZZ_VALIDACION`:** se deja como está (dato de prueba del usuario).
+- **Versionado:** el usuario confirmó hacer el commit con el formato de siempre ("Version N: descripción").
+
 ---
 
 ## Pendientes de definir (NO decidir por cuenta propia)

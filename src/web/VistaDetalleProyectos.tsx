@@ -25,10 +25,10 @@ import {
   type FiltroVista,
 } from '../motor/vistas';
 import { actualizarSeguimientoProyecto, traerVistaProyectos, type Contexto, type RespuestaProyectos } from './api';
-import { cerrarProyecto, ErrorServidor, pausarProyecto, reanudarProyecto } from './datos/api';
+import { cerrarProyecto, pausarProyecto, reanudarProyecto } from './datos/api';
 import { Confirmacion, useOrden, type PedidoConfirmacion } from './datos/primitivos';
 import { useRegistrarDeshacer } from './deshacer';
-import { formatearFecha, formatearFechaOSino } from './formato';
+import { etiquetaArea, formatearFecha, formatearFechaOSino } from './formato';
 import {
   clientesFiltrados,
   FILTRO_PROYECTO_VACIO,
@@ -40,6 +40,7 @@ import {
 } from './opcionesFiltradas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { SelectorVista, type VistaTablero } from './SelectorVista';
+import { TablaFactorEstacional } from './TablaFactorEstacional';
 import { useAutoRefresh } from './useAutoRefresh';
 
 // "Cotizacion" no se ofrece acá (a pedido del usuario): esta vista siempre pide el
@@ -108,7 +109,18 @@ function CeldaEditableDobleClick<T extends number | string>({
   requerido = false,
   descripcion,
   claseCelda,
+  advertencia,
+  pedirConfirmacion,
+  sinDeshacer = false,
 }: {
+  /**
+   * Si viene, antes de guardar se muestra este aviso con "Guardar igual" / "Cancelar"
+   * (p. ej. cuando se edita un proyecto con varias areas sin haber filtrado una).
+   */
+  advertencia?: string;
+  pedirConfirmacion?: (pedido: PedidoConfirmacion) => void;
+  /** No registra "deshacer": cuando volver a poner el valor anterior no devuelve lo que habia. */
+  sinDeshacer?: boolean;
   valor: T | null;
   formatear: (valor: T | null) => string;
   onGuardar: (valor: T | null) => Promise<void>;
@@ -129,6 +141,8 @@ function CeldaEditableDobleClick<T extends number | string>({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Mientras espera la confirmacion, perder el foco (al tocar el aviso) no debe volver a guardar.
+  const esperandoConfirmacion = useRef(false);
 
   useEffect(() => {
     if (editando) inputRef.current?.focus();
@@ -161,16 +175,39 @@ function CeldaEditableDobleClick<T extends number | string>({
       setEditando(false);
       return;
     }
+    if (advertencia !== undefined && pedirConfirmacion !== undefined) {
+      esperandoConfirmacion.current = true;
+      pedirConfirmacion({
+        titulo: 'Estas editando el proyecto entero',
+        mensaje: advertencia,
+        textoConfirmar: 'Guardar igual',
+        alConfirmar: async () => {
+          esperandoConfirmacion.current = false;
+          await guardar(nuevo);
+        },
+        alCancelar: () => {
+          esperandoConfirmacion.current = false;
+          setEditando(false);
+        },
+      });
+      return;
+    }
+    await guardar(nuevo);
+  };
+
+  const guardar = async (nuevo: T | null): Promise<void> => {
     setGuardando(true);
     setError(null);
     try {
       const valorAnterior = valor;
       await onGuardar(nuevo);
       setEditando(false);
-      registrarDeshacer({
-        descripcion: `edición de ${descripcion}`,
-        deshacer: () => onGuardar(valorAnterior),
-      });
+      if (!sinDeshacer) {
+        registrarDeshacer({
+          descripcion: `edición de ${descripcion}`,
+          deshacer: () => onGuardar(valorAnterior),
+        });
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -201,7 +238,9 @@ function CeldaEditableDobleClick<T extends number | string>({
         value={texto}
         disabled={guardando}
         onChange={(e) => setTexto(e.target.value)}
-        onBlur={() => void confirmar()}
+        onBlur={() => {
+          if (!esperandoConfirmacion.current) void confirmar();
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -209,6 +248,7 @@ function CeldaEditableDobleClick<T extends number | string>({
           }
           if (e.key === 'Escape') {
             e.preventDefault();
+            esperandoConfirmacion.current = false;
             setEditando(false);
           }
         }}
@@ -233,7 +273,9 @@ function FilaTablaProyecto({
   onPausar,
   onReanudar,
   onEditar,
+  pedirConfirmacion,
 }: {
+  pedirConfirmacion: (pedido: PedidoConfirmacion) => void;
   p: FilaDetalleProyecto;
   /** Para "cambio esta semana" en la columna Facturacion (lunes a lunes). */
   hoy: string;
@@ -248,6 +290,20 @@ function FilaTablaProyecto({
   onEditar: (p: FilaDetalleProyecto) => void;
 }) {
   const estado = estadoGantt(p);
+  // Proyecto con varias areas y sin un area filtrada: lo que se edita es el proyecto entero.
+  const edicionDelProyectoEntero = p.esMultiarea && p.tramoId === null;
+  const avisoProyectoEntero = edicionDelProyectoEntero
+    ? `Este proyecto tiene ${p.cantidadAreas} areas (${p.areas.map((a) => a.area).join(', ')}) y no hay una area filtrada: el cambio es sobre el proyecto entero. ` +
+      'El % de avance se aplica igual a todas las areas, las horas consumidas se reparten segun el presupuesto de cada una y las horas presupuestadas se escalan en proporcion. ' +
+      'Para cargar los datos de una sola area, filtra por esa area.'
+    : undefined;
+  const opcionesEdicion = {
+    advertencia: avisoProyectoEntero,
+    pedirConfirmacion,
+    sinDeshacer: edicionDelProyectoEntero,
+  };
+  // Con un area filtrada de un proyecto con varias, el cambio es solo de esa area.
+  const deEstaArea = p.tramoId === null ? {} : { tramoId: p.tramoId };
   const atrasado = p.semanasAtraso !== null && p.semanasAtraso > 0;
   const conExtra = p.horasFaltantesParaDeadline > 0;
   const clases = [
@@ -272,8 +328,9 @@ function FilaTablaProyecto({
         minimo={0}
         requerido
         descripcion={`horas presupuestadas de "${p.nombre}"`}
+        {...opcionesEdicion}
         onGuardar={async (nuevo) => {
-          await actualizarSeguimientoProyecto(p.id, { horasPresupuestadas: nuevo! });
+          await actualizarSeguimientoProyecto(p.id, { horasPresupuestadas: nuevo!, ...deEstaArea });
           onCambiado();
         }}
       />
@@ -282,8 +339,9 @@ function FilaTablaProyecto({
         formatear={formatearHoras}
         minimo={0}
         descripcion={`horas consumidas de "${p.nombre}"`}
+        {...opcionesEdicion}
         onGuardar={async (nuevo) => {
-          await actualizarSeguimientoProyecto(p.id, { horasConsumidas: nuevo });
+          await actualizarSeguimientoProyecto(p.id, { horasConsumidas: nuevo, ...deEstaArea });
           onCambiado();
         }}
       />
@@ -293,8 +351,9 @@ function FilaTablaProyecto({
         minimo={0}
         maximo={100}
         descripcion={`% avance de "${p.nombre}"`}
+        {...opcionesEdicion}
         onGuardar={async (nuevo) => {
-          await actualizarSeguimientoProyecto(p.id, { porcentajeAvance: nuevo });
+          await actualizarSeguimientoProyecto(p.id, { porcentajeAvance: nuevo, ...deEstaArea });
           onCambiado();
         }}
       />
@@ -319,7 +378,7 @@ function FilaTablaProyecto({
             ) : p.fechaFinEstimada !== null ? (
               formatearFecha(p.fechaFinEstimada)
             ) : (
-              <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignacion.">
+              <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignación.">
                 no llega en el horizonte
               </span>
             )}
@@ -373,9 +432,10 @@ function FilaTablaProyecto({
           </span>
         )}
       </td>
-      <td style={{ textAlign: 'left' }}>
-        {p.area}
-        {p.subarea ? ` - ${p.subarea}` : ''}
+      <td className="celda-areas">
+        {p.areas.map((a, i) => (
+          <div key={i}>{etiquetaArea(a.area, a.subarea)}</div>
+        ))}
       </td>
       <td style={{ textAlign: 'left' }}>
         <button type="button" className="boton-fila" onClick={() => onEditar(p)}>
@@ -448,7 +508,6 @@ export function VistaDetalleProyectos({
   }, [filtro, contexto.hoy]);
 
   const [confirmacion, setConfirmacion] = useState<PedidoConfirmacion | null>(null);
-  const [errorAccion, setErrorAccion] = useState<string | null>(null);
   // Fila marcada por el usuario (a pedido del usuario: para ubicarla despues de
   // desplazarse horizontalmente por la tabla, que es bastante ancha). Un click mas la
   // desmarca; clickear otra fila mueve la marca.
@@ -463,15 +522,10 @@ export function VistaDetalleProyectos({
       mensaje: 'Despues de la fecha de fin real, el proyecto no consume mas capacidad.',
       textoConfirmar: 'Cerrar proyecto',
       campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: contexto.hoy },
+      // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async (fechaFinReal) => {
-        try {
-          await cerrarProyecto(p.id, fechaFinReal!);
-          setErrorAccion(null);
-          await recargar();
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrorAccion(error.errores.length > 0 ? error.errores.join(' ') : error.message);
-        }
+        await cerrarProyecto(p.id, fechaFinReal!);
+        await recargar();
       },
     });
   };
@@ -486,14 +540,8 @@ export function VistaDetalleProyectos({
       textoConfirmar: 'Pausar proyecto',
       campoFecha: { etiqueta: 'Fecha de pausa', valorInicial: contexto.hoy },
       alConfirmar: async (fechaDesde) => {
-        try {
-          await pausarProyecto(p.id, fechaDesde!);
-          setErrorAccion(null);
-          await recargar();
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrorAccion(error.errores.length > 0 ? error.errores.join(' ') : error.message);
-        }
+        await pausarProyecto(p.id, fechaDesde!);
+        await recargar();
       },
     });
   };
@@ -505,14 +553,8 @@ export function VistaDetalleProyectos({
       textoConfirmar: 'Reanudar proyecto',
       campoFecha: { etiqueta: 'Fecha de reanudacion', valorInicial: contexto.hoy },
       alConfirmar: async (fechaHasta) => {
-        try {
-          await reanudarProyecto(p.id, fechaHasta!);
-          setErrorAccion(null);
-          await recargar();
-        } catch (e) {
-          const error = e as ErrorServidor;
-          setErrorAccion(error.errores.length > 0 ? error.errores.join(' ') : error.message);
-        }
+        await reanudarProyecto(p.id, fechaHasta!);
+        await recargar();
       },
     });
   };
@@ -675,7 +717,6 @@ export function VistaDetalleProyectos({
       </section>
 
       {error !== null && <div className="mensaje error">No se pudo calcular la vista: {error}</div>}
-      {errorAccion !== null && <div className="mensaje error">{errorAccion}</div>}
 
       {datos !== null && (
         <>
@@ -715,7 +756,7 @@ export function VistaDetalleProyectos({
                     {encabezado('fechaFinEstimada', 'Fecha Estimada Fin', {
                       titulo:
                         'Se calcula proyectando las Hs Finales Estimadas (o Hs Presupuestadas, si todavia ' +
-                        'no hay avance cargado) sobre la capacidad disponible (asignacion directa + pool).',
+                        'no hay avance cargado) sobre la capacidad disponible (asignación directa + pool).',
                     })}
                     {encabezado('porcentajeFacturacion', 'Facturacion', {
                       className: 'encabezado-angosto',
@@ -744,6 +785,7 @@ export function VistaDetalleProyectos({
                       onPausar={pedirPausa}
                       onReanudar={pedirReanudacion}
                       onEditar={(item) => onEditarProyecto(item.id)}
+                      pedirConfirmacion={setConfirmacion}
                     />
                   ))}
                   {datos.proyectos.length === 0 && (
@@ -757,7 +799,13 @@ export function VistaDetalleProyectos({
                 {datos.proyectos.length > 0 && (
                   <tfoot>
                     <tr className="fila-total">
-                      <td style={{ textAlign: 'left' }}>Total</td>
+                      <td style={{ textAlign: 'left' }}>
+                        Total (
+                        {datos.proyectos.length === datos.totalProyectosSinFiltrar
+                          ? `${datos.proyectos.length} proyectos`
+                          : `${datos.proyectos.length} de ${datos.totalProyectosSinFiltrar} proyectos`}
+                        )
+                      </td>
                       <td />
                       <td />
                       <td>
@@ -790,6 +838,8 @@ export function VistaDetalleProyectos({
               </table>
             </div>
           </section>
+
+          <TablaFactorEstacional filas={datos.factoresEstacionales} />
         </>
       )}
 

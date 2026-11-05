@@ -56,7 +56,7 @@ function entradaCotizacion(over: Partial<EntradaCotizacion> = {}, areaId = ''): 
     fechaInicio: HOY,
     fechaDeadline: null,
     pesoPrioridad: null,
-    estado: 'Cotizada',
+    estado: 'Activo',
     observaciones: null,
     ...over,
   };

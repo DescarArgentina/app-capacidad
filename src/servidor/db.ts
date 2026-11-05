@@ -11,6 +11,12 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  ESTADO_COTIZACION_ACTIVO,
+  ESTADO_COTIZACION_INACTIVO,
+  ESTADO_COTIZACION_PROYECTO_EN_CURSO,
+} from '../motor/tipos';
+
 export type BaseDatos = Database.Database;
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
@@ -37,15 +43,12 @@ export function nuevoId(): string {
  * Estados mínimos de cotización (sección 15). Viven en una tabla, así que la lista
  * se puede ampliar desde la aplicación sin tocar código.
  */
+export { ESTADO_COTIZACION_ACTIVO, ESTADO_COTIZACION_INACTIVO, ESTADO_COTIZACION_PROYECTO_EN_CURSO };
+
 const ESTADOS_COTIZACION: ReadonlyArray<{ nombre: string; orden: number; esTerminal: boolean }> = [
-  { nombre: 'Borrador', orden: 10, esTerminal: false },
-  { nombre: 'En analisis', orden: 20, esTerminal: false },
-  { nombre: 'Cotizada', orden: 30, esTerminal: false },
-  { nombre: 'Probable', orden: 40, esTerminal: false },
-  { nombre: 'Aprobada', orden: 50, esTerminal: false },
-  { nombre: 'Rechazada', orden: 60, esTerminal: true },
-  { nombre: 'Convertida en proyecto', orden: 70, esTerminal: true },
-  { nombre: 'Cancelada', orden: 80, esTerminal: true },
+  { nombre: ESTADO_COTIZACION_ACTIVO, orden: 10, esTerminal: false },
+  { nombre: ESTADO_COTIZACION_INACTIVO, orden: 20, esTerminal: true },
+  { nombre: ESTADO_COTIZACION_PROYECTO_EN_CURSO, orden: 30, esTerminal: true },
 ];
 
 /** Tipos de ausencia que trae el Excel de origen. La lista es ampliable (sección 22). */
@@ -77,7 +80,34 @@ export function abrirBase(opciones: OpcionesApertura = {}): BaseDatos {
 
   migrarColumnasNuevas(db);
   sembrarCatalogos(db);
+  migrarEstadosDeCotizacion(db);
   return db;
+}
+
+/**
+ * Los estados de cotizacion eran 8 (Borrador, En analisis, Cotizada, Probable, Aprobada,
+ * Rechazada, Convertida en proyecto, Cancelada) y ahora son 3. Idempotente: pasa lo
+ * existente a los nuevos y retira los viejos de la lista una vez que nadie los usa.
+ *  - convertida (tiene proyecto)         -> Proyecto en curso
+ *  - Rechazada / Cancelada               -> Inactivo
+ *  - cualquier otro estado viejo         -> Activo
+ */
+export function migrarEstadosDeCotizacion(db: BaseDatos): void {
+  const nuevos = ESTADOS_COTIZACION.map((e) => e.nombre);
+  const marcas = nuevos.map(() => '?').join(', ');
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE cotizacion SET estado = ? WHERE proyecto_convertido_id IS NOT NULL AND estado <> ?`,
+    ).run(ESTADO_COTIZACION_PROYECTO_EN_CURSO, ESTADO_COTIZACION_PROYECTO_EN_CURSO);
+    db.prepare(
+      `UPDATE cotizacion SET estado = ? WHERE proyecto_convertido_id IS NULL AND estado IN ('Rechazada', 'Cancelada')`,
+    ).run(ESTADO_COTIZACION_INACTIVO);
+    db.prepare(`UPDATE cotizacion SET estado = ? WHERE estado NOT IN (${marcas})`).run(
+      ESTADO_COTIZACION_ACTIVO,
+      ...nuevos,
+    );
+    db.prepare(`DELETE FROM estado_cotizacion WHERE nombre NOT IN (${marcas})`).run(...nuevos);
+  })();
 }
 
 /**
@@ -95,6 +125,33 @@ function migrarColumnasNuevas(db: BaseDatos): void {
   agregarColumnaSiFalta(db, 'cotizacion', 'cliente_id', 'TEXT REFERENCES cliente(id)');
   agregarColumnaSiFalta(db, 'proyecto', 'porcentaje_facturacion', 'REAL');
   agregarColumnaSiFalta(db, 'proyecto', 'facturacion_modificado_en', 'TEXT');
+  agregarColumnaSiFalta(db, 'cotizacion', 'id_hubspot', 'TEXT');
+  agregarColumnaSiFalta(db, 'cotizacion', 'fecha_cotizada', 'TEXT');
+  agregarColumnaSiFalta(
+    db,
+    'asignacion',
+    'porcentaje_sobre',
+    "TEXT NOT NULL DEFAULT 'persona' CHECK (porcentaje_sobre IN ('persona', 'proyecto'))",
+  );
+  agregarColumnaSiFalta(
+    db,
+    'asignacion',
+    'tope_porcentaje_proyecto',
+    'REAL CHECK (tope_porcentaje_proyecto IS NULL OR (tope_porcentaje_proyecto > 0 AND tope_porcentaje_proyecto <= 1))',
+  );
+  agregarColumnaSiFalta(
+    db,
+    'asignacion',
+    'tope_horas_proyecto',
+    'REAL CHECK (tope_horas_proyecto IS NULL OR tope_horas_proyecto > 0)',
+  );
+  agregarColumnaSiFalta(db, 'asignacion', 'formato_nuevo', 'INTEGER NOT NULL DEFAULT 0 CHECK (formato_nuevo IN (0, 1))');
+  agregarColumnaSiFalta(db, 'asignacion', 'area_representada_id', 'TEXT REFERENCES area(id)');
+  agregarColumnaSiFalta(db, 'asignacion', 'subarea_representada_id', 'TEXT REFERENCES subarea(id)');
+  db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS ix_cotizacion_id_hubspot
+       ON cotizacion(id_hubspot) WHERE id_hubspot IS NOT NULL`,
+  );
   migrarClientesDeTextoLibre(db);
 }
 
@@ -203,7 +260,19 @@ const PARAMETROS_POR_OMISION: ReadonlyArray<{ clave: string; valor: number; desc
   {
     clave: 'jornada_estandar_semanal',
     valor: 45,
-    descripcion: 'Jornada semanal estandar (lunes a viernes, 9 h por dia). Escala las horas de feriado (D6, D14).',
+    descripcion: 'Jornada semanal estandar (lunes a viernes, 9 h por dia). Escala las horas de feriado por jornada.',
+  },
+  // Los dos siguientes ya los usaba el motor con estos mismos valores aunque no existieran en la tabla:
+  // ahora figuran, asi se pueden ver y editar desde el panel de Parametros en una base nueva.
+  {
+    clave: 'eficiencia_base',
+    valor: 1,
+    descripcion: 'Porcentaje de disponibilidad esperada (0 a 100 %) para semanas sin historial de ausencias. 80 % = 36 h efectivas de 45 h.',
+  },
+  {
+    clave: 'horizonte_semanas',
+    valor: 52,
+    descripcion: 'Semanas futuras que proyecta el modelo desde hoy.',
   },
 ];
 

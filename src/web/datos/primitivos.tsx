@@ -8,6 +8,8 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { ErrorServidor } from './api';
+
 // ---------------------------------------------------------------------------
 // Campos
 // ---------------------------------------------------------------------------
@@ -142,7 +144,24 @@ export interface PedidoConfirmacion {
    * `alConfirmar`.
    */
   campoFecha?: { etiqueta: string; valorInicial: string };
+  /**
+   * Si falla (lanza), el modal NO se cierra: muestra el motivo ahi mismo, a la vista, para
+   * corregir y reintentar o cancelar. Solo se cierra cuando termina bien.
+   */
   alConfirmar: (fecha?: string) => void | Promise<void>;
+  /** Se llama si se cierra sin confirmar (boton Cancelar o Escape). */
+  alCancelar?: () => void;
+  /**
+   * Solo informa que la accion no se puede hacer: un unico boton para cerrar (con el texto de
+   * `textoConfirmar`, p. ej. "Entendido"), sin ofrecer el boton de la accion.
+   */
+  soloAviso?: boolean;
+}
+
+/** El motivo de un error del servidor para mostrarlo en pantalla, junto o en lugar de su mensaje. */
+export function mensajeDeError(e: unknown): string {
+  if (e instanceof ErrorServidor && e.errores.length > 0) return e.errores.join(' ');
+  return e instanceof Error ? e.message : String(e);
 }
 
 export function Confirmacion({
@@ -154,9 +173,11 @@ export function Confirmacion({
 }) {
   const [ocupado, setOcupado] = useState(false);
   const [fecha, setFecha] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setFecha(pedido?.campoFecha?.valorInicial ?? '');
+    setError(null);
   }, [pedido]);
 
   if (pedido === null) return null;
@@ -167,7 +188,10 @@ export function Confirmacion({
       role="dialog"
       aria-modal="true"
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onCerrar();
+        if (e.key === 'Escape') {
+          pedido.alCancelar?.();
+          onCerrar();
+        }
       }}
     >
       <div className="modal">
@@ -176,7 +200,7 @@ export function Confirmacion({
         {pedido.detalle !== undefined && (
           <p style={{ color: 'var(--texto-tenue)', fontSize: 16.5 }}>{pedido.detalle}</p>
         )}
-        {pedido.campoFecha !== undefined && (
+        {pedido.soloAviso !== true && pedido.campoFecha !== undefined && (
           <div className="campo" style={{ marginTop: 10 }}>
             <label htmlFor="confirmacion-fecha">{pedido.campoFecha.etiqueta}</label>
             <input
@@ -187,26 +211,57 @@ export function Confirmacion({
             />
           </div>
         )}
+        {error !== null && (
+          <div className="mensaje error" role="alert" style={{ marginTop: 10 }}>
+            {error}
+          </div>
+        )}
         <div className="acciones">
-          <button type="button" className="boton-secundario" onClick={onCerrar} disabled={ocupado}>
-            Cancelar
-          </button>
-          <button
-            type="button"
-            className="boton-peligro"
-            disabled={ocupado || (pedido.campoFecha !== undefined && fecha === '')}
-            onClick={async () => {
-              setOcupado(true);
-              try {
-                await pedido.alConfirmar(pedido.campoFecha !== undefined ? fecha : undefined);
+          {pedido.soloAviso === true ? (
+            <button
+              type="button"
+              className="boton-secundario"
+              onClick={() => {
+                pedido.alCancelar?.();
                 onCerrar();
-              } finally {
-                setOcupado(false);
-              }
-            }}
-          >
-            {ocupado ? 'Aplicando...' : pedido.textoConfirmar}
-          </button>
+              }}
+            >
+              {pedido.textoConfirmar}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="boton-secundario"
+                onClick={() => {
+                  pedido.alCancelar?.();
+                  onCerrar();
+                }}
+                disabled={ocupado}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="boton-peligro"
+                disabled={ocupado || (pedido.campoFecha !== undefined && fecha === '')}
+                onClick={async () => {
+                  setOcupado(true);
+                  setError(null);
+                  try {
+                    await pedido.alConfirmar(pedido.campoFecha !== undefined ? fecha : undefined);
+                    onCerrar();
+                  } catch (e) {
+                    setError(mensajeDeError(e));
+                  } finally {
+                    setOcupado(false);
+                  }
+                }}
+              >
+                {ocupado ? 'Aplicando...' : pedido.textoConfirmar}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
