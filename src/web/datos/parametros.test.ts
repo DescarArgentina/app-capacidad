@@ -40,6 +40,12 @@ describe('eficiencia base como porcentaje', () => {
   it('los demas parametros siguen igual (sin porcentaje)', () => {
     expect(textoDeValor('jornada_estandar_semanal', 45)).toBe('45');
     expect(valorDeTexto('jornada_estandar_semanal', '45,5')).toBe(45.5);
-    expect(valorDeTexto('objetivo_horas_semana', '680')).toBe(680);
+  });
+
+  it('el objetivo de ocupacion tambien se escribe y se ve como porcentaje (D55)', () => {
+    expect(textoDeValor('objetivo_ocupacion', 0.8)).toBe('80 %');
+    expect(valorDeTexto('objetivo_ocupacion', '80')).toBeCloseTo(0.8, 9);
+    expect(valorDeTexto('objetivo_ocupacion', '85,5 %')).toBeCloseTo(0.855, 9);
+    expect(valorDeTexto('objetivo_ocupacion', textoDeValor('objetivo_ocupacion', 0.65))).toBeCloseTo(0.65, 9);
   });
 });

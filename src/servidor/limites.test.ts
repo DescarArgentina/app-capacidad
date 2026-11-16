@@ -423,7 +423,7 @@ describe('NUMEROS: NaN, Infinity, negativos, cero y el valor mas chico', () => {
     caso(R, `ausencia: horas extra ${etiqueta}`, 'rechaza', mundo, (m) =>
       crud.crearAusencia(m.ctx, { colaboradorId: m.juan, fecha: HOY, horasPorTipo: {}, horasExtra: valor }),
     );
-    caso(R, `parametro: valor ${etiqueta}`, 'rechaza', mundo, (m) => crud.actualizarParametro(m.ctx, 'objetivo_horas_semana', { valor }), { mensaje: /número/ });
+    caso(R, `parametro: valor ${etiqueta}`, 'rechaza', mundo, (m) => crud.actualizarParametro(m.ctx, 'objetivo_ocupacion', { valor }), { mensaje: /número/ });
     caso(R, `asignacion: dedicacion ${etiqueta}`, 'rechaza', mundo, (m) => {
       const p = proyecto(m);
       asignar(m, { proyectoId: p, pesoDedicacion: valor });
@@ -1454,15 +1454,14 @@ describe('PARAMETROS: rangos', () => {
     ['jornada_estandar_semanal', -45, 'rechaza'],
     ['jornada_estandar_semanal', 0.0001, 'acepta'],
     ['jornada_estandar_semanal', 45, 'acepta'],
-    ['objetivo_horas_semana', -0.0001, 'rechaza'],
-    ['objetivo_horas_semana', 0, 'acepta'],
-    ['objetivo_horas_semana', 680, 'acepta'],
-    ['objetivo_horas_trimestre', -0.0001, 'rechaza'],
-    ['objetivo_horas_trimestre', 0, 'acepta'],
-    ['objetivo_horas_trimestre', 11_500, 'acepta'],
+    ['objetivo_ocupacion', -0.0001, 'rechaza'],
+    ['objetivo_ocupacion', 0, 'acepta'],
+    ['objetivo_ocupacion', 0.8, 'acepta'],
+    ['objetivo_ocupacion', 1, 'acepta'],
+    ['objetivo_ocupacion', 1.0001, 'rechaza'],
   ];
   for (const [clave, valor, esperado] of casosParam) {
-    caso(R, `${clave} = ${valor}`, esperado, mundo, (m) => crud.actualizarParametro(m.ctx, clave, { valor }), esperado === 'rechaza' ? { mensaje: /tiene que ser|no puede ser/ } : {});
+    caso(R, `${clave} = ${valor}`, esperado, mundo, (m) => crud.actualizarParametro(m.ctx, clave, { valor }), esperado === 'rechaza' ? { mensaje: /tiene que ser|no puede ser|tiene que ir/ } : {});
   }
   caso(R, 'horizonte_semanas ya no existe como parametro (D54)', 'rechaza', mundo, (m) => crud.actualizarParametro(m.ctx, 'horizonte_semanas', { valor: 52 }), { mensaje: /no existe/ });
   caso(R, 'clave inexistente', 'rechaza', mundo, (m) => crud.actualizarParametro(m.ctx, 'inventado', { valor: 1 }), { mensaje: /no existe/ });
@@ -1805,9 +1804,9 @@ describe('VERSION OPTIMISTA: modificadoEn viejo -> conflicto 409', () => {
         return {
           editar: (v) => {
             n += 1;
-            crud.actualizarParametro(m.ctx, 'objetivo_horas_semana', { valor: 600 + n }, v);
+            crud.actualizarParametro(m.ctx, 'objetivo_ocupacion', { valor: 0.5 + n / 1000 }, v);
           },
-          version: () => crud.listarParametros(m.ctx.db).find((a) => a.clave === 'objetivo_horas_semana')!.modificadoEn,
+          version: () => crud.listarParametros(m.ctx.db).find((a) => a.clave === 'objetivo_ocupacion')!.modificadoEn,
         };
       },
     },

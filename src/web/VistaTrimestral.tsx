@@ -31,9 +31,10 @@ import { semanasEnTrimestre } from '../motor/calendario';
 import type { FiltroVista } from '../motor/vistas';
 import { traerVistaTrimestral, type Contexto, type RespuestaTrimestral } from './api';
 import { actualizarParametro, ErrorServidor } from './datos/api';
+import { textoDeValor } from './datos/PanelParametros';
 import { useOrden } from './datos/primitivos';
 import { useRegistrarDeshacer } from './deshacer';
-import { cantidadConNombre, formatearFecha, formatearNumero, formatearPorcentaje } from './formato';
+import { cantidadConNombre, formatearFecha, formatearPorcentaje } from './formato';
 import { subareasFiltradas } from './opcionesFiltradas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { SelectorVista, type VistaTablero } from './SelectorVista';
@@ -77,9 +78,9 @@ export function VistaTrimestral({
   const [trimestresElegidos, setTrimestresElegidos] = useState<string[]>([]);
   const peticion = useRef(0);
 
-  // Objetivo de horas ocupadas por trimestre (a pedido del usuario): valor propio,
-  // independiente del semanal, editable con doble click desde aca mismo.
-  const objetivoTrimestre = contexto.parametros.objetivoHorasTrimestre;
+  // Objetivo de ocupacion (D55): un porcentaje de la capacidad base, el mismo de la semana y del trimestre, editable
+  // con doble click desde aca mismo.
+  const objetivoOcupacion = contexto.parametros.objetivoOcupacion;
   const [editandoObjetivo, setEditandoObjetivo] = useState(false);
   const [textoObjetivo, setTextoObjetivo] = useState('');
   const [guardandoObjetivo, setGuardandoObjetivo] = useState(false);
@@ -98,7 +99,7 @@ export function VistaTrimestral({
         filtro: filtroEfectivo,
         cotizacionesIncluidas: [],
         hoy: contexto.hoy,
-        objetivoHorasTrimestre: objetivoTrimestre,
+        objetivoOcupacion,
       });
       if (propia !== peticion.current) return;
       setDatos(respuesta);
@@ -109,7 +110,7 @@ export function VistaTrimestral({
     } finally {
       if (propia === peticion.current) setCargando(false);
     }
-  }, [filtro, contexto.hoy, objetivoTrimestre]);
+  }, [filtro, contexto.hoy, objetivoOcupacion]);
 
   useEffect(() => {
     void recargar();
@@ -130,7 +131,7 @@ export function VistaTrimestral({
   }, [subareasDisponibles]);
 
   const empezarEdicionObjetivo = (): void => {
-    setTextoObjetivo(String(objetivoTrimestre));
+    setTextoObjetivo(String(Math.round(objetivoOcupacion * 10000) / 100));
     setErrorObjetivo(null);
     edicionObjetivoTerminada.current = false;
     setEditandoObjetivo(true);
@@ -145,26 +146,27 @@ export function VistaTrimestral({
     if (edicionObjetivoTerminada.current) return;
     const limpio = textoObjetivo.trim();
     const nuevo = Number(limpio.replace(',', '.'));
-    if (limpio === '' || !Number.isFinite(nuevo) || nuevo < 0) {
-      setErrorObjetivo('Tiene que ser un número mayor o igual a cero.');
+    if (limpio === '' || !Number.isFinite(nuevo) || nuevo < 0 || nuevo > 100) {
+      setErrorObjetivo('Tiene que ser un porcentaje de 0 a 100 (por ejemplo 80).');
       return;
     }
-    if (nuevo === objetivoTrimestre) {
+    const fraccion = nuevo / 100;
+    if (Math.abs(fraccion - objetivoOcupacion) < 1e-9) {
       cancelarEdicionObjetivo();
       return;
     }
-    const anterior = objetivoTrimestre;
+    const anterior = objetivoOcupacion;
     edicionObjetivoTerminada.current = true;
     setGuardandoObjetivo(true);
     setErrorObjetivo(null);
     try {
-      await actualizarParametro('objetivo_horas_trimestre', { valor: nuevo });
+      await actualizarParametro('objetivo_ocupacion', { valor: fraccion });
       setEditandoObjetivo(false);
       onDatosCambiados();
       registrarDeshacer({
-        descripcion: 'edición de "Objetivo de horas ocupadas (h/trimestre)"',
+        descripcion: 'edición de "Objetivo de ocupación (%)"',
         deshacer: async () => {
-          await actualizarParametro('objetivo_horas_trimestre', { valor: anterior });
+          await actualizarParametro('objetivo_ocupacion', { valor: anterior });
           onDatosCambiados();
         },
       });
@@ -194,11 +196,6 @@ export function VistaTrimestral({
     }));
   const totalCapacidad = filas.reduce((s, f) => s + f.capacidadTotal, 0);
   const totalOcupadas = filas.reduce((s, f) => s + f.horasOcupadas, 0);
-  const prorrateado = datos?.objetivoProrrateado === true;
-  const proporcionMedia =
-    !prorrateado || filas.length === 0 || objetivoTrimestre <= 0
-      ? 1
-      : filas.reduce((s, f) => s + f.objetivoHoras / objetivoTrimestre, 0) / filas.length;
 
   // Idem: cada trimestre fiscal como campo plano propio, para poder ordenar por Q1..Q4.
   // La fila "Total Empresa" se ordena aparte y siempre va al final (es un resumen, no un
@@ -255,7 +252,7 @@ export function VistaTrimestral({
           </button>
 
           <div className="campo" style={{ minWidth: 190, marginLeft: 'auto' }}>
-            <label>Objetivo trimestral</label>
+            <label>Objetivo de ocupación</label>
             {!editandoObjetivo ? (
               <button
                 type="button"
@@ -263,13 +260,14 @@ export function VistaTrimestral({
                 title="Doble click para editar"
                 onDoubleClick={empezarEdicionObjetivo}
               >
-                {horas.format(objetivoTrimestre)} h
+                {textoDeValor('objetivo_ocupacion', objetivoOcupacion)}
               </button>
             ) : (
               <input
                 type="number"
                 autoFocus
                 min={0}
+                max={100}
                 step="any"
                 disabled={guardandoObjetivo}
                 value={textoObjetivo}
@@ -369,8 +367,7 @@ export function VistaTrimestral({
               </span>
               <span className="clave">
                 <span className="muestra linea" />
-                Objetivo ({horas.format(objetivoTrimestre)} h/trimestre
-                {prorrateado && `, prorrateado al ${formatearNumero(proporcionMedia * 100, 0)} %`})
+                Objetivo ({textoDeValor('objetivo_ocupacion', objetivoOcupacion)} de la capacidad base)
               </span>
             </div>
           </section>

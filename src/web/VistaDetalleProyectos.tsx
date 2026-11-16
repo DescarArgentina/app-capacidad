@@ -395,7 +395,7 @@ function FilaTablaProyecto({
       <td>
         {p.fechaFinReal === null && p.pausaActiva !== null ? (
           // Pausado: no se sigue proyectando capacidad hacia adelante, asi que
-          // cualquier fecha (o "no llega a terminar") queda enganosa. Se
+          // cualquier fecha (o "no tiene capacidad suficiente") queda enganosa. Se
           // deja vacio hasta que se reanude.
           '—'
         ) : (
@@ -408,8 +408,8 @@ function FilaTablaProyecto({
             ) : p.fechaFinEstimada !== null ? (
               formatearFecha(p.fechaFinEstimada)
             ) : (
-              <span title="No se agotan las horas totales al ritmo actual de asignación (el cálculo mira hasta 5 años hacia adelante).">
-                no llega a terminar
+              <span title="Nadie lo trabaja o el ritmo actual de asignación no alcanza para completar sus horas totales en los próximos 5 años.">
+                no tiene capacidad suficiente
               </span>
             )}
           </span>

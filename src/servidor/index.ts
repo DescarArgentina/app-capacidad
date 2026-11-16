@@ -110,11 +110,11 @@ const esquemaVistaSemanal = z.object({
   cotizacionesIncluidas: z.array(z.string()).default([]),
   hoy: fechaISO.optional(),
   /**
-   * Objetivo a usar solo para esta consulta, sin guardarlo. Permite que la pantalla
-   * muestre el efecto de un valor mientras se tipea, calculado siempre por el
+   * Objetivo de ocupacion (fraccion de la capacidad base, 0 a 1) a usar solo para esta consulta, sin guardarlo. Permite
+   * que la pantalla muestre el efecto de un valor mientras se tipea, calculado siempre por el
    * servidor: la interfaz nunca reimplementa la formula (sección 24.5).
    */
-  objetivoHorasSemana: z.number().min(0).max(1_000_000).optional(),
+  objetivoOcupacion: z.number().min(0).max(1).optional(),
 });
 
 // ---------------------------------------------------------------------------
@@ -179,7 +179,7 @@ app.post('/api/vista/semanal', (req, res) => {
 
   const datos = datosVigentes();
   const r = resultado(hoy, cotizacionesIncluidas);
-  const objetivo = parseado.data.objetivoHorasSemana ?? datos.parametros.objetivoHorasSemana;
+  const objetivo = parseado.data.objetivoOcupacion ?? datos.parametros.objetivoOcupacion;
   const resumen = resumenSemanal(r, filtro, objetivo);
 
   res.json({
@@ -219,8 +219,8 @@ const esquemaVistaTrimestral = z.object({
   filtro: esquemaFiltro.optional(),
   cotizacionesIncluidas: z.array(z.string()).default([]),
   hoy: fechaISO.optional(),
-  /** Objetivo trimestral a usar para esta consulta (mismo criterio que el semanal). */
-  objetivoHorasTrimestre: z.number().min(0).max(10_000_000).optional(),
+  /** Objetivo de ocupacion a usar para esta consulta (mismo criterio que el semanal). */
+  objetivoOcupacion: z.number().min(0).max(1).optional(),
 });
 
 /** Vista 20.5: resumen trimestral, mas el pivot Area x Trimestre del factor estacional. */
@@ -235,7 +235,7 @@ app.post('/api/vista/trimestral', (req, res) => {
   const filtro: FiltroVista = { ...FILTRO_VACIO, ...(parseado.data.filtro ?? {}) };
 
   const r = resultado(hoy, cotizacionesIncluidas);
-  const objetivo = parseado.data.objetivoHorasTrimestre ?? datosVigentes().parametros.objetivoHorasTrimestre;
+  const objetivo = parseado.data.objetivoOcupacion ?? datosVigentes().parametros.objetivoOcupacion;
   res.json({
     ...resumenTrimestral(r, filtro, objetivo),
     factorEstacionalPorArea: pivotFactorEstacionalPorArea(r),
@@ -304,7 +304,7 @@ app.post('/api/vista/cotizaciones', (req, res) => {
   const cotizacionesSeleccionadas = parseado.data.cotizacionesSeleccionadas.filter((id) => idsActivas.has(id));
   const sinCotizaciones = resultado(hoy, []);
   const conCotizaciones = resultado(hoy, cotizacionesSeleccionadas);
-  const objetivo = datos.parametros.objetivoHorasSemana;
+  const objetivo = datos.parametros.objetivoOcupacion;
 
   res.json({
     semanaActual: conCotizaciones.semanaActual,

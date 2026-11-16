@@ -3,8 +3,8 @@
  *
  * Contenido obligatorio que implementa (sección 20.1):
  *  - gráfico de horas ocupadas vs. horas disponibles por semana, en un rango navegable;
- *  - línea de referencia del objetivo de horas ocupadas (acá, un valor tipeable en
- *    horas por semana, D22 revisada) y marcador de la semana en curso;
+ *  - línea de referencia del objetivo de horas ocupadas (un porcentaje de la capacidad
+ *    base, editable en Parámetros, D55) y marcador de la semana en curso;
  *  - filtros por Área/Subárea, período, estado del proyecto y proyecto (selección múltiple);
  *  - tarjetas: horas por vender, horas ocupadas, horas disponibles y capacidad total,
  *    recalculadas según los filtros activos.
@@ -18,7 +18,7 @@ import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, 
 
 import type { EstadoItemVista, FiltroVista } from '../motor/vistas';
 import { traerVistaSemanal, type Contexto, type RespuestaSemanal } from './api';
-import { formatearNumero } from './formato';
+import { textoDeValor } from './datos/PanelParametros';
 import { elementoObjetivo, elementoSemanaActual, etiquetaSemana, Globo, Tarjeta } from './graficoSemanal';
 import {
   clientesFiltrados,
@@ -90,7 +90,7 @@ export function VistaSemanal({
   // Se edita solo desde Parametros (Datos): tenerlo tambien acá era redundante (a
   // pedido del usuario). El valor guardado ya llega actualizado por la misma cadena de
   // recarga que usa el resto del contexto.
-  const objetivo = contexto.parametros.objetivoHorasSemana;
+  const objetivo = contexto.parametros.objetivoOcupacion;
   const [tipoGrafico, setTipoGrafico] = useState<TipoGrafico>('apiladas');
   const [datos, setDatos] = useState<RespuestaSemanal | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +105,7 @@ export function VistaSemanal({
         filtro,
         cotizacionesIncluidas: [],
         hoy: contexto.hoy,
-        objetivoHorasSemana: objetivo,
+        objetivoOcupacion: objetivo,
       });
       // Descarta respuestas viejas que llegan fuera de orden.
       if (propia !== peticion.current) return;
@@ -134,10 +134,7 @@ export function VistaSemanal({
   );
 
   const semanaActualEnRango = filas.some((f) => f.esSemanaActual);
-  const proporcionMedia =
-    filas.length === 0 ? 1 : filas.reduce((t, f) => t + f.proporcionFiltrada, 0) / filas.length;
   const hayCotizaciones = filas.some((f) => f.horasCotizaciones > 0.01);
-  const prorrateado = datos?.objetivoProrrateado === true;
 
   // Filtros sincronizados entre si (a pedido del usuario): Subarea se acota por el
   // Area elegida, y N° de presupuesto / Nombre / Cliente por Area/Subarea/Estado
@@ -436,8 +433,7 @@ export function VistaSemanal({
               )}
               <span className="clave">
                 <span className="muestra linea" />
-                Objetivo ({horas.format(objetivo)} h/semana
-                {prorrateado && `, prorrateado al ${formatearNumero(proporcionMedia * 100, 0)} %`})
+                Objetivo ({textoDeValor('objetivo_ocupacion', objetivo)} de la capacidad base)
               </span>
               <span className="clave">
                 <span className="muestra vertical" />

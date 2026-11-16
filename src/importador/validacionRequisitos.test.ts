@@ -193,7 +193,10 @@ describe('S22 - mapeo de hojas y columnas, vista previa y resumen', () => {
     expect(plan.asignaciones[0]).toMatchObject({ nombrePersona: 'Beto', nombreProyecto: 'P1 Proc', fechaDesde: '2026-01-05', fechaHasta: null, pesoDedicacion: 0.5 });
     // Parametros: se traducen las claves del Excel a las internas.
     const claves = Object.fromEntries(plan.parametros.map((p) => [p.clave, p.valor]));
-    expect(claves).toMatchObject({ objetivo_horas_semana: 680, eficiencia_base: 0.8 });
+    expect(claves).toMatchObject({ objetivo_ocupacion: 0.8, eficiencia_base: 0.8 });
+    // Los puntos de equilibrio en horas del Excel viejo ya no se importan (D55): el objetivo es un porcentaje.
+    expect(claves).not.toHaveProperty('objetivo_horas_semana');
+    expect(avisos(plan).some((a) => /objetivo/i.test(a.mensaje) && /D55/.test(a.mensaje))).toBe(true);
     // El horizonte ya no es un parametro (D54): un Excel viejo que lo traiga se ignora.
     expect(claves).not.toHaveProperty('horizonte_semanas');
     expect(avisos(plan).some((a) => /horizonte/i.test(a.mensaje) && /D54/.test(a.mensaje))).toBe(true);
@@ -532,18 +535,18 @@ describe('S23 - trazabilidad de lo que escribe la importacion', () => {
     const db = abrirBase({ enMemoria: true });
     const ctx = { db, usuarioId: USUARIO_SISTEMA };
     crearCliente(ctx, { nombre: 'Cliente Uno', fechaAlta: '2026-01-01', fechaBaja: null });
-    actualizarParametro(ctx, 'objetivo_horas_semana', { valor: 700 }); // lo edita el usuario desde la aplicacion
+    actualizarParametro(ctx, 'objetivo_ocupacion', { valor: 0.7 }); // lo edita el usuario desde la aplicacion
     aplicarImportacion(db, await analizar(), { modo: 'reemplazar' });
     expect(cuenta(db, 'cliente')).toBe(1);
     const valor = (clave: string) => (db.prepare('SELECT valor FROM parametro WHERE clave = ?').get(clave) as { valor: number }).valor;
-    expect(valor('objetivo_horas_semana')).toBe(700); // editado: no se pisa (el Excel dice 680)
+    expect(valor('objetivo_ocupacion')).toBe(0.7); // editado: no se pisa (lo que agrega la importacion es 0,8)
     expect(valor('eficiencia_base')).toBe(0.8); // de fabrica (1): toma el del Excel
     expect(db.prepare("SELECT COUNT(*) AS n FROM parametro WHERE clave = 'horizonte_semanas'").get()).toEqual({ n: 0 }); // se ignora (D54)
     // Una segunda reimportacion sigue tomando los valores del Excel que antes vinieron del Excel.
     const plan2 = await analizar((p) => { p.parametros[1] = ['eficiencia_inicial', 0.9, 'Eficiencia']; });
     aplicarImportacion(db, plan2, { modo: 'reemplazar' });
     expect(valor('eficiencia_base')).toBe(0.9);
-    expect(valor('objetivo_horas_semana')).toBe(700);
+    expect(valor('objetivo_ocupacion')).toBe(0.7);
   });
 });
 

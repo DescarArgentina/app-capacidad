@@ -14,6 +14,8 @@ interface Props {
 
 /** Nombre legible de cada parametro por su clave: tambien lo usa la pantalla de Auditoria. */
 export const ETIQUETAS_PARAMETRO: Record<string, string> = {
+  objetivo_ocupacion: 'Objetivo de ocupación (%)',
+  // Los dos objetivos en horas ya no existen (D55): la etiqueta queda para que Auditoría muestre bien los cambios viejos.
   objetivo_horas_semana: 'Objetivo de horas ocupadas (h/semana)',
   objetivo_horas_trimestre: 'Objetivo de horas ocupadas (h/trimestre)',
   eficiencia_base: 'Eficiencia base (%)',
@@ -26,7 +28,7 @@ const ETIQUETAS = ETIQUETAS_PARAMETRO;
  * La eficiencia base se escribe y se ve como porcentaje ("80" o "80 %"), aunque el sistema la guarda como
  * fraccion (0,8): la conversion se hace solo en esta pantalla.
  */
-const esPorcentaje = (clave: string): boolean => clave === 'eficiencia_base';
+const esPorcentaje = (clave: string): boolean => clave === 'eficiencia_base' || clave === 'objetivo_ocupacion';
 
 /** Lo que se muestra en el campo para el valor guardado. */
 export function textoDeValor(clave: string, valor: number): string {
@@ -118,8 +120,12 @@ function Fila({
       setErrorValor('Tiene que ser un número.');
       return;
     }
-    if (esPorcentaje(parametro.clave) && (valor <= 0 || valor > 1)) {
+    if (parametro.clave === 'eficiencia_base' && (valor <= 0 || valor > 1)) {
       setErrorValor('La eficiencia base va de más de 0 a 100 % (por ejemplo 80 %).');
+      return;
+    }
+    if (parametro.clave === 'objetivo_ocupacion' && (valor < 0 || valor > 1)) {
+      setErrorValor('El objetivo de ocupación va de 0 a 100 % (por ejemplo 80 %).');
       return;
     }
     const valorAnterior = parametro.valor;
@@ -255,7 +261,7 @@ export function PanelParametros({ datos, onRecargar }: Props) {
       <div className="cuerpo">
         <p style={{ color: 'var(--texto-suave)', fontSize: 16.5, marginTop: 0 }}>
           Estos valores los usa el motor único de cálculo en toda la aplicación. El objetivo de
-          horas por trimestre también se puede editar con doble click directamente desde el
+          ocupación también se puede editar con doble click directamente desde el
           Resumen trimestral.
         </p>
         <div className="tabla-envoltorio">

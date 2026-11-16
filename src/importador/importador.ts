@@ -579,15 +579,14 @@ function mapearAsignaciones(
 
 /** Traduce las claves del Excel a las claves internas de Parámetros. */
 const CLAVES_PARAMETRO: Record<string, string> = {
-  // Las horas del punto de equilibrio del Excel son directamente el objetivo de horas
-  // ocupadas por semana del modelo (D22).
-  punto_de_equilibrio_horas: 'objetivo_horas_semana',
   eficiencia_inicial: 'eficiencia_base',
 };
 
 /** Parametros que un Excel viejo puede traer y que el modelo ya no usa: se avisa y no se importan. */
 const PARAMETROS_YA_NO_USADOS: Readonly<Record<string, string>> = {
   horizonte_semanas: 'El horizonte de proyeccion ya no es un parametro: el motor lo calcula solo (D54). No se importa.',
+  punto_de_equilibrio_horas:
+    'El objetivo de horas ocupadas ya no son horas: es un porcentaje de la capacidad base (80 % de entrada), que se edita en Parametros (D55). No se importa.',
 };
 
 /** Parámetros que el Excel no trae y el modelo necesita (D6, D8, D22). */
@@ -598,12 +597,11 @@ const PARAMETROS_AGREGADOS: ReadonlyArray<ParametroImportado> = [
     descripcion: 'Jornada semanal estandar (lunes a viernes, 9 h por dia). Escala las horas de feriado por jornada (D6, D14).',
   },
   {
-    // Solo se usa si el Excel no trae `punto_de_equilibrio_horas`.
-    clave: 'objetivo_horas_semana',
-    valor: 680,
+    clave: 'objetivo_ocupacion',
+    valor: 0.8,
     descripcion:
-      'Objetivo de horas ocupadas por semana (D22). Valor absoluto en horas, editable desde la ' +
-      'aplicacion. Al filtrar un area se prorratea segun la capacidad de lo filtrado.',
+      'Objetivo de horas ocupadas (0 a 100 %) sobre la capacidad base: las horas de cada persona, sin descontar ' +
+      'ausencias ni feriados (D55). Editable desde la aplicacion.',
   },
 ];
 

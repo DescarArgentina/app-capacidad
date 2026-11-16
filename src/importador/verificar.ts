@@ -175,11 +175,6 @@ try {
   const parametros = cargarParametros(db);
   const esperadoPorClave = new Map(plan.parametros.map((p) => [p.clave, p.valor]));
   compararNumero('Parametro eficiencia_base', esperadoPorClave.get('eficiencia_base') ?? -1, parametros.eficienciaBase);
-  compararNumero(
-    'Parametro objetivo_horas_semana',
-    esperadoPorClave.get('objetivo_horas_semana') ?? -1,
-    parametros.objetivoHorasSemana,
-  );
   compararNumero('Parametro jornada_estandar_semanal', esperadoPorClave.get('jornada_estandar_semanal') ?? -1, parametros.jornadaEstandarSemanal);
 
   // ------------------------------------------------------------------- informe
@@ -198,7 +193,7 @@ try {
   console.log(`  asignaciones           ${String(asignaciones.length).padStart(5)} (${derivadas.size} con fecha derivada)`);
   console.log('');
   console.log(`  eficiencia base           ${parametros.eficienciaBase}`);
-  console.log(`  objetivo                  ${parametros.objetivoHorasSemana} h/semana`);
+  console.log(`  objetivo                  ${Math.round(parametros.objetivoOcupacion * 1000) / 10} % de la capacidad base`);
   console.log(`  jornada estandar          ${parametros.jornadaEstandarSemanal} h/semana`);
   console.log('');
 

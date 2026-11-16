@@ -150,9 +150,8 @@ export function validarRangoDeParametro(clave: string, valor: number): string[] 
         : ['La eficiencia base tiene que ser mayor que 0 y como máximo 1 (0,8 equivale al 80 %).'];
     case 'jornada_estandar_semanal':
       return valor > 0 ? [] : ['La jornada semanal estándar tiene que ser mayor que 0.'];
-    case 'objetivo_horas_semana':
-    case 'objetivo_horas_trimestre':
-      return valor >= 0 ? [] : ['El objetivo de horas no puede ser negativo.'];
+    case 'objetivo_ocupacion':
+      return valor >= 0 && valor <= 1 ? [] : ['El objetivo de ocupación tiene que ir de 0 a 100 % (por ejemplo 80 %).'];
     default:
       return [];
   }

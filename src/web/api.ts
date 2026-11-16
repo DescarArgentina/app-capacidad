@@ -150,8 +150,8 @@ export function traerVistaSemanal(args: {
   filtro: FiltroVista;
   cotizacionesIncluidas: string[];
   hoy?: string;
-  /** Objetivo a usar solo para esta consulta, sin guardarlo (vista previa en vivo). */
-  objetivoHorasSemana?: number;
+  /** Objetivo de ocupacion (fraccion de la capacidad base) a usar solo para esta consulta, sin guardarlo. */
+  objetivoOcupacion?: number;
 }): Promise<RespuestaSemanal> {
   return pedir<RespuestaSemanal>('/api/vista/semanal', {
     method: 'POST',
@@ -195,7 +195,7 @@ export function traerVistaTrimestral(args: {
   filtro: FiltroVista;
   cotizacionesIncluidas: string[];
   hoy?: string;
-  objetivoHorasTrimestre?: number;
+  objetivoOcupacion?: number;
 }): Promise<RespuestaTrimestral> {
   return pedir<RespuestaTrimestral>('/api/vista/trimestral', {
     method: 'POST',

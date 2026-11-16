@@ -118,7 +118,7 @@ function numeroTexto(n: number, decimales = 1): string {
 export function tomarFoto(db: BaseDatos, hoy: string): FotoInforme {
   const datos = cargarDatosModelo(db);
   const r = calcularConCotizaciones(datos, [], { hoy });
-  const objetivo = datos.parametros.objetivoHorasSemana;
+  const objetivo = datos.parametros.objetivoOcupacion;
 
   const proyectos: Record<string, FotoProyecto> = {};
   for (const f of detalleProyectos(r, FILTRO_VACIO)) {
@@ -189,8 +189,8 @@ export function compararFotos(anterior: FotoInforme, actual: FotoInforme): Cambi
           });
         }
       } else {
-        const antesTxt = antes.fechaFinEstimada === null ? 'no llega a terminar' : fechaLegible(antes.fechaFinEstimada);
-        const ahoraTxt = p.fechaFinEstimada === null ? 'no llega a terminar' : fechaLegible(p.fechaFinEstimada);
+        const antesTxt = antes.fechaFinEstimada === null ? 'no tiene capacidad suficiente' : fechaLegible(antes.fechaFinEstimada);
+        const ahoraTxt = p.fechaFinEstimada === null ? 'no tiene capacidad suficiente' : fechaLegible(p.fechaFinEstimada);
         cambios.push({
           tipo: 'fecha de fin',
           referencia: p.nombre,
@@ -245,7 +245,7 @@ export interface OcupacionMensualPorArea {
  * en curso, mas el total del trimestre. Cada semana cuenta en el trimestre y en el mes de su
  * lunes, igual que el resumen trimestral del Tablero. Solo suma lo que ya calculo el motor.
  */
-export function ocupacionPorAreaYMes(r: ResultadoMotor, objetivoHorasSemana: number): OcupacionMensualPorArea {
+export function ocupacionPorAreaYMes(r: ResultadoMotor, objetivoOcupacion: number): OcupacionMensualPorArea {
   const actual = trimestreDe(r.semanaActual);
   const mesInicio = MES_DE_INICIO_POR_TRIMESTRE[actual.numero - 1]!;
   const mesesDelTrimestre = [0, 1, 2].map((k) => (mesInicio + k) % 12);
@@ -258,7 +258,7 @@ export function ocupacionPorAreaYMes(r: ResultadoMotor, objetivoHorasSemana: num
     trimestre: actual.clave,
     meses: mesesDelTrimestre.map((m) => NOMBRES_DE_MES[m]!),
     areas: areas.map((area) => {
-      const semanas = resumenSemanal(r, { ...FILTRO_VACIO, areas: [area] }, objetivoHorasSemana).semanas.filter(
+      const semanas = resumenSemanal(r, { ...FILTRO_VACIO, areas: [area] }, objetivoOcupacion).semanas.filter(
         (s) => trimestreDe(s.semana).clave === actual.clave,
       );
       const acumulado = mesesDelTrimestre.map(() => ({ ocupadas: 0, capacidad: 0 }));
@@ -322,13 +322,13 @@ export function armarInforme(
   }
 
   // ------------------------------------------------------ resumen semanal
-  const semanal = resumenSemanal(r, FILTRO_VACIO, parametros.objetivoHorasSemana);
+  const semanal = resumenSemanal(r, FILTRO_VACIO, parametros.objetivoOcupacion);
   secciones.push({
     titulo: 'Tablero - Resumen semanal',
     nota:
       `Ocupacion del periodo ${numeroTexto(semanal.kpis.porcentajeOcupacion)} %; horas por vender ` +
       `${numeroTexto(semanal.kpis.horasPorVender, 0)} h; ${semanal.kpis.semanasBajoObjetivo} de ` +
-      `${semanal.kpis.semanasConsideradas} semanas bajo el objetivo de ${numeroTexto(semanal.objetivoHorasSemana, 0)} h/semana.`,
+      `${semanal.kpis.semanasConsideradas} semanas bajo el objetivo de ${numeroTexto(semanal.objetivoOcupacion * 100, 1)} % de la capacidad base.`,
     columnas: ['Semana', 'Capacidad (h)', 'Ocupadas (h)', 'Libres (h)', '% ocupacion', 'Objetivo (h)', 'Falta p/ objetivo (h)'],
     filas: semanal.semanas.map((s) => [
       fechaLegible(s.semana) + (s.esSemanaActual ? ' (actual)' : ''),
@@ -382,10 +382,10 @@ export function armarInforme(
   });
 
   // ---------------------------------------------------- resumen trimestral
-  const trimestral = resumenTrimestral(r, FILTRO_VACIO, parametros.objetivoHorasTrimestre);
+  const trimestral = resumenTrimestral(r, FILTRO_VACIO, parametros.objetivoOcupacion);
   secciones.push({
     titulo: 'Tablero - Resumen trimestral',
-    nota: `Objetivo trimestral: ${numeroTexto(trimestral.objetivoHorasTrimestre, 0)} h. Trimestres fiscales (Q1 = set-oct-nov).`,
+    nota: `Objetivo: ${numeroTexto(trimestral.objetivoOcupacion * 100, 1)} % de la capacidad base. Trimestres fiscales (Q1 = set-oct-nov).`,
     columnas: ['Trimestre', 'Capacidad (h)', 'Ocupadas (h)', 'Libres (h)', '% ocupacion', 'Objetivo (h)', 'Semanas'],
     filas: trimestral.trimestres.map((t) => [
       t.clave + (t.esActual ? ' (actual)' : ''),
@@ -399,7 +399,7 @@ export function armarInforme(
   });
 
   // ------------------------------------- ocupacion por area y mes del trimestre
-  const porAreaYMes = ocupacionPorAreaYMes(r, parametros.objetivoHorasSemana);
+  const porAreaYMes = ocupacionPorAreaYMes(r, parametros.objetivoOcupacion);
   secciones.push({
     titulo: 'Tablero - Ocupacion area y mes',
     nota: `Trimestre fiscal en curso (${porAreaYMes.trimestre}). Ocupacion = horas ocupadas sobre capacidad de cada area; cada semana cuenta en el mes de su lunes.`,
@@ -509,7 +509,7 @@ export function armarInforme(
   for (const { area } of porAreaYMes.areas) {
     const deLaArea = graficoSemanal(
       `Horas ocupadas y libres por semana - ${area}`,
-      resumenSemanal(r, { ...FILTRO_VACIO, areas: [area] }, parametros.objetivoHorasSemana),
+      resumenSemanal(r, { ...FILTRO_VACIO, areas: [area] }, parametros.objetivoOcupacion),
     );
     if (deLaArea !== null) graficos.push(deLaArea);
   }

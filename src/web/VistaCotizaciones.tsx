@@ -324,8 +324,8 @@ export function VistaCotizaciones({
                         ) : c.fechaFinEstimada !== null ? (
                           formatearFecha(c.fechaFinEstimada)
                         ) : (
-                          <span title="No se agotan las horas totales al ritmo actual de asignación (el cálculo mira hasta 5 años hacia adelante).">
-                            no llega a terminar
+                          <span title="Nadie lo trabaja o el ritmo actual de asignación no alcanza para completar sus horas totales en los próximos 5 años.">
+                            no tiene capacidad suficiente
                           </span>
                         )}
                       </td>
@@ -488,12 +488,12 @@ export function VistaCotizaciones({
                       <td>
                         {p.fechaFinEstimadaSinCotizaciones !== null
                           ? formatearFecha(p.fechaFinEstimadaSinCotizaciones)
-                          : 'no llega a terminar'}
+                          : 'no tiene capacidad suficiente'}
                       </td>
                       <td>
                         {p.fechaFinEstimadaConCotizaciones !== null
                           ? formatearFecha(p.fechaFinEstimadaConCotizaciones)
-                          : 'no llega a terminar'}
+                          : 'no tiene capacidad suficiente'}
                       </td>
                       <td className={p.diasDeDiferencia !== null && p.diasDeDiferencia > 0 ? 'bajo' : undefined}>
                         {p.diasDeDiferencia === null

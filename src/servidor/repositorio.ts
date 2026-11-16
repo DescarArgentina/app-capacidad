@@ -370,8 +370,7 @@ export function cargarParametros(db: BaseDatos): Parametros {
   return {
     eficienciaBase: leer('eficiencia_base', PARAMETROS_INICIALES.eficienciaBase),
     jornadaEstandarSemanal: leer('jornada_estandar_semanal', PARAMETROS_INICIALES.jornadaEstandarSemanal),
-    objetivoHorasSemana: leer('objetivo_horas_semana', PARAMETROS_INICIALES.objetivoHorasSemana),
-    objetivoHorasTrimestre: leer('objetivo_horas_trimestre', PARAMETROS_INICIALES.objetivoHorasTrimestre),
+    objetivoOcupacion: leer('objetivo_ocupacion', PARAMETROS_INICIALES.objetivoOcupacion),
   };
 }
 

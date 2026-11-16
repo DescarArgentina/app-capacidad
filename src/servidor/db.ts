@@ -240,24 +240,20 @@ function sembrarCatalogos(db: BaseDatos): void {
   }
   // El horizonte de proyeccion dejo de ser un parametro (D54): el motor lo calcula solo. Se quita de las bases que lo traian.
   db.prepare("DELETE FROM parametro WHERE clave = 'horizonte_semanas'").run();
+  // Los objetivos en horas (semana y trimestre) se reemplazaron por un unico objetivo de ocupacion en porcentaje (D55).
+  // Se quitan de las bases que los traian; el nuevo arranca en su valor por omision (80 %) mas arriba.
+  db.prepare("DELETE FROM parametro WHERE clave IN ('objetivo_horas_semana', 'objetivo_horas_trimestre')").run();
 }
 
 /** Valores por omisión de los parámetros del modelo. */
 const PARAMETROS_POR_OMISION: ReadonlyArray<{ clave: string; valor: number; descripcion: string }> = [
   {
-    clave: 'objetivo_horas_semana',
-    valor: 680,
+    clave: 'objetivo_ocupacion',
+    valor: 0.8,
     descripcion:
-      'Objetivo de horas ocupadas por semana (D22). Valor absoluto en horas, editable desde la aplicacion. ' +
-      'Al filtrar un area se prorratea segun la capacidad de lo filtrado sobre la capacidad total.',
-  },
-  {
-    clave: 'objetivo_horas_trimestre',
-    valor: 8840,
-    descripcion:
-      'Objetivo de horas ocupadas por trimestre fiscal (seccion 20.5), independiente del semanal. ' +
-      'Valor absoluto en horas, editable desde el Resumen trimestral (doble click) o desde aca. ' +
-      'Al filtrar un area se prorratea igual que el semanal.',
+      'Objetivo de horas ocupadas (0 a 100 %) sobre la capacidad base: las horas de cada persona, sin descontar ' +
+      'ausencias ni feriados (D55). Vale para la semana y para el trimestre, y al filtrar un area se calcula sobre ' +
+      'la capacidad de lo filtrado. Editable desde aca o desde el Resumen trimestral (doble click).',
   },
   {
     clave: 'jornada_estandar_semanal',

@@ -404,20 +404,12 @@ function sumarPorFiltro(r: ResultadoMotor, filtros: FiltroVista[], campo: 'capac
   return acum;
 }
 
-function sumarPorProporcion(r: ResultadoMotor, filtros: FiltroVista[], objetivo: number): number[] {
-  const acum = new Array<number>(r.semanas.length).fill(0);
-  for (const f of filtros) {
-    resumenSemanal(r, f, objetivo).semanas.forEach((s, i) => {
-      acum[i] = (acum[i] ?? 0) + s.proporcionFiltrada;
-    });
-  }
-  return acum;
-}
-
 /** (d) + coherencia entre vistas: semanal, trimestral, detalle, Gantt. Ninguna calcula por su cuenta. */
-export function invVistas(datos: DatosModelo, r: ResultadoMotor, objetivoSemana: number, objetivoTrimestre: number): string[] {
+export function invVistas(datos: DatosModelo, r: ResultadoMotor, objetivoOcupacion: number): string[] {
   const v: string[] = [];
-  const total = resumenSemanal(r, FILTRO_VACIO, objetivoSemana);
+  const total = resumenSemanal(r, FILTRO_VACIO, objetivoOcupacion);
+  const objetivoSemana = objetivoOcupacion;
+  const objetivoTrimestre = objetivoOcupacion;
 
   // La vista semanal sin filtro es exactamente el agregado del motor.
   total.semanas.forEach((s, i) => {
@@ -426,7 +418,9 @@ export function invVistas(datos: DatosModelo, r: ResultadoMotor, objetivoSemana:
     for (const campo of ['capacidadTotal', 'horasProyectos', 'horasCotizaciones', 'horasOcupadas', 'horasLibres'] as const) {
       if (!cerca(s[campo], a[campo])) v.push(`${s.semana}: vista ${campo} ${s[campo]} != motor ${a[campo]}`);
     }
-    if (!cerca(s.objetivoHoras, objetivoSemana)) v.push(`${s.semana}: objetivo sin filtro ${s.objetivoHoras} != ${objetivoSemana}`);
+    // D55: el objetivo es el porcentaje por la capacidad BASE (horas de las personas, sin descuentos) de toda la empresa.
+    const baseTotal = sumaDe(r.colaboradores.map((c) => c.porSemana.find((x) => x.semana === s.semana)?.capacidad.horasBase ?? 0));
+    if (!cerca(s.objetivoHoras, objetivoOcupacion * baseTotal)) v.push(`${s.semana}: objetivo sin filtro ${s.objetivoHoras} != ${objetivoOcupacion} x ${baseTotal}`);
   });
 
   // (d) La suma de las areas (una por una) reconstruye el total.
@@ -440,10 +434,7 @@ export function invVistas(datos: DatosModelo, r: ResultadoMotor, objetivoSemana:
     for (const campo of campos) {
       if (campo === 'capacidadTotal' && !esperadoCapacidad) continue;
       const suma = sumarPorFiltro(r, filtros, campo, objetivoSemana);
-      // Una semana sin nadie vigente no tiene horas base: el objetivo no se puede prorratear (queda en 0 por area).
-      const proporciones = sumarPorProporcion(r, filtros, objetivoSemana);
       total.semanas.forEach((s, i) => {
-        if (campo === 'objetivoHoras' && proporciones[i]! <= 0) return;
         if (!cerca(suma[i]!, s[campo])) v.push(`${s.semana}: suma por ${nombre} de ${campo} = ${suma[i]} != total ${s[campo]}`);
       });
     }
@@ -501,8 +492,8 @@ export function invVistas(datos: DatosModelo, r: ResultadoMotor, objetivoSemana:
     const oc = sumaDe(triAreas.map((x) => x.find((y) => y.clave === t.clave)?.horasOcupadas ?? 0));
     const ob = sumaDe(triAreas.map((x) => x.find((y) => y.clave === t.clave)?.objetivoHoras ?? 0));
     if (!cerca(cap, t.capacidadTotal) || !cerca(oc, t.horasOcupadas)) v.push(`trimestral ${t.clave}: la suma de las areas no reconstruye el total`);
-    // Un trimestre sin nadie vigente no tiene horas base: no se puede prorratear el objetivo.
-    if (ob > 0 && !cerca(ob, t.objetivoHoras)) v.push(`trimestral ${t.clave}: los objetivos prorrateados suman ${ob} != ${t.objetivoHoras}`);
+    // El objetivo se calcula sobre la capacidad base: la de las areas suma la de toda la empresa.
+    if (!cerca(ob, t.objetivoHoras)) v.push(`trimestral ${t.clave}: los objetivos por area suman ${ob} != ${t.objetivoHoras}`);
   }
 
   // Detalle por proyecto: las horas repartidas coinciden con lo que muestran las semanas.
@@ -536,7 +527,7 @@ export function verificarTodo(
   datos: DatosModelo,
   r: ResultadoMotor,
   incluidas: readonly string[],
-  objetivos = { semana: 680, trimestre: 8840 },
+  objetivoOcupacion = 0.8,
 ): Record<string, string[]> {
   return {
     numerico: invNumerico(r),
@@ -548,7 +539,7 @@ export function verificarTodo(
     liberadoYPool: invLiberadoYPool(r),
     multiarea: invMultiarea(r),
     topes: invTopes(datos, r, incluidas),
-    vistas: invVistas(datos, r, objetivos.semana, objetivos.trimestre),
+    vistas: invVistas(datos, r, objetivoOcupacion),
   };
 }
 // INVARIANTES>>
@@ -1068,7 +1059,7 @@ describe('Propiedades del motor sobre escenarios al azar', () => {
   });
 
   propiedad('(d) las areas y subareas (filtrando una por una) reconstruyen el total; semanal, trimestral, detalle y Gantt coinciden', (c) => {
-    exigirVacio('vistas', invVistas(c.datos, resolver(c), 680, 8840));
+    exigirVacio('vistas', invVistas(c.datos, resolver(c), 0.8));
   });
 
   propiedad('(g) ningun campo numerico del resultado es negativo, NaN ni Infinity', (c) => {
@@ -2402,7 +2393,7 @@ describe('los invariantes detectan un resultado corrompido (no son vacios)', () 
     // Una vista que no coincide con el motor.
     const h = clon(r);
     h.agregadoPorSemana[1]!.horasOcupadas += 2;
-    expect(invVistas(datos, h, 680, 8840).length).toBeGreaterThan(0);
+    expect(invVistas(datos, h, 0.8).length).toBeGreaterThan(0);
 
     // Un item que sigue recibiendo horas despues de terminar.
     const i = clon(r);

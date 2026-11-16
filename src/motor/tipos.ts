@@ -243,18 +243,12 @@ export interface Parametros {
   /** Jornada semanal estandar, usada para escalar feriados por jornada (D6/D14). */
   jornadaEstandarSemanal: number;
   /**
-   * Objetivo de horas ocupadas por semana (seccion 20.1, D22 revisada). Es un valor
-   * absoluto en horas, tipeable por el usuario. Al filtrar un Area o Subarea se
-   * prorratea en proporcion a la capacidad de lo filtrado sobre la capacidad total.
+   * Objetivo de ocupacion (D55, reemplaza a los objetivos en horas de la semana y del trimestre): fraccion (0 a 1,
+   * 0,8 = 80 %) de la capacidad BASE (las horas de cada persona, sin descontar ausencias, feriados, eficiencia ni factor
+   * estacional) que se espera tener ocupada. Vale igual para la semana y para el trimestre, y al filtrar un Area o
+   * Subarea se aplica sobre la capacidad base de lo filtrado.
    */
-  objetivoHorasSemana: number;
-  /**
-   * Objetivo de horas ocupadas por trimestre fiscal (seccion 20.5, a pedido del
-   * usuario): un valor propio, independiente del semanal (no se deriva multiplicando
-   * por la cantidad de semanas). Mismo criterio de prorrateo por Area/Subarea que el
-   * semanal, pero calculado a nivel trimestre.
-   */
-  objetivoHorasTrimestre: number;
+  objetivoOcupacion: number;
 }
 
 /**
@@ -264,8 +258,7 @@ export interface Parametros {
 export const PARAMETROS_INICIALES: Parametros = {
   eficienciaBase: 1,
   jornadaEstandarSemanal: 45,
-  objetivoHorasSemana: 680,
-  objetivoHorasTrimestre: 8840,
+  objetivoOcupacion: 0.8,
 };
 
 // ---------------------------------------------------------------------------

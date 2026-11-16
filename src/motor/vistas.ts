@@ -72,12 +72,10 @@ export interface SemanaResumen {
   horasOcupadas: number;
   horasLibres: number;
   /**
-   * Objetivo de horas ocupadas de la semana. Sin filtro es el valor tipeado tal cual;
-   * con un filtro activo se prorratea segun `proporcionFiltrada` (D22 revisada).
+   * Objetivo de horas ocupadas de la semana (D55): el porcentaje de objetivo por la capacidad BASE de las personas que
+   * pasan el filtro (sus horas, sin descontar ausencias, feriados, eficiencia ni factor estacional).
    */
   objetivoHoras: number;
-  /** Capacidad filtrada sobre capacidad total. 1 cuando no hay filtro de personas. */
-  proporcionFiltrada: number;
   /** `true` si las horas ocupadas quedan por debajo del objetivo de esa semana. */
   bajoObjetivo: boolean;
   /** Cuánto falta de horas ocupadas para llegar al objetivo. 0 si ya se supera. */
@@ -109,10 +107,8 @@ export interface KpisResumen {
 
 export interface ResumenSemanal {
   semanaActual: SemanaISO;
-  /** Valor tipeado por el usuario, en horas por semana. */
-  objetivoHorasSemana: number;
-  /** `true` si el filtro recorta personas y por lo tanto el objetivo se prorratea. */
-  objetivoProrrateado: boolean;
+  /** Objetivo de ocupacion tipeado por el usuario: fraccion de la capacidad base (0,8 = 80 %). */
+  objetivoOcupacion: number;
   semanas: SemanaResumen[];
   kpis: KpisResumen;
 }
@@ -248,7 +244,7 @@ function finDeGrupo(items: readonly { fechaFinEstimada: ISODate | null }[]): ISO
 export function resumenSemanal(
   resultado: ResultadoMotor,
   filtro: FiltroVista,
-  objetivoHorasSemana: number,
+  objetivoOcupacion: number,
 ): ResumenSemanal {
   const semanas = resultado.semanas.filter((s) => pasaSemana(s, filtro));
   const indice = new Map(semanas.map((s, i) => [s, i]));
@@ -256,21 +252,18 @@ export function resumenSemanal(
   const capacidad = new Array<number>(semanas.length).fill(0);
   const capacidadSinFiltro = new Array<number>(semanas.length).fill(0);
   // Horas base (sin descontar ausencias, feriados, eficiencia ni factor estacional):
-  // solo se usan para el prorrateo del objetivo por Area/Subarea (D22), igual que
-  // Power BI (`Horas_Base_Area_Semana`), no para la capacidad real que se muestra.
+  // sobre ellas se calcula el objetivo (D55), no la capacidad real que se muestra.
   const capacidadBase = new Array<number>(semanas.length).fill(0);
-  const capacidadBaseSinFiltro = new Array<number>(semanas.length).fill(0);
   const horasProyectos = new Array<number>(semanas.length).fill(0);
   const horasCotizaciones = new Array<number>(semanas.length).fill(0);
 
-  // ---- Capacidad: la filtrada y la total, porque el objetivo se prorratea entre las dos
+  // ---- Capacidad: la filtrada y la de toda la empresa
   for (const colaborador of resultado.colaboradores) {
     const pasa = pasaAreaSubarea(colaborador.area, colaborador.subarea, filtro);
     for (const s of colaborador.porSemana) {
       const i = indice.get(s.semana);
       if (i === undefined) continue;
       capacidadSinFiltro[i]! += s.capacidad.horasEfectivas;
-      capacidadBaseSinFiltro[i]! += s.capacidad.horasBase;
       if (pasa) {
         capacidad[i]! += s.capacidad.horasEfectivas;
         capacidadBase[i]! += s.capacidad.horasBase;
@@ -309,9 +302,7 @@ export function resumenSemanal(
     }
   }
 
-  const objetivo = Math.max(0, objetivoHorasSemana);
-  /** El objetivo solo se prorratea si el filtro recorta personas. */
-  const recortaPersonas = filtro.areas.length > 0 || filtro.subareas.length > 0;
+  const objetivo = Math.max(0, objetivoOcupacion);
 
   const filas: SemanaResumen[] = semanas.map((semana, i) => {
     const capacidadTotal = capacidad[i]!;
@@ -320,15 +311,9 @@ export function resumenSemanal(
     const cotizaciones = horasCotizaciones[i]!;
     const ocupadas = proyectos + cotizaciones;
 
-    // Objetivo global prorrateado a la capacidad BASE de lo filtrado sobre el total
-    // (D22 revisada, alineada a Power BI): horas contratadas sin descontar ausencias,
-    // feriados, eficiencia ni factor estacional — igual que `Horas_Base_Area_Semana`.
-    // Sin filtro de personas la proporcion es 1 y el objetivo queda exactamente en el
-    // valor tipeado.
-    const baseFiltrada = capacidadBase[i]!;
-    const baseSinFiltro = capacidadBaseSinFiltro[i]!;
-    const proporcion = !recortaPersonas ? 1 : baseSinFiltro <= 0 ? 0 : baseFiltrada / baseSinFiltro;
-    const objetivoSemana = objetivo * proporcion;
+    // Objetivo (D55): el porcentaje elegido por la capacidad BASE de las personas que pasan el filtro (horas
+    // contratadas sin descontar ausencias, feriados, eficiencia ni factor estacional).
+    const objetivoSemana = objetivo * capacidadBase[i]!;
 
     return {
       semana,
@@ -341,7 +326,6 @@ export function resumenSemanal(
       horasOcupadas: ocupadas,
       horasLibres: Math.max(0, capacidadTotal - ocupadas),
       objetivoHoras: objetivoSemana,
-      proporcionFiltrada: proporcion,
       bajoObjetivo: ocupadas < objetivoSemana,
       horasFaltantesParaObjetivo: Math.max(0, objetivoSemana - ocupadas),
     };
@@ -364,8 +348,7 @@ export function resumenSemanal(
 
   return {
     semanaActual: resultado.semanaActual,
-    objetivoHorasSemana: objetivo,
-    objetivoProrrateado: recortaPersonas,
+    objetivoOcupacion: objetivo,
     semanas: filas,
     kpis: {
       capacidadTotal,
@@ -729,7 +712,7 @@ export interface FilaTrimestre {
   capacidadTotal: number;
   horasOcupadas: number;
   horasLibres: number;
-  /** Objetivo trimestral (propio, D22 revisada a nivel trimestre), prorrateado si el filtro recorta personas. */
+  /** Objetivo del trimestre (D55): el porcentaje de objetivo por la capacidad BASE de las personas que pasan el filtro. */
   objetivoHoras: number;
   /** Cuantas semanas de este trimestre entraron en la suma (a pedido del usuario, para
    * poder distinguir un trimestre completo de uno recortado por el filtro de fechas o
@@ -741,9 +724,8 @@ export interface FilaTrimestre {
 export interface ResumenTrimestral {
   trimestres: FilaTrimestre[];
   numeroTrimestreActual: number;
-  objetivoHorasTrimestre: number;
-  /** `true` si el filtro recorta personas y por lo tanto el objetivo se prorratea. */
-  objetivoProrrateado: boolean;
+  /** Objetivo de ocupacion tipeado por el usuario: fraccion de la capacidad base (0,8 = 80 %). */
+  objetivoOcupacion: number;
 }
 
 /** Una fila del pivot Área × Trimestre (una por Área, más la fila de toda la empresa). */
@@ -762,7 +744,7 @@ export interface FilaPivotFactor {
 export function resumenTrimestral(
   resultado: ResultadoMotor,
   filtro: FiltroVista,
-  objetivoHorasTrimestre: number,
+  objetivoOcupacion: number,
 ): ResumenTrimestral {
   const semanas = resultado.semanas.filter((s) => pasaSemana(s, filtro));
   const indice = new Map(semanas.map((s, i) => [s, i]));
@@ -770,10 +752,8 @@ export function resumenTrimestral(
   const capacidad = new Array<number>(semanas.length).fill(0);
   const ocupadas = new Array<number>(semanas.length).fill(0);
   // Horas base (sin descontar ausencias, feriados, eficiencia ni factor estacional):
-  // solo se usan para prorratear el objetivo por Area/Subarea (D22), igual que en el
-  // resumen semanal — no para la capacidad real que se muestra.
+  // sobre ellas se calcula el objetivo (D55), igual que en el resumen semanal.
   const capacidadBase = new Array<number>(semanas.length).fill(0);
-  const capacidadBaseSinFiltro = new Array<number>(semanas.length).fill(0);
 
   // Capacidad: personas que pasan el filtro de Área/Subárea (igual que 20.1).
   for (const colaborador of resultado.colaboradores) {
@@ -781,7 +761,6 @@ export function resumenTrimestral(
     for (const s of colaborador.porSemana) {
       const i = indice.get(s.semana);
       if (i === undefined) continue;
-      capacidadBaseSinFiltro[i]! += s.capacidad.horasBase;
       if (pasa) {
         capacidad[i]! += s.capacidad.horasEfectivas;
         capacidadBase[i]! += s.capacidad.horasBase;
@@ -824,7 +803,6 @@ export function resumenTrimestral(
       capacidad: number;
       ocupadas: number;
       base: number;
-      baseSinFiltro: number;
       semanas: number;
     }
   >();
@@ -832,24 +810,20 @@ export function resumenTrimestral(
     const t = trimestreDe(semana);
     let acc = porTrimestre.get(t.clave);
     if (acc === undefined) {
-      acc = { anio: t.anio, numero: t.numero, capacidad: 0, ocupadas: 0, base: 0, baseSinFiltro: 0, semanas: 0 };
+      acc = { anio: t.anio, numero: t.numero, capacidad: 0, ocupadas: 0, base: 0, semanas: 0 };
       porTrimestre.set(t.clave, acc);
     }
     acc.capacidad += capacidad[i]!;
     acc.ocupadas += ocupadas[i]!;
     acc.base += capacidadBase[i]!;
-    acc.baseSinFiltro += capacidadBaseSinFiltro[i]!;
     acc.semanas += 1;
   }
 
   const actual = trimestreDe(resultado.semanaActual);
-  const objetivo = Math.max(0, objetivoHorasTrimestre);
-  /** El objetivo solo se prorratea si el filtro recorta personas (igual que en 20.1). */
-  const recortaPersonas = filtro.areas.length > 0 || filtro.subareas.length > 0;
+  const objetivo = Math.max(0, objetivoOcupacion);
 
   const trimestres: FilaTrimestre[] = [...porTrimestre.entries()]
     .map(([clave, acc]) => {
-      const proporcion = !recortaPersonas ? 1 : acc.baseSinFiltro <= 0 ? 0 : acc.base / acc.baseSinFiltro;
       return {
         clave,
         anio: acc.anio,
@@ -858,7 +832,7 @@ export function resumenTrimestral(
         capacidadTotal: acc.capacidad,
         horasOcupadas: acc.ocupadas,
         horasLibres: Math.max(0, acc.capacidad - acc.ocupadas),
-        objetivoHoras: objetivo * proporcion,
+        objetivoHoras: objetivo * acc.base,
         semanas: acc.semanas,
       };
     })
@@ -867,8 +841,7 @@ export function resumenTrimestral(
   return {
     trimestres,
     numeroTrimestreActual: actual.numero,
-    objetivoHorasTrimestre: objetivo,
-    objetivoProrrateado: recortaPersonas,
+    objetivoOcupacion: objetivo,
   };
 }
 

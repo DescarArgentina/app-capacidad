@@ -46,7 +46,7 @@ try {
   );
   console.log(
     `Parametros: eficiencia ${datos.parametros.eficienciaBase}, objetivo ` +
-      `${datos.parametros.objetivoHorasSemana} h/semana`,
+      `${Math.round(datos.parametros.objetivoOcupacion * 1000) / 10} % de la capacidad base`,
   );
 
   // ------------------------------------------------- prueba de consistencia
@@ -70,7 +70,7 @@ try {
   console.log('CAPACIDAD SEMANAL ALREDEDOR DE LA SEMANA EN CURSO');
   console.log(raya);
   // Se usa la misma capa de agregacion que las pantallas (seccion 24.5).
-  const resumen = resumenSemanal(real, FILTRO_VACIO, datos.parametros.objetivoHorasSemana);
+  const resumen = resumenSemanal(real, FILTRO_VACIO, datos.parametros.objetivoOcupacion);
   console.log(
     '  semana       cap.total   ocupadas    libres   % ocup.    objetivo   falta p/obj.',
   );
@@ -87,7 +87,7 @@ try {
   }
   console.log(
     `\n  Del periodo completo: ${resumen.kpis.semanasBajoObjetivo} de ${resumen.kpis.semanasConsideradas} ` +
-      `semanas quedan por debajo del objetivo de ${resumen.objetivoHorasSemana} h/semana ` +
+      `semanas quedan por debajo del objetivo de ${Math.round(resumen.objetivoOcupacion * 1000) / 10} % de la capacidad base ` +
       `(faltan ${resumen.kpis.horasFaltantesParaObjetivo.toFixed(0)} h en total).`,
   );
   console.log(
@@ -173,7 +173,7 @@ try {
       const item = conCotizacion.items.find((i) => i.id === id)!;
       console.log(
         `  ${item.nombre}\n    ${item.horasTotales} h potenciales, inicio ${item.fechaInicio}, ` +
-          `deadline ${item.fechaDeadline ?? '(sin deadline)'}\n    fin estimado ${item.fechaFinEstimada ?? 'no llega a terminar'}` +
+          `deadline ${item.fechaDeadline ?? '(sin deadline)'}\n    fin estimado ${item.fechaFinEstimada ?? 'no tiene capacidad suficiente'}` +
           `, cumple deadline: ${item.cumpleDeadline === null ? 'sin deadline cargado' : item.cumpleDeadline ? 'si' : 'NO'}` +
           `, horas que faltarian: ${item.horasFaltantesParaDeadline.toFixed(0)}`,
       );

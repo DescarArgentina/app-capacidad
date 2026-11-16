@@ -141,7 +141,7 @@ describe('S23 - auditoria (log) de altas, ediciones y bajas, con usuario y detal
     crud.revertirConversion(ctx, cot);
     crud.borrarCotizacion(ctx, cot);
     // parametros
-    crud.actualizarParametro(ctx, 'objetivo_horas_semana', { valor: 700 });
+    crud.actualizarParametro(ctx, 'objetivo_ocupacion', { valor: 0.7 });
 
     const nuevas = auditoria(db).slice(antes);
     const pares = new Set(nuevas.map((x) => `${x.entidad}/${x.accion}`));
@@ -205,7 +205,7 @@ describe('S23 - auditoria (log) de altas, ediciones y bajas, con usuario y detal
     const tablas: Array<[string, string, string]> = [
       ['area', 'id', m.areaId], ['subarea', 'id', m.subareaId], ['colaborador', 'id', m.beto], ['cliente', 'id', cli],
       ['ausencia', 'id', aus], ['excepcion_semanal', 'id', exc], ['proyecto', 'id', p], ['cotizacion', 'id', cot],
-      ['asignacion', 'id', asi], ['parametro', 'clave', 'objetivo_horas_semana'],
+      ['asignacion', 'id', asi], ['parametro', 'clave', 'objetivo_ocupacion'],
     ];
     for (const [tabla] of tablas) {
       const cols = (m.db.prepare(`PRAGMA table_info(${tabla})`).all() as Array<{ name: string }>).map((c) => c.name);
@@ -230,7 +230,7 @@ describe('S23 - auditoria (log) de altas, ediciones y bajas, con usuario y detal
     crud.actualizarCotizacion(m.ctx, cot, entradaCotizacion(m, 'Cot1', { horasTotales: 60 }));
     asignar(m, { proyectoId: p }, m.beto, 0.3); // otra asignacion
     crud.guardarAsignacion(m.ctx, cargarDatosModelo(m.db), { colaboradorId: m.beto, proyectoId: p, cotizacionId: null, fechaDesde: '2026-03-02', fechaHasta: null, modo: 'porcentaje', pesoDedicacion: 0.2, horasAsignadas: null }, HOY, asi);
-    crud.actualizarParametro(m.ctx, 'objetivo_horas_semana', { valor: 650 });
+    crud.actualizarParametro(m.ctx, 'objetivo_ocupacion', { valor: 0.65 });
     for (const [tabla, pk, id] of tablas) {
       const fila = m.db.prepare(`SELECT modificado_por, modificado_en FROM ${tabla} WHERE ${pk} = ?`).get(id) as Record<string, string | null>;
       expect(fila['modificado_por'], `${tabla}.modificado_por`).toBe(m.usuarioId);
@@ -274,7 +274,7 @@ describe('S23 - control de version optimista: dos personas editando el mismo reg
       ['proyecto', () => crud.actualizarProyecto(ctx, p, entradaProyecto(m, 'P5', { observaciones: 'pisado' }), VIEJO)],
       ['asignacion', () => crud.guardarAsignacion(ctx, cargarDatosModelo(db), { colaboradorId: col, proyectoId: p, cotizacionId: null, fechaDesde: '2026-03-02', fechaHasta: null, modo: 'porcentaje', pesoDedicacion: 0.9, horasAsignadas: null }, HOY, asi, VIEJO)],
       ['cotizacion', () => crud.actualizarCotizacion(ctx, cot, entradaCotizacion(m, 'Cot5', { observaciones: 'pisado' }), VIEJO)],
-      ['parametro', () => crud.actualizarParametro(ctx, 'objetivo_horas_semana', { valor: 1 }, VIEJO)],
+      ['parametro', () => crud.actualizarParametro(ctx, 'objetivo_ocupacion', { valor: 1 }, VIEJO)],
     ];
     for (const [nombre, intento] of intentos) {
       expect(intento, nombre).toThrow(crud.ErrorDeConflicto);
@@ -282,7 +282,7 @@ describe('S23 - control de version optimista: dos personas editando el mismo reg
     // Nada se piso.
     expect((db.prepare('SELECT horas_por_semana AS h FROM colaborador WHERE id = ?').get(col) as { h: number }).h).toBe(40);
     expect((db.prepare('SELECT peso_dedicacion AS v FROM asignacion WHERE id = ?').get(asi) as { v: number }).v).toBe(0.1);
-    expect((db.prepare("SELECT valor FROM parametro WHERE clave = 'objetivo_horas_semana'").get() as { valor: number }).valor).toBe(680);
+    expect((db.prepare("SELECT valor FROM parametro WHERE clave = 'objetivo_ocupacion'").get() as { valor: number }).valor).toBe(0.8);
   });
 
   it('23-07: "null" como version esperada significa "nunca se habia editado": si ya fue editada, tambien es conflicto; con la version vigente se guarda', () => {

@@ -504,7 +504,7 @@
           <thead><tr><th>Parámetro</th><th>Qué hace</th></tr></thead>
           <tbody>
             <tr><td>Eficiencia base</td><td>Porcentaje (mayor que 0 y hasta 100 %) de las horas netas que realmente se aprovecha en trabajo productivo. Se escribe como porcentaje: <em>80</em> u <em>80 %</em> (80 % = 36 h efectivas de una jornada de 45 h).</td></tr>
-            <tr><td>Horas objetivo (semana / trimestre)</td><td>La meta de ocupación que se marca como línea de referencia en los gráficos. El del trimestre también se edita con doble clic desde el Resumen trimestral.</td></tr>
+            <tr><td>Objetivo de ocupación</td><td>La meta de ocupación, como porcentaje (80 % de entrada) de la capacidad base: las horas de cada persona, sin descontar ausencias ni feriados. Es la línea de referencia de los gráficos semanal y trimestral, y vale igual para la semana y para el trimestre. Se escribe como porcentaje (<em>80</em> u <em>80 %</em>) y también se edita con doble clic desde el Resumen trimestral.</td></tr>
             <tr><td>Jornada estándar semanal</td><td>La jornada de referencia usada para escalar los feriados entre jornadas distintas.</td></tr>
           </tbody>
         </table>
@@ -671,7 +671,7 @@
         <div class="campo-doc"><div class="nombre">Horas por vender</div><p>Capacidad libre en el período filtrado.</p></div>
         <div class="campo-doc"><div class="nombre">Horas ocupadas</div><p>Con el % que representan sobre la capacidad total del período.</p></div>
         <div class="campo-doc"><div class="nombre">Capacidad total</div><p>El total de horas de capacidad del período filtrado (suma de las semanas que abarca). Debajo de la cifra figura cuántas semanas son.</p></div>
-        <div class="campo-doc"><div class="nombre">Horas p/vender y llegar al objetivo</div><p>Cuánto falta ocupar para alcanzar el objetivo de horas semanales, y en cuántas de esas semanas se está por debajo de esa meta.</p></div>
+        <div class="campo-doc"><div class="nombre">Horas p/vender y llegar al objetivo</div><p>Cuánto falta ocupar para alcanzar el objetivo de ocupación (un porcentaje de la capacidad base de cada semana), y en cuántas de esas semanas se está por debajo de esa meta.</p></div>
         <div class="campo-doc"><div class="nombre">Eficiencia del proyecto</div><p>Muestra «—» salvo que el filtro deje un único proyecto con avance y horas consumidas cargados (ver sección 11).</p></div>
       </div>
 
@@ -705,12 +705,12 @@
       <p class="kicker"><span class="chip">Tablero</span> → <span class="chip">Resumen trimestral</span>. La misma capacidad y ocupación que las otras dos vistas, pero agrupada por trimestre fiscal (arranca en septiembre) en vez de por semana.</p>
 
       <h3>Filtros propios</h3>
-      <p>Área, Subárea y Trimestre — <strong>sin</strong> Desde/Hasta (ver el porqué en la sección 14). Si se filtra por Área, el objetivo trimestral que se muestra queda prorrateado a la parte de la capacidad total que representa esa área.</p>
+      <p>Área, Subárea y Trimestre — <strong>sin</strong> Desde/Hasta (ver el porqué en la sección 14). Si se filtra por Área, el objetivo se calcula sobre la capacidad base de esa área.</p>
 
       <h3>Tarjetas, gráfico y tablas</h3>
       <ul class="lista">
         <li><strong>Horas disponibles del período</strong>, <strong>Horas ocupadas del período</strong> y <strong>Trimestre en curso</strong>.</li>
-        <li>El gráfico de barras por trimestre, con la línea del objetivo. El número de horas del objetivo se edita en el campo <span class="chip">Objetivo trimestral</span> de los filtros (arriba a la derecha): <strong>doble clic</strong> sobre el campo, escribir el valor y confirmar con Enter (Escape cancela).</li>
+        <li>El gráfico de barras por trimestre, con la línea del objetivo. El porcentaje del objetivo se edita en el campo <span class="chip">Objetivo de ocupación</span> de los filtros (arriba a la derecha): <strong>doble clic</strong> sobre el campo, escribir el porcentaje (por ejemplo 80) y confirmar con Enter (Escape cancela).</li>
         <li><strong>Factor estacional por Área:</strong> una tabla Q1 a Q4 con el ajuste que el sistema viene aplicando históricamente a cada área.</li>
                 <li><strong>Detalle por trimestre:</strong> capacidad, ocupadas, libres y % de ocupación de cada trimestre.</li>
       </ul>
@@ -774,7 +774,7 @@
             <tr><td>Dedicación exclusiva</td><td>Una asignación sin porcentaje ni horas cargadas: equivale al 100 % de la capacidad de esa persona para ese destino, descontando lo que ya tenga comprometido en asignaciones con porcentaje explícito. Con más de una exclusiva a la vez, se reparte en partes iguales.</td></tr>
             <tr><td>Fecha derivada</td><td>Una fecha que la aplicación completó sola porque no se cargó a mano — por ejemplo, la fecha desde de una asignación, tomada del inicio del proyecto o cotización.</td></tr>
             <tr><td>Factor estacional</td><td>Ajuste automático a las semanas futuras que todavía no tienen una ausencia real cargada, basado en cómo se comportaron esas mismas épocas del año en el historial. Un feriado cargado no lo desactiva: son cosas distintas.</td></tr>
-            <tr><td>Horizonte de proyección</td><td>Hasta dónde calcula el sistema hacia adelante. No se configura: lo decide solo: hasta el fin del trimestre siguiente a donde termina lo último cargado (con un tope de 5 años). Un proyecto que no termina dentro de ese plazo figura como «no llega a terminar».</td></tr>
+            <tr><td>Horizonte de proyección</td><td>Hasta dónde calcula el sistema hacia adelante. No se configura: lo decide solo: hasta el fin del trimestre siguiente a donde termina lo último cargado (con un tope de 5 años). Un proyecto que no termina dentro de ese plazo figura como «no tiene capacidad suficiente».</td></tr>
             <tr><td>Sobreasignación</td><td>Ver sección 13: los dos topes automáticos (por persona y por destino).</td></tr>
           </tbody>
         </table>

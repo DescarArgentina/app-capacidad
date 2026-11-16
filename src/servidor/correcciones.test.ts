@@ -119,37 +119,42 @@ describe('parametros: rangos validos', () => {
     acepta('jornada_estandar_semanal', 40);
   });
 
-  it('los objetivos de horas no pueden ser negativos (0 vale)', () => {
-    rechaza('objetivo_horas_semana', -5);
-    rechaza('objetivo_horas_trimestre', -1);
-    acepta('objetivo_horas_semana', 0);
-    acepta('objetivo_horas_trimestre', 11500);
+  it('el objetivo de ocupacion va de 0 a 100 % (0 y 1 valen); los objetivos en horas ya no existen (D55)', () => {
+    for (const v of [-0.1, 1.01, 80, Number.NaN]) rechaza('objetivo_ocupacion', v);
+    for (const v of [0, 0.8, 1]) acepta('objetivo_ocupacion', v);
+    rechaza('objetivo_horas_semana', 680);
+    rechaza('objetivo_horas_trimestre', 11500);
   });
 
   it('el horizonte ya no es un parametro (D54): no existe para editar', () => {
     rechaza('horizonte_semanas', 50);
   });
 
-  it('una base que todavia trae el parametro horizonte_semanas lo pierde al abrirse, sin tocar los demas (D54)', () => {
+  it('una base que todavia trae el horizonte y los objetivos en horas los pierde al abrirse y arranca con el objetivo en 80 % (D54, D55)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'capacidad-test-'));
     const ruta = join(dir, 'prueba.db');
     try {
       const antes = abrirBase({ ruta });
       antes
-        .prepare("INSERT INTO parametro (clave, valor, descripcion, creado_por, creado_en) VALUES ('horizonte_semanas', 52, 'x', ?, '2026-01-01')")
-        .run(USUARIO_SISTEMA);
+        .prepare(
+          "INSERT INTO parametro (clave, valor, descripcion, creado_por, creado_en) VALUES ('horizonte_semanas', 52, 'x', ?, '2026-01-01'), ('objetivo_horas_semana', 680, 'x', ?, '2026-01-01'), ('objetivo_horas_trimestre', 8840, 'x', ?, '2026-01-01')",
+        )
+        .run(USUARIO_SISTEMA, USUARIO_SISTEMA, USUARIO_SISTEMA);
       antes.close();
       const despues = abrirBase({ ruta });
-      const claves = despues.prepare<[], { clave: string }>('SELECT clave FROM parametro').all().map((p) => p.clave);
+      const valores = new Map(
+        despues.prepare<[], { clave: string; valor: number }>('SELECT clave, valor FROM parametro').all().map((p) => [p.clave, p.valor]),
+      );
       despues.close();
-      expect(claves).not.toContain('horizonte_semanas');
-      expect(claves).toEqual(expect.arrayContaining(['eficiencia_base', 'objetivo_horas_semana', 'jornada_estandar_semanal']));
+      for (const vieja of ['horizonte_semanas', 'objetivo_horas_semana', 'objetivo_horas_trimestre']) expect(valores.has(vieja)).toBe(false);
+      expect(valores.get('objetivo_ocupacion')).toBe(0.8);
+      expect([...valores.keys()]).toEqual(expect.arrayContaining(['eficiencia_base', 'jornada_estandar_semanal']));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('una base nueva ya trae la eficiencia base para poder editarla, y no trae horizonte', () => {
+  it('una base nueva ya trae la eficiencia base y el objetivo de ocupacion para poder editarlos, y no trae horizonte ni objetivos en horas', () => {
     const m = mundo();
     const claves = m.ctx.db.prepare<[], { clave: string }>('SELECT clave FROM parametro').all().map((p) => p.clave);
     expect(claves).toContain('eficiencia_base');

@@ -150,8 +150,8 @@ export const REGLAS: Regla[] = [
   regla('aviso-colaborador-con-baja', 'colaborador con baja cargada', `SELECT id FROM colaborador WHERE fecha_baja IS NOT NULL`, 'aviso'),
   regla('parametro-eficiencia-fuera-de-rango', 'eficiencia base fuera de (0, 1]', `SELECT clave FROM parametro WHERE clave = 'eficiencia_base' AND (valor <= 0 OR valor > 1)`),
   regla('parametro-jornada-invalida', 'jornada semanal menor o igual que 0', `SELECT clave FROM parametro WHERE clave = 'jornada_estandar_semanal' AND valor <= 0`),
-  regla('parametro-objetivo-negativo', 'objetivo de horas negativo', `SELECT clave FROM parametro WHERE clave IN ('objetivo_horas_semana', 'objetivo_horas_trimestre') AND valor < 0`),
-  regla('parametros-faltantes', 'faltan parametros del modelo', `SELECT 'x' WHERE (SELECT COUNT(*) FROM parametro WHERE clave IN ('eficiencia_base', 'jornada_estandar_semanal', 'objetivo_horas_semana', 'objetivo_horas_trimestre')) < 4`),
+  regla('parametro-objetivo-negativo', 'objetivo de ocupacion fuera de 0 a 1', `SELECT clave FROM parametro WHERE clave = 'objetivo_ocupacion' AND (valor < 0 OR valor > 1)`),
+  regla('parametros-faltantes', 'faltan parametros del modelo', `SELECT 'x' WHERE (SELECT COUNT(*) FROM parametro WHERE clave IN ('eficiencia_base', 'jornada_estandar_semanal', 'objetivo_ocupacion')) < 3`),
   regla('auditoria-usuario-inexistente', 'fila de auditoria de un usuario inexistente', `SELECT id FROM auditoria WHERE usuario_id NOT IN (SELECT id FROM usuario)`),
 ];
 
@@ -392,7 +392,7 @@ describe('base nueva y base cargada solo con las funciones de crud', () => {
     crud.borrarCotizacion(ctx, c3);
 
     // parametros
-    crud.actualizarParametro(ctx, 'objetivo_horas_semana', { valor: 700 });
+    crud.actualizarParametro(ctx, 'objetivo_ocupacion', { valor: 0.7 });
 
     // ediciones y borrados
     crud.actualizarProyecto(ctx, p2, {
@@ -426,9 +426,9 @@ describe('base nueva y base cargada solo con las funciones de crud', () => {
     const datos = cargarDatosModelo(db);
     expect(datos.proyectos.length).toBeGreaterThanOrEqual(7);
     const r = calcularConCotizaciones(datos, [], { hoy: HOY });
-    const semanal = resumenSemanal(r, FILTRO_VACIO, datos.parametros.objetivoHorasSemana);
+    const semanal = resumenSemanal(r, FILTRO_VACIO, datos.parametros.objetivoOcupacion);
     const detalle = detalleProyectos(r, FILTRO_VACIO);
-    const trimestral = resumenTrimestral(r, FILTRO_VACIO, datos.parametros.objetivoHorasTrimestre);
+    const trimestral = resumenTrimestral(r, FILTRO_VACIO, datos.parametros.objetivoOcupacion);
     expect(semanal.kpis.capacidadTotal).toBeGreaterThan(0);
     expect(semanal.kpis.horasOcupadas).toBeGreaterThan(0);
     // las mismas horas ocupadas por el lado semanal, trimestral y por proyecto
@@ -457,7 +457,7 @@ describe('base nueva y base cargada solo con las funciones de crud', () => {
     const actual = trimestreDe(r.semanaActual).clave;
     for (const fila of seccion('Tablero - Ocupacion area y mes').filas) {
       const area = fila[0] as string;
-      const sem = resumenSemanal(r, { ...FILTRO_VACIO, areas: [area] }, datos.parametros.objetivoHorasSemana).semanas.filter((s) => trimestreDe(s.semana).clave === actual);
+      const sem = resumenSemanal(r, { ...FILTRO_VACIO, areas: [area] }, datos.parametros.objetivoOcupacion).semanas.filter((s) => trimestreDe(s.semana).clave === actual);
       const cap = sem.reduce((t, s) => t + s.capacidadTotal, 0);
       const oc = sem.reduce((t, s) => t + s.horasOcupadas, 0);
       expect(fila[fila.length - 1]).toBe(cap > 0 ? r1((oc / cap) * 100) : null);
@@ -470,7 +470,7 @@ describe('base nueva y base cargada solo con las funciones de crud', () => {
     // la foto que se guarda para la semana siguiente sale de las mismas vistas
     expect(Object.keys(informe.foto.proyectos)).toHaveLength(detalle.length);
     for (const [area, ocupacion] of Object.entries(informe.foto.ocupacionPorArea)) {
-      const k = resumenSemanal(r, { ...FILTRO_VACIO, areas: [area] }, datos.parametros.objetivoHorasSemana).kpis.porcentajeOcupacion;
+      const k = resumenSemanal(r, { ...FILTRO_VACIO, areas: [area] }, datos.parametros.objetivoOcupacion).kpis.porcentajeOcupacion;
       expect(ocupacion).toBeCloseTo(k, 9);
     }
 
@@ -727,7 +727,8 @@ describe('la aplicacion rechaza al guardar el dato incoherente (seccion 21 y 7, 
     rechaza(() => crud.actualizarParametro(m.ctx, 'eficiencia_base', { valor: 0 }));
     rechaza(() => crud.actualizarParametro(m.ctx, 'eficiencia_base', { valor: 1.5 }));
     rechaza(() => crud.actualizarParametro(m.ctx, 'jornada_estandar_semanal', { valor: 0 }));
-    rechaza(() => crud.actualizarParametro(m.ctx, 'objetivo_horas_semana', { valor: -1 }));
+    rechaza(() => crud.actualizarParametro(m.ctx, 'objetivo_ocupacion', { valor: -1 }));
+    rechaza(() => crud.actualizarParametro(m.ctx, 'objetivo_ocupacion', { valor: 1.5 }));
     rechaza(() => crud.borrarProyecto(m.ctx, m.ids['p1']!), /asignación/);
     rechaza(() => crud.borrarArea(m.ctx, m.sim));
     expect(incoherencias(m.db)).toEqual([]);
