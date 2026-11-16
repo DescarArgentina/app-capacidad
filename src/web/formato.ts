@@ -36,6 +36,19 @@ export function formatearNumero(valor: number, decimales = 1): string {
   return formato.format(valor);
 }
 
+/** `dd/mm/aaaa hh:mm` (hora local) de un instante ISO ("2026-11-06T11:48:00Z"); lo que no se entiende se devuelve tal cual. */
+export function formatearFechaHora(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const dos = (n: number): string => String(n).padStart(2, '0');
+  return `${dos(d.getDate())}/${dos(d.getMonth() + 1)}/${d.getFullYear()} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
+}
+
+/** "1 nueva", "2 nuevas": la cantidad con la palabra en singular o plural según corresponda. */
+export function cantidadConNombre(cantidad: number, singular: string, plural: string): string {
+  return `${formatearNumero(cantidad, 0)} ${cantidad === 1 ? singular : plural}`;
+}
+
 /** Porcentaje es-AR ("98,8 %"); `—` si no hay valor. El número ya viene en escala 0 a 100. */
 export function formatearPorcentaje(valor: number | null | undefined, decimales = 1): string {
   return valor === null || valor === undefined ? '—' : `${formatearNumero(valor, decimales)} %`;
@@ -68,12 +81,14 @@ export function formatearMensaje(texto: string): string {
 }
 
 /**
- * Saca las referencias internas a decisiones ("(D6, D14)", "(D22)") de un texto cargado en
- * la base: son notas para quien programa, no para quien usa la pantalla.
+ * Saca las referencias internas a decisiones ("(D6, D14)", "(D22)") y a secciones de la
+ * especificación ("(seccion 20.5)") de un texto cargado en la base: son notas para quien
+ * programa, no para quien usa la pantalla.
  */
 export function quitarReferenciasInternas(texto: string): string {
   return texto
     .replace(/\s*\(\s*D\d+(?:\s*(?:,|y)\s*D\d+)*\s*\)/g, '')
+    .replace(/\s*\(\s*secci(?:ón|on|ones)\s+\d+(?:\.\d+)*(?:\s*(?:,|y|a)\s*\d+(?:\.\d+)*)*\s*\)/gi, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,;])/g, '$1')
     .trim();
@@ -86,4 +101,17 @@ export function quitarReferenciasInternas(texto: string): string {
  */
 export function colaboradorVigente(c: { fechaBaja: string | null }, hoy: string): boolean {
   return c.fechaBaja === null || c.fechaBaja > hoy;
+}
+
+/** La fecha de baja de quien todavía trabaja pero ya la tiene cargada (posterior a `hoy`); `null` si no tiene. */
+export function bajaFutura(c: { fechaBaja: string | null }, hoy: string): string | null {
+  return c.fechaBaja !== null && c.fechaBaja > hoy ? c.fechaBaja : null;
+}
+
+/**
+ * Fecha que se sugiere al reanudar un proyecto pausado: hoy, salvo que la pausa empiece
+ * después (pausa futura), porque no se puede reanudar antes de que la pausa empiece.
+ */
+export function fechaSugeridaDeReanudacion(hoy: string, desdePausa: string | null | undefined): string {
+  return desdePausa !== null && desdePausa !== undefined && desdePausa > hoy ? desdePausa : hoy;
 }

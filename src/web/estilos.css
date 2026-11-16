@@ -25,6 +25,12 @@
   --gantt-atrasado: #c47a7a;
   --gantt-en-plazo: #2f6b4f;
   --gantt-terminado: #8fa6bd;
+  /* Color del texto sobre cada estado del Gantt (contraste de al menos 4,5:1): oscuro sobre los
+     tonos claros, blanco sobre el verde oscuro. Los colores de fondo no cambian. */
+  --gantt-en-curso-texto: #1c2530;
+  --gantt-atrasado-texto: #1c2530;
+  --gantt-en-plazo-texto: #ffffff;
+  --gantt-terminado-texto: #1c2530;
 
   --radio: 8px;
   --sombra: 0 1px 2px rgba(28, 37, 48, 0.06), 0 2px 8px rgba(28, 37, 48, 0.04);
@@ -88,7 +94,7 @@ body {
   height: 28px;
   font-size: 15px;
   font-weight: 700;
-  color: var(--texto-tenue);
+  color: var(--texto-suave);
   cursor: pointer;
   line-height: 1;
 }
@@ -385,7 +391,7 @@ select:disabled {
 }
 
 .subpestanas .cuenta {
-  color: var(--texto-tenue);
+  color: var(--texto-suave);
   font-size: 14.5px;
   margin-left: 5px;
 }
@@ -409,7 +415,7 @@ select:disabled {
 
 .marca-estado.inactivo {
   background: var(--fondo);
-  color: var(--texto-tenue);
+  color: var(--texto-suave);
   border: 1px solid var(--borde);
 }
 
@@ -466,6 +472,16 @@ select:disabled {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+/* En tablet y pantallas angostas los 2 cm de margen a cada lado le quitan demasiado a las tablas. */
+@media (max-width: 900px) {
+  .contenido {
+    width: auto;
+    margin-left: 0;
+    margin-right: 0;
+    padding: 16px 12px 48px;
+  }
 }
 
 .panel {
@@ -640,6 +656,29 @@ button:focus-visible {
 .selector-lista .separador {
   border-top: 1px solid var(--borde);
   margin: 5px 0;
+}
+
+/* Barra encima de la tabla de Detalle por proyecto (boton "Columnas"). */
+.barra-tabla {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--borde);
+}
+
+.selector-columnas {
+  display: inline-block;
+}
+
+.selector-columnas .selector-boton {
+  width: auto;
+}
+
+.selector-columnas .selector-lista {
+  left: auto;
+  right: 0;
+  min-width: 260px;
+  max-height: 420px;
 }
 
 .enlace-tenue {
@@ -818,10 +857,18 @@ button:focus-visible {
 
 /* -------------------------------------------------------------------- tabla */
 
+/* Cuando la tabla no entra y hay que desplazarla hacia los costados, se ve una sombra en el borde
+   del lado donde queda contenido oculto (la sombra de un lado desaparece al llegar a ese extremo). */
 .tabla-envoltorio {
   overflow-x: auto;
-  padding-left: 16px;
-  padding-right: 16px;
+  padding-left: 12px;
+  padding-right: 12px;
+  background:
+    linear-gradient(to right, var(--panel) 30%, rgba(255, 255, 255, 0)) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 30%, rgba(255, 255, 255, 0)) right center / 40px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(28, 37, 48, 0.32), rgba(28, 37, 48, 0)) left center / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(28, 37, 48, 0.32), rgba(28, 37, 48, 0)) right center / 12px 100% no-repeat scroll,
+    var(--panel);
 }
 
 table.datos {
@@ -831,11 +878,30 @@ table.datos {
   font-variant-numeric: tabular-nums;
 }
 
+/* Los textos largos (nombres, descripciones, detalles) hacen salto de línea para que la tabla entre en
+   pantalla; las celdas que no se pueden partir (fechas con hora, número con unidad) llevan `sin-corte`. */
 table.datos th,
 table.datos td {
-  padding: 7px 12px;
+  padding: 7px 5px;
   text-align: right;
   border-bottom: 1px solid var(--borde);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+table.datos th.sin-corte,
+table.datos td.sin-corte {
+  white-space: nowrap;
+}
+
+table.datos .boton-fila {
+  white-space: nowrap;
+}
+
+/* El Detalle por proyecto es ancho a propósito (se desplaza hacia los costados, con la fila marcada). */
+table.datos.tabla-proyectos th,
+table.datos.tabla-proyectos td {
+  padding: 7px 12px;
   white-space: nowrap;
 }
 
@@ -843,7 +909,7 @@ table.datos th {
   font-size: 14.5px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   color: var(--texto-suave);
   position: sticky;
   top: 0;
@@ -932,23 +998,26 @@ table.datos.tabla-proyectos tr.fila-seleccionada td {
   border-radius: 4px;
   padding: 2px 7px;
   white-space: nowrap;
-  color: #fff;
 }
 
 .marca-estado-gantt.en-curso {
   background: var(--gantt-en-curso);
+  color: var(--gantt-en-curso-texto);
 }
 
 .marca-estado-gantt.en-curso---atrasado {
   background: var(--gantt-atrasado);
+  color: var(--gantt-atrasado-texto);
 }
 
 .marca-estado-gantt.en-curso---en-plazo {
   background: var(--gantt-en-plazo);
+  color: var(--gantt-en-plazo-texto);
 }
 
 .marca-estado-gantt.terminado {
   background: var(--gantt-terminado);
+  color: var(--gantt-terminado-texto);
 }
 
 /*
@@ -1069,6 +1138,16 @@ table.datos.tabla-proyectos td.columna-proyecto {
   max-width: 350px;
 }
 
+/* En tablet la columna del nombre no puede comerse casi todo el ancho: se achica para que se vean mas columnas. */
+@media (max-width: 900px) {
+  table.datos.tabla-proyectos th.columna-proyecto,
+  table.datos.tabla-proyectos td.columna-proyecto {
+    width: 200px;
+    min-width: 200px;
+    max-width: 200px;
+  }
+}
+
 /* Encabezados ordenables de columnas con texto (N° presupuesto, Nombre, Cliente, Area,
    Estado), para que el titulo quede alineado igual que su contenido (a la izquierda), no
    centrado como los numeros. Selector generico (no solo tabla-proyectos) para que sirva
@@ -1162,7 +1241,7 @@ table.datos .fila-total td {
 
 .gantt-nombres {
   flex-shrink: 0;
-  width: 168px;
+  width: 240px;
   border-right: 1px solid var(--borde);
   background: var(--panel);
 }
@@ -1288,6 +1367,8 @@ table.datos .fila-total td {
   z-index: 10;
   top: calc(100% + 8px);
   left: 0;
+  max-height: 60vh;
+  overflow-y: auto;
   width: 300px;
   padding: 14px 16px;
   border-radius: var(--radio);
@@ -1297,6 +1378,14 @@ table.datos .fila-total td {
   text-align: left;
   white-space: normal;
   cursor: default;
+}
+.solo-pool-tooltip.arriba {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.solo-pool-tooltip.a-la-derecha {
+  left: auto;
+  right: 0;
 }
 .solo-pool-chip:hover .solo-pool-tooltip,
 .solo-pool-chip:focus-visible .solo-pool-tooltip,
@@ -1561,7 +1650,3 @@ table.datos .subtexto {
   font-size: 14.5px;
 }
 
-/* Tabla del factor estacional auditable: la subarea se lee como hija de su area. */
-table.datos tr.factor-sin-historia td {
-  color: var(--texto-tenue);
-}

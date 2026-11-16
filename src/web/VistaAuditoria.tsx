@@ -7,9 +7,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { descargarInforme, traerAuditoria, type FilaAuditoria, type FormatoInforme } from './api';
+import { esUuid, referenciaLegible } from './auditoria';
 import { ETIQUETAS_PARAMETRO } from './datos/PanelParametros';
 import { Buscador, useOrden } from './datos/primitivos';
-import { formatearMensaje, quitarReferenciasInternas } from './formato';
+import { formatearFechaHora, formatearMensaje, quitarReferenciasInternas } from './formato';
 import { SelectorMultiple } from './SelectorMultiple';
 import { useAutoRefresh } from './useAutoRefresh';
 
@@ -34,27 +35,9 @@ const ETIQUETA_ENTIDAD: Record<string, string> = {
   parametro: 'Parámetro',
 };
 
-/**
- * Que se muestra en la columna de referencia: el nombre legible de un parametro (su id es la clave
- * tecnica, ej. "objetivo_horas_semana", que truncada no dice nada) o el comienzo del id del resto.
- */
-function referenciaDe(f: Pick<FilaAuditoria, 'entidad' | 'entidadId'>): string {
-  if (f.entidad === 'parametro') return ETIQUETAS_PARAMETRO[f.entidadId] ?? f.entidadId;
-  return f.entidadId.slice(0, 8);
-}
-
 /** El detalle viene armado por el servidor: se pasa a formato de pantalla y sin notas internas. */
 function detalleLegible(detalle: string | null): string | null {
   return detalle === null ? null : formatearMensaje(quitarReferenciasInternas(detalle));
-}
-
-function formatoFecha(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat('es-AR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  }).format(d);
 }
 
 export function VistaAuditoria() {
@@ -125,9 +108,8 @@ export function VistaAuditoria() {
       if (texto === '') return true;
       return (
         f.usuarioNombre.toLowerCase().includes(texto) ||
-        f.entidad.toLowerCase().includes(texto) ||
-        f.entidadId.toLowerCase().includes(texto) ||
-        referenciaDe(f).toLowerCase().includes(texto) ||
+        (ETIQUETA_ENTIDAD[f.entidad] ?? f.entidad).toLowerCase().includes(texto) ||
+        (referenciaLegible(f.entidad, f.entidadId, ETIQUETAS_PARAMETRO) ?? '').toLowerCase().includes(texto) ||
         (detalleLegible(f.detalle) ?? '').toLowerCase().includes(texto)
       );
     });
@@ -142,7 +124,7 @@ export function VistaAuditoria() {
         entidadEtiqueta: ETIQUETA_ENTIDAD[f.entidad] ?? f.entidad,
         accionEtiqueta: ETIQUETA_ACCION[f.accion] ?? f.accion,
         detalleLegible: detalleLegible(f.detalle),
-        referencia: referenciaDe(f),
+        referencia: referenciaLegible(f.entidad, f.entidadId, ETIQUETAS_PARAMETRO),
       })),
     [filtradas],
   );
@@ -174,7 +156,7 @@ export function VistaAuditoria() {
         </div>
         <p style={{ padding: '0 16px 12px', margin: 0, color: 'var(--texto-suave)', fontSize: 16.5 }}>
           Incluye el Tablero (resumen semanal, detalle por proyecto y resumen trimestral), las tablas de Datos y los
-          cambios significativos respecto del ultimo informe semanal guardado. Ademas, todos los lunes a las 8:30 se
+          cambios significativos respecto del último informe semanal guardado. Además, todos los lunes a las 8:30 se
           guarda solo un PDF y un Excel en la carpeta de informes.
         </p>
         {avisoInforme !== null && (
@@ -187,7 +169,7 @@ export function VistaAuditoria() {
       <section className="panel">
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
-          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Usuario, detalle, id..." />
+          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Usuario, detalle..." />
           <SelectorMultiple
             etiqueta="Entidad"
             opciones={opcionesEntidad}
@@ -245,30 +227,28 @@ export function VistaAuditoria() {
                 {encabezado('entidadEtiqueta', 'Entidad', { className: 'alinear-izquierda' })}
                 {encabezado('accionEtiqueta', 'Acción', { className: 'alinear-izquierda' })}
                 {encabezado('detalleLegible', 'Detalle', { className: 'alinear-izquierda' })}
-                {encabezado('referencia', 'Referencia', { className: 'alinear-izquierda' })}
               </tr>
             </thead>
             <tbody>
               {ordenadas.map((f) => (
                 <tr key={f.id}>
-                  <td style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>{formatoFecha(f.fecha)}</td>
+                  <td className="sin-corte" style={{ textAlign: 'left' }}>
+                    {formatearFechaHora(f.fecha)}
+                  </td>
                   <td style={{ textAlign: 'left' }}>{f.usuarioNombre}</td>
-                  <td style={{ textAlign: 'left' }}>{f.entidadEtiqueta}</td>
+                  <td style={{ textAlign: 'left' }} title={esUuid(f.entidadId) ? undefined : f.entidadId}>
+                    {f.entidadEtiqueta}
+                    {f.referencia !== null && <div className="subtexto">{f.referencia}</div>}
+                  </td>
                   <td style={{ textAlign: 'left' }}>{f.accionEtiqueta}</td>
                   <td style={{ textAlign: 'left' }}>
                     {f.detalleLegible ?? <span style={{ color: 'var(--texto-tenue)' }}>—</span>}
-                  </td>
-                  <td
-                    style={{ textAlign: 'left', fontSize: f.entidad === 'parametro' ? undefined : 14, color: 'var(--texto-tenue)' }}
-                    title={f.entidadId}
-                  >
-                    {f.referencia}
                   </td>
                 </tr>
               ))}
               {filtradas.length === 0 && (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                  <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
                     {cargando ? 'Cargando...' : 'No hay registros con este filtro.'}
                   </td>
                 </tr>

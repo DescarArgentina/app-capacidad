@@ -29,6 +29,7 @@ import {
   subareasFiltradas,
   type FiltroProyecto,
 } from './opcionesFiltradas';
+import { rangoFechasPorOmision } from './rangoFechas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { SelectorVista, type VistaTablero } from './SelectorVista';
 import { useAutoRefresh } from './useAutoRefresh';
@@ -56,19 +57,13 @@ const TIPOS_GRAFICO: Array<{ id: TipoGrafico; etiqueta: string; ayuda: string }>
   },
   {
     id: 'lineas',
-    etiqueta: 'Lineas',
-    ayuda: 'Capacidad y ocupacion como lineas: mejor para ver la tendencia en rangos largos.',
+    etiqueta: 'Líneas',
+    ayuda: 'Capacidad y ocupación como líneas: mejor para ver la tendencia en rangos largos.',
   },
 ];
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const horasFinas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
-
-function sumarSemanas(semana: string, cantidad: number): string {
-  const d = new Date(`${semana}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + cantidad * 7);
-  return d.toISOString().slice(0, 10);
-}
 
 interface Props {
   contexto: Contexto;
@@ -215,13 +210,13 @@ export function VistaSemanal({
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
           <SelectorMultiple
-            etiqueta="Area"
+            etiqueta="Área"
             opciones={contexto.opciones.areas}
             seleccion={filtro.areas}
             onCambio={(areas) => onCambiarFiltro((f) => ({ ...f, areas }))}
           />
           <SelectorMultiple
-            etiqueta="Subarea"
+            etiqueta="Subárea"
             opciones={subareasDisponibles}
             seleccion={filtro.subareas}
             onCambio={(subareas) => onCambiarFiltro((f) => ({ ...f, subareas }))}
@@ -289,8 +284,7 @@ export function VistaSemanal({
                 subareas: [],
                 itemIds: [],
                 estados: [],
-                desde: sumarSemanas(contexto.semanaActual, -26),
-                hasta: sumarSemanas(contexto.semanaActual, 52),
+                ...rangoFechasPorOmision(contexto.semanaActual),
               }));
               onCambiarFiltroProyecto(() => FILTRO_PROYECTO_VACIO);
             }}
@@ -310,7 +304,7 @@ export function VistaSemanal({
               <div className="cuerpo" style={{ paddingBottom: 4 }}>
               <div className="barra-vista" style={{ marginBottom: 14 }}>
                 <div className="campo" style={{ minWidth: 0 }}>
-                  <label>Tipo de grafico</label>
+                  <label>Tipo de gráfico</label>
                   <div className="segmentado">
                     {TIPOS_GRAFICO.map((t) => (
                       <button
@@ -456,7 +450,7 @@ export function VistaSemanal({
               <Tarjeta
                 etiqueta="Horas por vender"
                 valor={datos.kpis.horasPorVender}
-                nota="Capacidad libre en el periodo filtrado"
+                nota="Capacidad libre en el período filtrado"
               />
               <Tarjeta
                 etiqueta="Horas ocupadas"
@@ -485,7 +479,7 @@ export function VistaSemanal({
                 formatoValor={(v) => horasFinas.format(v)}
                 nota={
                   datos.kpis.eficienciaProyecto === null
-                    ? 'Filtrá un unico proyecto con avance cargado'
+                    ? 'Filtrá un único proyecto con avance cargado'
                     : 'Hs presupuestadas / hs finales estimadas'
                 }
               />

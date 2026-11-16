@@ -4,8 +4,8 @@
  * El destino puede ser un proyecto (asignación confirmada) o una cotización
  * (asignación potencial, sección 7.2). La dedicación se carga en porcentaje o en
  * horas, a elección. Al guardar, el servidor aplica la regla de sobreasignación de
- * la sección 7: si es confirmada, el guardado se rechaza cuando la persona quedaría
- * por encima del 100 % de su capacidad; si es de cotización, solo avisa.
+ * la sección 7: el guardado se rechaza cuando la persona quedaría por encima del
+ * 100 % de su capacidad, tanto en un proyecto como en una cotización (D47).
  *
  * Además, este panel (a pedido del usuario) bloquea del lado del cliente que la
  * dedicación directa de un mismo destino, sumada entre todas las personas
@@ -27,7 +27,8 @@ import {
   type EntradaAsignacion,
   type TodoLosDatos,
 } from './api';
-import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
+import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from '../deshacer';
+import type { RegistroDeIdsRecreados } from '../idsRecreados';
 import { colaboradorVigente, formatearFecha, formatearFechaOSino, formatearNumero } from '../formato';
 import { SelectorUnico } from '../SelectorMultiple';
 import {
@@ -47,10 +48,12 @@ import {
  * D18): no participa de la suma porque no tiene un numero fijo.
  */
 function equivalentePorcentaje(
-  fila: Pick<AsignacionListada, 'modo' | 'pesoDedicacion' | 'horasAsignadas'>,
+  fila: Pick<AsignacionListada, 'modo' | 'pesoDedicacion' | 'horasAsignadas' | 'fechaHasta'>,
   horasPorSemana: number,
 ): number | null {
   if (fila.modo === 'porcentaje') return fila.pesoDedicacion;
+  // En horas y sin fecha "hasta" no tiene un número fijo: reparte como una dedicación sin peso hasta consumir sus horas.
+  if (fila.fechaHasta === null) return null;
   if (horasPorSemana <= 0) return null;
   return (fila.horasAsignadas ?? 0) / horasPorSemana;
 }
@@ -158,6 +161,19 @@ function entradaDe(a: AsignacionListada): EntradaAsignacion {
   };
 }
 
+/**
+ * Lo mismo que `entradaDe`, para volver a guardar o recrear la asignacion al deshacer: el proyecto o la
+ * cotizacion de destino va con su id vigente (puede haberse recreado al deshacer un borrado).
+ */
+function entradaVigente(a: AsignacionListada, ids: RegistroDeIdsRecreados): EntradaAsignacion {
+  const entrada = entradaDe(a);
+  return {
+    ...entrada,
+    proyectoId: entrada.proyectoId === null ? null : ids.actual(entrada.proyectoId),
+    cotizacionId: entrada.cotizacionId === null ? null : ids.actual(entrada.cotizacionId),
+  };
+}
+
 /** Clave de una opcion de area: `area|subarea`. */
 const claveArea = (areaId: string, subareaId: string | null): string => `${areaId}|${subareaId ?? ''}`;
 
@@ -184,8 +200,7 @@ function etiquetaDedicacionNula(a: AsignacionListada, todas: readonly Asignacion
     (b) =>
       b.id !== a.id &&
       b.colaboradorId === a.colaboradorId &&
-      b.modo === 'porcentaje' &&
-      b.pesoDedicacion === null &&
+      ((b.modo === 'porcentaje' && b.pesoDedicacion === null) || (b.modo === 'horas' && b.fechaHasta === null)) &&
       seSuperponen(a.fechaDesde, a.fechaHasta, b.fechaDesde, b.fechaHasta),
   );
   return compartida ? 'dividido en partes iguales' : 'exclusiva';
@@ -234,6 +249,7 @@ function FilaGrupoRelacionado({
   etiquetaVacio: string;
 }) {
   const registrarDeshacer = useRegistrarDeshacer();
+  const ids = useIdsRecreados();
   const inicial =
     fila.modo === 'porcentaje'
       ? fila.pesoDedicacion === null
@@ -249,11 +265,15 @@ function FilaGrupoRelacionado({
     const limpio = texto.trim();
     const numero = limpio === '' ? null : Number(limpio.replace(',', '.'));
     if (limpio !== '' && (numero === null || Number.isNaN(numero) || numero < 0)) {
-      setError('Numero invalido.');
+      setError('Número inválido.');
       return;
     }
     if (fila.modo === 'horas' && (numero === null || numero <= 0)) {
       setError('Las horas tienen que ser mayores que cero.');
+      return;
+    }
+    if (fila.modo === 'porcentaje' && numero !== null && numero > 100) {
+      setError('La dedicación va de 0 a 100 %.');
       return;
     }
     if (fila.modo === 'porcentaje' && numero === 0) {
@@ -265,7 +285,11 @@ function FilaGrupoRelacionado({
     if (nuevoPeso === fila.pesoDedicacion && nuevasHoras === fila.horasAsignadas) return;
 
     const nuevoEquivalente =
-      fila.modo === 'porcentaje' ? nuevoPeso : horasPorSemana <= 0 ? null : (nuevasHoras ?? 0) / horasPorSemana;
+      fila.modo === 'porcentaje'
+        ? nuevoPeso
+        : fila.fechaHasta === null || horasPorSemana <= 0
+          ? null
+          : (nuevasHoras ?? 0) / horasPorSemana;
     if (limitarA100 && nuevoEquivalente !== null) {
       const total = sumaOtrasFija + nuevoEquivalente;
       if (total > 1 + 1e-9) {
@@ -296,7 +320,7 @@ function FilaGrupoRelacionado({
       registrarDeshacer({
         descripcion: `edición de asignación de "${fila.colaborador}"`,
         deshacer: async () => {
-          await actualizarAsignacion(fila.id, entradaDe(fila));
+          await actualizarAsignacion(ids.actual(fila.id), entradaVigente(fila, ids));
           await onGuardado();
         },
       });
@@ -429,7 +453,7 @@ function GrupoRelacionado({
         </table>
       )}
       {filas.length === 0 && (
-        <p style={{ fontSize: 15.5, color: 'var(--texto-tenue)', marginTop: 0 }}>Todavia no hay nadie mas.</p>
+        <p style={{ fontSize: 15.5, color: 'var(--texto-tenue)', marginTop: 0 }}>Todavía no hay nadie más.</p>
       )}
       {hayPartes && (
         <p style={{ fontSize: 15.5, color: 'var(--texto-tenue)', marginTop: 6 }}>
@@ -449,7 +473,7 @@ function GrupoRelacionado({
       )}
       {hayExclusiva && filas.some((a) => baseDe(a) === 'persona') && (
         <p style={{ fontSize: 15.5, color: 'var(--texto-tenue)', marginTop: 6 }}>
-          Hay una dedicacion exclusiva en el grupo: se lleva lo que sobre, asi que no se muestra una suma.
+          Hay una dedicación exclusiva en el grupo: se lleva lo que sobre, así que no se muestra una suma.
         </p>
       )}
     </div>
@@ -512,6 +536,7 @@ function vacio(_hoy: string): Borrador {
 
 export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props) {
   const registrarDeshacer = useRegistrarDeshacer();
+  const ids = useIdsRecreados();
   const [borrador, setBorrador] = useState<Borrador>(() => vacio(hoy));
   const [busqueda, setBusqueda] = useState('');
   const [soloDerivadas, setSoloDerivadas] = useState(false);
@@ -525,6 +550,14 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     setAvisos([]);
     setErrores([]);
   });
+  const limpiarMensajes = (): void => {
+    setErrores([]);
+    setAvisos([]);
+  };
+  const cancelarEdicion = (): void => {
+    setBorrador(vacio(hoy));
+    limpiarMensajes();
+  };
   // Filas de los grupos relacionados que estan guardando en este momento (a pedido del
   // usuario): mientras haya alguna, se bloquea el guardado principal, para que el
   // mensaje de "cobertura del proyecto" nunca se arme con datos de otra fila que
@@ -644,7 +677,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       ? borrador.porcentaje === null
         ? null
         : borrador.porcentaje / 100
-      : horasPorSemanaDelBorrador <= 0 || borrador.horas === null
+      : borrador.fechaHasta === null || horasPorSemanaDelBorrador <= 0 || borrador.horas === null
         ? null
         : borrador.horas / horasPorSemanaDelBorrador;
 
@@ -701,14 +734,22 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     }
     if (areasDelDestino.length >= 2 && borrador.areaRepresentada === null && !areaDeLaPersonaEstaEnElDestino) {
       locales.push(
-        `${colaboradorElegido?.nombre ?? 'La persona'} no es de ninguna de las areas de este proyecto: elegi cual representa.`,
+        `${colaboradorElegido?.nombre ?? 'La persona'} no es de ninguna de las áreas de este proyecto: elegí cuál representa.`,
+      );
+    }
+    // Con la fecha desde vacia vale el inicio del destino (se deriva al guardar).
+    const desdeEfectivo = borrador.fechaDesde ?? destinoElegido?.fechaInicio ?? null;
+    if (desdeEfectivo !== null && borrador.fechaHasta !== null && borrador.fechaHasta < desdeEfectivo) {
+      locales.push(
+        `La fecha hasta (${formatearFecha(borrador.fechaHasta)}) no puede ser anterior a la fecha desde (${formatearFecha(desdeEfectivo)})` +
+          `${borrador.fechaDesde === null ? ` ni al inicio ${deLaDestino}` : ''}.`,
       );
     }
     if (borrador.unidadTope === 'porcentaje' && borrador.topeProyecto !== null && (borrador.topeProyecto <= 0 || borrador.topeProyecto > 100)) {
-      locales.push('La parte del proyecto va de mas de 0 a 100 %. Dejala vacia si no tiene tope.');
+      locales.push('La parte del proyecto va de más de 0 a 100 %. Dejala vacía si no tiene tope.');
     }
     if (borrador.unidadTope === 'horas' && borrador.topeHoras !== null && borrador.topeHoras <= 0) {
-      locales.push('Las horas de la parte del proyecto tienen que ser mayores que cero. Dejalas vacias si no tiene tope.');
+      locales.push('Las horas de la parte del proyecto tienen que ser mayores que cero. Dejalas vacías si no tiene tope.');
     }
     if (borrador.modo === 'porcentaje') {
       if (borrador.porcentaje !== null && (borrador.porcentaje < 0 || borrador.porcentaje > 100)) {
@@ -716,22 +757,24 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       } else if (borrador.porcentaje === 0 && borrador.id === null) {
         // Al editar una existente, 0 % se maneja aparte: se pide confirmar el borrado
         // en vez de bloquear (ver mas abajo). Al cargar una nueva no hay nada que sacar.
-        locales.push('La dedicacion no puede ser 0 %. Dejala vacia para dedicacion exclusiva, o cargá un valor mayor que cero.');
+        locales.push('La dedicación no puede ser 0 %. Dejala vacía para dedicación exclusiva, o cargá un valor mayor que cero.');
       }
     } else if (borrador.horas === null || borrador.horas <= 0) {
       locales.push('Las horas asignadas tienen que ser mayores que cero.');
     }
     if (locales.length > 0) {
+      setAvisos([]);
       setErrores(locales);
       return;
     }
     if (filasGuardando.size > 0) {
+      setAvisos([]);
       setErrores(['Esperá a que termine de guardarse el cambio en la lista de abajo antes de continuar.']);
       return;
     }
     // Los datos ya pasaron los controles: el error de un intento anterior no vale mas (si hay
     // que confirmar antes de guardar, tampoco tiene que quedar a la vista mientras tanto).
-    setErrores([]);
+    limpiarMensajes();
 
     const nombreDestino =
       borrador.tipoDestino === 'proyecto'
@@ -773,6 +816,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     // Las partes del proyecto de todas las personas no pueden pasar del 100 % de sus horas.
     if (coberturaDestino !== null && coberturaDestino.sumaPartes > 1 + 1e-9) {
       const cubierto = formatearNumero(coberturaDestino.sumaPartes * 100);
+      setAvisos([]);
       setErrores([
         `No se puede guardar: entre todas las personas asignadas a "${nombreDestino ?? etiquetaGenerica}", ` +
           `las partes ${delDestino(borrador.tipoDestino)} (en % o en horas) sumarían ${cubierto} %, más del 100 % de sus ${formatearNumero(totalHorasDelDestino)} h. ` +
@@ -786,6 +830,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     // que el destino necesita entre todas las personas.
     if (coberturaDestino !== null && !coberturaDestino.hayExclusiva && coberturaDestino.suma > 1 + 1e-9) {
       const cubierto = formatearNumero(coberturaDestino.suma * 100);
+      setAvisos([]);
       setErrores([
         `No se puede guardar: entre todas las personas asignadas directamente a "${nombreDestino ?? etiquetaGenerica}", ` +
           `la dedicación sumaría ${cubierto} %, más del 100 % (más horas de las que necesita). ` +
@@ -869,7 +914,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
         registrarDeshacer({
           descripcion: 'alta de asignación',
           deshacer: async () => {
-            await borrarAsignacion(idCreada);
+            await borrarAsignacion(ids.actual(idCreada));
             await onRecargar();
           },
         });
@@ -878,7 +923,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
         registrarDeshacer({
           descripcion: `edición de asignación de "${antes.colaborador}"`,
           deshacer: async () => {
-            await actualizarAsignacion(idEditada, entradaDe(antes));
+            await actualizarAsignacion(ids.actual(idEditada), entradaVigente(antes, ids));
             await onRecargar();
           },
         });
@@ -914,7 +959,9 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
         registrarDeshacer({
           descripcion: `borrado de asignación de "${a.colaborador}"`,
           deshacer: async () => {
-            await crearAsignacion(entradaDe(a));
+            // Vuelve con un id nuevo: lo que se haya anotado para deshacer con el id viejo apunta al nuevo.
+            const { id: idNuevo } = await crearAsignacion(entradaVigente(a, ids));
+            ids.reemplazar(a.id, idNuevo);
             await onRecargar();
           },
         });
@@ -999,14 +1046,20 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
                 <button
                   type="button"
                   aria-pressed={borrador.tipoDestino === 'proyecto'}
-                  onClick={() => setBorrador((b) => (b.tipoDestino === 'proyecto' ? b : { ...b, tipoDestino: 'proyecto', destinoId: null }))}
+                  onClick={() => {
+                    limpiarMensajes();
+                    setBorrador((b) => (b.tipoDestino === 'proyecto' ? b : { ...b, tipoDestino: 'proyecto', destinoId: null }));
+                  }}
                 >
                   Proyecto
                 </button>
                 <button
                   type="button"
                   aria-pressed={borrador.tipoDestino === 'cotizacion'}
-                  onClick={() => setBorrador((b) => (b.tipoDestino === 'cotizacion' ? b : { ...b, tipoDestino: 'cotizacion', destinoId: null }))}
+                  onClick={() => {
+                    limpiarMensajes();
+                    setBorrador((b) => (b.tipoDestino === 'cotizacion' ? b : { ...b, tipoDestino: 'cotizacion', destinoId: null }));
+                  }}
                 >
                   Cotización
                 </button>
@@ -1022,17 +1075,17 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
             />
             {areasDelDestino.length >= 2 && (
               <SelectorUnico
-                etiqueta="Area que representa"
+                etiqueta="Área que representa"
                 requerido={!areaDeLaPersonaEstaEnElDestino}
                 valor={borrador.areaRepresentada}
                 opciones={opcionesAreaRepresentada}
                 textoVacio={
                   areaDeLaPersonaEstaEnElDestino
                     ? `La suya (${colaboradorElegido?.area ?? ''})`
-                    : 'Elegir area...'
+                    : 'Elegir área...'
                 }
                 onCambio={(areaRepresentada) => setBorrador((b) => ({ ...b, areaRepresentada }))}
-                ayuda="Esta persona suma su capacidad a esa area del proyecto y se descuenta de la disponibilidad de su propia area."
+                ayuda="Esta persona suma su capacidad a esa área del proyecto y se descuenta de la disponibilidad de su propia área."
               />
             )}
             <CampoFecha
@@ -1048,6 +1101,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
             <CampoFecha
               etiqueta="Fecha hasta"
               valor={borrador.fechaHasta}
+              minimo={borrador.fechaDesde}
               onCambio={(fechaHasta) => setBorrador((b) => ({ ...b, fechaHasta }))}
               ayuda={
                 borrador.tipoDestino === 'proyecto' ? 'Vacío = hasta que termine el proyecto.' : 'Vacío = hasta que termine la cotización.'
@@ -1060,14 +1114,20 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
                 <button
                   type="button"
                   aria-pressed={borrador.modo === 'porcentaje'}
-                  onClick={() => setBorrador((b) => ({ ...b, modo: 'porcentaje' }))}
+                  onClick={() => {
+                    limpiarMensajes();
+                    setBorrador((b) => ({ ...b, modo: 'porcentaje' }));
+                  }}
                 >
                   Porcentaje
                 </button>
                 <button
                   type="button"
                   aria-pressed={borrador.modo === 'horas'}
-                  onClick={() => setBorrador((b) => ({ ...b, modo: 'horas' }))}
+                  onClick={() => {
+                    limpiarMensajes();
+                    setBorrador((b) => ({ ...b, modo: 'horas' }));
+                  }}
                 >
                   Horas
                 </button>
@@ -1090,7 +1150,11 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
                 valor={borrador.horas}
                 onCambio={(horas) => setBorrador((b) => ({ ...b, horas }))}
                 minimo={0}
-                ayuda="Se convierte a porcentaje usando la capacidad real de la persona en el período (sección 6)."
+                ayuda={
+                  borrador.fechaHasta === null
+                    ? 'Sin fecha «hasta» no lleva un porcentaje fijo: respeta los porcentajes que la persona ya tiene en otras asignaciones, comparte en partes iguales lo que le queda y, si no tiene otras, usa todo su tiempo. Consume estas horas día a día y termina al completarlas.'
+                    : 'Con fecha «hasta» se convierte a porcentaje usando la capacidad real de la persona en el período.'
+                }
               />
             )}
 
@@ -1100,14 +1164,20 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
                 <button
                   type="button"
                   aria-pressed={borrador.unidadTope === 'porcentaje'}
-                  onClick={() => setBorrador((b) => ({ ...b, unidadTope: 'porcentaje' }))}
+                  onClick={() => {
+                    limpiarMensajes();
+                    setBorrador((b) => ({ ...b, unidadTope: 'porcentaje' }));
+                  }}
                 >
                   Porcentaje
                 </button>
                 <button
                   type="button"
                   aria-pressed={borrador.unidadTope === 'horas'}
-                  onClick={() => setBorrador((b) => ({ ...b, unidadTope: 'horas' }))}
+                  onClick={() => {
+                    limpiarMensajes();
+                    setBorrador((b) => ({ ...b, unidadTope: 'horas' }));
+                  }}
                 >
                   Horas
                 </button>
@@ -1147,12 +1217,12 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
               className="boton-primario"
               onClick={() => void guardar()}
               disabled={guardando || filasGuardando.size > 0}
-              title={filasGuardando.size > 0 ? 'Espera a que termine de guardarse el cambio de abajo.' : undefined}
+              title={filasGuardando.size > 0 ? 'Esperá a que termine de guardarse el cambio de abajo.' : undefined}
             >
               {guardando ? 'Guardando...' : borrador.id === null ? 'Cargar asignación' : 'Guardar cambios'}
             </button>
             {borrador.id !== null && (
-              <button type="button" className="boton-secundario" onClick={() => setBorrador(vacio(hoy))}>
+              <button type="button" className="boton-secundario" onClick={cancelarEdicion}>
                 Cancelar edición
               </button>
             )}
@@ -1192,7 +1262,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       <section className="panel">
         <h2>Asignaciones ({visibles.length} de {datos.asignaciones.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
-          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Colaborador, proyecto o cotizacion" />
+          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Colaborador, proyecto o cotización" />
           <SelectorUnico
             etiqueta="Estado / tipo"
             valor={filtroEstadoProyecto}
@@ -1200,7 +1270,7 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
               { valor: 'curso', etiqueta: 'Proyecto en curso' },
               { valor: 'pausado', etiqueta: 'Proyecto pausado' },
               { valor: 'terminado', etiqueta: 'Proyecto terminado' },
-              { valor: 'cotizacion', etiqueta: 'Cotizacion' },
+              { valor: 'cotizacion', etiqueta: 'Cotización' },
             ]}
             textoVacio="Todos"
             onCambio={setFiltroEstadoProyecto}
@@ -1230,11 +1300,11 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
             <thead>
               <tr>
                 {encabezado('colaborador', 'Colaborador')}
-                {encabezado('tipoDestino', 'Tipo', { titulo: 'P = Proyecto, C = Cotizacion' })}
-                {encabezado('destino', 'Proyecto / Cotizacion', { className: 'alinear-izquierda' })}
+                {encabezado('tipoDestino', 'Tipo', { titulo: 'P = Proyecto, C = Cotización' })}
+                {encabezado('destino', 'Proyecto / Cotización', { className: 'alinear-izquierda' })}
                 {encabezado('fechaDesde', 'Desde')}
                 {encabezado('fechaHasta', 'Hasta')}
-                <th>Dedicacion</th>
+                <th>Dedicación</th>
                 <th>Acciones</th>
               </tr>
             </thead>

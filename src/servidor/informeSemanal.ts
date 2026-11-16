@@ -189,8 +189,8 @@ export function compararFotos(anterior: FotoInforme, actual: FotoInforme): Cambi
           });
         }
       } else {
-        const antesTxt = antes.fechaFinEstimada === null ? 'no llega en el horizonte' : fechaLegible(antes.fechaFinEstimada);
-        const ahoraTxt = p.fechaFinEstimada === null ? 'no llega en el horizonte' : fechaLegible(p.fechaFinEstimada);
+        const antesTxt = antes.fechaFinEstimada === null ? 'no llega a terminar' : fechaLegible(antes.fechaFinEstimada);
+        const ahoraTxt = p.fechaFinEstimada === null ? 'no llega a terminar' : fechaLegible(p.fechaFinEstimada);
         cambios.push({
           tipo: 'fecha de fin',
           referencia: p.nombre,

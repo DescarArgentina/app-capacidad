@@ -11,7 +11,6 @@ import { encabezadoUsuario } from './usuario';
 import type {
   AlertasSobreasignacion,
   DeficitCotizaciones,
-  FilaAuditoriaFactor,
   FilaCotizacion,
   FilaDetalleProyecto,
   FilaGantt,
@@ -43,6 +42,8 @@ export interface ColaboradorContexto {
   nombre: string;
   area: string;
   subarea: string | null;
+  /** Fecha de baja cargada (puede ser futura o ya pasada); `null` si sigue activo. */
+  fechaBaja: string | null;
 }
 
 export interface Contexto {
@@ -162,8 +163,6 @@ export interface RespuestaProyectos {
   semanaActual: string;
   proyectos: FilaDetalleProyecto[];
   totalProyectosSinFiltrar: number;
-  /** Factor estacional por area / subarea y trimestre, con su base historica (secciones 9 y 20.2). */
-  factoresEstacionales: FilaAuditoriaFactor[];
 }
 
 export function traerVistaProyectos(args: {
@@ -190,7 +189,6 @@ export function actualizarSeguimientoProyecto(
 
 export interface RespuestaTrimestral extends ResumenTrimestral {
   factorEstacionalPorArea: FilaPivotFactor[];
-  factoresEstacionales: FilaAuditoriaFactor[];
 }
 
 export function traerVistaTrimestral(args: {

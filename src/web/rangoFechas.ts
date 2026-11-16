@@ -33,6 +33,22 @@ export function guardarRangoFechas(rango: RangoFechas): void {
   }
 }
 
+function sumarSemanas(semana: string, cantidad: number): string {
+  const d = new Date(`${semana}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + cantidad * 7);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Rango con el que arranca la app y al que vuelve "Restablecer filtros": 26 semanas hacia atrás y
+ * 52 hacia adelante de la semana actual. Es UNO SOLO para todas las pantallas (Resumen semanal,
+ * Detalle por proyecto y Cotizaciones) porque el rango es compartido: si cada una restableciera a
+ * un valor distinto, apretar el botón en una cambiaba lo que se ve en las otras.
+ */
+export function rangoFechasPorOmision(semanaActual: string): RangoFechas {
+  return { desde: sumarSemanas(semanaActual, -26), hasta: sumarSemanas(semanaActual, 52) };
+}
+
 export function mismoRango(a: RangoFechas, b: RangoFechas): boolean {
   return a.desde === b.desde && a.hasta === b.hasta;
 }

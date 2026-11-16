@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   actualizarCotizacion,
+  actualizarProyecto,
   actualizarSeguimientoProyecto,
   cerrarProyecto,
   convertirCotizacion,
@@ -19,6 +20,7 @@ import {
   listarAsignaciones,
   listarCotizaciones,
   listarEstadosCotizacion,
+  listarProyectos,
   pausarProyecto,
   revertirConversion,
   type EntradaCotizacion,
@@ -177,6 +179,87 @@ describe('convertirCotizacion / revertirConversion', () => {
   });
 });
 
+describe('vínculo cotización ↔ proyecto: N° de presupuesto e ID HubSpot', () => {
+  function mundo() {
+    const ctx = baseDePrueba();
+    const { areaId } = sembrarColaborador(ctx);
+    return { ctx, areaId };
+  }
+  const cotizacionDe = (ctx: ReturnType<typeof baseDePrueba>, id: string) =>
+    listarCotizaciones(ctx.db).find((c) => c.id === id)!;
+
+  it('al convertir, el proyecto lleva el N° de presupuesto y dice de qué cotización (y de qué ID HubSpot) nació', () => {
+    const { ctx, areaId } = mundo();
+    const { id } = crearCotizacion(ctx, entradaCotizacion({ numeroPresupuesto: 'P-2026-017', idHubspot: '987654' }, areaId));
+    const { proyectoId } = convertirCotizacion(ctx, id);
+
+    const p = listarProyectos(ctx.db).find((x) => x.id === proyectoId)!;
+    expect(p.numeroPresupuesto).toBe('P-2026-017');
+    expect(p.cotizacionOrigen).toEqual({
+      id,
+      nombre: 'Cotizacion de prueba',
+      numeroPresupuesto: 'P-2026-017',
+      idHubspot: '987654',
+    });
+  });
+
+  it('un proyecto que no nació de una cotización no tiene origen', () => {
+    const { ctx, areaId } = mundo();
+    const { id } = crearProyecto(ctx, {
+      nombre: 'Directo', numeroPresupuesto: null, clienteId: null, areaId, subareaId: null, horasPresupuestadas: 10,
+      fechaInicio: HOY, fechaDeadline: null, fechaFinReal: null, pesoPrioridad: null, observaciones: null,
+    });
+    expect(listarProyectos(ctx.db).find((x) => x.id === id)!.cotizacionOrigen).toBeNull();
+  });
+
+  it('al revertir, la cotización recupera el N° de presupuesto que el proyecto tenga (aunque se haya cargado después)', () => {
+    const { ctx, areaId } = mundo();
+    const { id } = crearCotizacion(ctx, entradaCotizacion({ numeroPresupuesto: null, idHubspot: '555' }, areaId));
+    const { proyectoId } = convertirCotizacion(ctx, id);
+    const p = listarProyectos(ctx.db).find((x) => x.id === proyectoId)!;
+    actualizarProyecto(ctx, proyectoId, {
+      nombre: p.nombre, numeroPresupuesto: 'P-2026-018', clienteId: p.clienteId, areaId: p.areaId,
+      subareaId: p.subareaId, horasPresupuestadas: p.horasPresupuestadas, fechaInicio: p.fechaInicio,
+      fechaDeadline: p.fechaDeadline, fechaFinReal: p.fechaFinReal, pesoPrioridad: p.pesoPrioridad,
+      observaciones: p.observaciones,
+    });
+
+    revertirConversion(ctx, id);
+
+    const c = cotizacionDe(ctx, id);
+    expect(c.numeroPresupuesto).toBe('P-2026-018');
+    expect(c.idHubspot).toBe('555'); // el ID HubSpot nunca se pierde: vive en la cotización
+    expect(c.estado).toBe('Activo');
+    const auditoria = ctx.db
+      .prepare("SELECT detalle FROM auditoria WHERE entidad = 'cotizacion' AND entidad_id = ? ORDER BY rowid DESC LIMIT 1")
+      .get(id) as { detalle: string };
+    expect(auditoria.detalle).toContain('N° de presupuesto: (vacío) → P-2026-018');
+  });
+
+  it('al revertir, si el proyecto no tiene N° de presupuesto la cotización conserva el suyo', () => {
+    const { ctx, areaId } = mundo();
+    const { id } = crearCotizacion(ctx, entradaCotizacion({ numeroPresupuesto: 'P-9' }, areaId));
+    const { proyectoId } = convertirCotizacion(ctx, id);
+    ctx.db.prepare('UPDATE proyecto SET numero_presupuesto = NULL WHERE id = ?').run(proyectoId);
+
+    revertirConversion(ctx, id);
+
+    expect(cotizacionDe(ctx, id).numeroPresupuesto).toBe('P-9');
+  });
+
+  it('al revertir sin cambios el N° de presupuesto queda igual y la auditoría no inventa un cambio', () => {
+    const { ctx, areaId } = mundo();
+    const { id } = crearCotizacion(ctx, entradaCotizacion({ numeroPresupuesto: 'P-1' }, areaId));
+    convertirCotizacion(ctx, id);
+    revertirConversion(ctx, id);
+    expect(cotizacionDe(ctx, id).numeroPresupuesto).toBe('P-1');
+    const auditoria = ctx.db
+      .prepare("SELECT detalle FROM auditoria WHERE entidad = 'cotizacion' AND entidad_id = ? ORDER BY rowid DESC LIMIT 1")
+      .get(id) as { detalle: string };
+    expect(auditoria.detalle).not.toContain('N° de presupuesto');
+  });
+});
+
 describe('ID HubSpot y fecha cotizada', () => {
   it('guarda el ID y la fecha cotizada y los devuelve al listar', () => {
     const ctx = baseDePrueba();
@@ -192,7 +275,7 @@ describe('ID HubSpot y fecha cotizada', () => {
     const { areaId } = sembrarColaborador(ctx);
     crearCotizacion(ctx, entradaCotizacion({ nombre: 'Una', idHubspot: '777' }, areaId));
     expect(() => crearCotizacion(ctx, entradaCotizacion({ nombre: 'Otra', idHubspot: '777' }, areaId))).toThrow(
-      /ya esta cargado en la cotizacion "Una"/,
+      /ya está cargado en la cotización "Una"/,
     );
   });
 
@@ -213,7 +296,7 @@ describe('ID HubSpot y fecha cotizada', () => {
     const ctx = baseDePrueba();
     const { areaId } = sembrarColaborador(ctx);
     for (const malo of ['12a', '1 2', 'abc', '-5', '1.5']) {
-      expect(() => crearCotizacion(ctx, entradaCotizacion({ idHubspot: malo }, areaId))).toThrow(/solo digitos/);
+      expect(() => crearCotizacion(ctx, entradaCotizacion({ idHubspot: malo }, areaId))).toThrow(/solo dígitos/);
     }
   });
 

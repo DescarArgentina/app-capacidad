@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  bajaFutura,
+  cantidadConNombre,
   colaboradorVigente,
   etiquetaArea,
+  fechaSugeridaDeReanudacion,
   formatearFecha,
+  formatearFechaHora,
   formatearHoras,
   formatearMensaje,
   formatearNumero,
@@ -99,5 +103,74 @@ describe('etiquetas y fechas', () => {
   it('las fechas van dd/mm/aaaa', () => {
     expect(formatearFecha('2026-11-05')).toBe('05/11/2026');
     expect(formatearFecha(null)).toBe('');
+  });
+});
+
+describe('formatearFechaHora: dd/mm/aaaa hh:mm en hora local', () => {
+  it('arma la fecha y la hora con ceros a la izquierda', () => {
+    expect(formatearFechaHora(new Date(2026, 10, 6, 8, 48).toISOString())).toBe('06/11/2026 08:48');
+    expect(formatearFechaHora(new Date(2026, 0, 31, 23, 5).toISOString())).toBe('31/01/2026 23:05');
+  });
+
+  it('lo que no es una fecha se devuelve tal cual', () => {
+    expect(formatearFechaHora('sin fecha')).toBe('sin fecha');
+  });
+});
+
+describe('cantidadConNombre: singular y plural', () => {
+  it('uno va en singular y el resto en plural', () => {
+    expect(cantidadConNombre(1, 'nueva', 'nuevas')).toBe('1 nueva');
+    expect(cantidadConNombre(0, 'nueva', 'nuevas')).toBe('0 nuevas');
+    expect(cantidadConNombre(2, 'nueva', 'nuevas')).toBe('2 nuevas');
+    expect(cantidadConNombre(1, 'asignación cargada', 'asignaciones cargadas')).toBe('1 asignación cargada');
+    expect(cantidadConNombre(1234, 'fila', 'filas')).toBe('1.234 filas');
+  });
+});
+
+describe('quitarReferenciasInternas: también las secciones de la especificación', () => {
+  it('saca "(seccion 20.5)" y variantes, y deja el resto igual', () => {
+    expect(
+      quitarReferenciasInternas('Objetivo por trimestre fiscal (seccion 20.5), independiente del semanal.'),
+    ).toBe('Objetivo por trimestre fiscal, independiente del semanal.');
+    expect(quitarReferenciasInternas('Se calcula con la capacidad real (sección 6).')).toBe(
+      'Se calcula con la capacidad real.',
+    );
+    expect(quitarReferenciasInternas('Se conserva como historial (Sección 13)')).toBe('Se conserva como historial');
+  });
+
+  it('no toca paréntesis que no son referencias', () => {
+    expect(quitarReferenciasInternas('Jornada (lunes a viernes) sin sección alguna')).toBe(
+      'Jornada (lunes a viernes) sin sección alguna',
+    );
+  });
+});
+
+describe('bajaFutura: la baja de quien todavía trabaja', () => {
+  const hoy = '2026-11-05';
+  it('devuelve la fecha solo si es posterior a hoy', () => {
+    expect(bajaFutura({ fechaBaja: '2026-12-31' }, hoy)).toBe('2026-12-31');
+    expect(bajaFutura({ fechaBaja: '2026-11-06' }, hoy)).toBe('2026-11-06');
+  });
+
+  it('sin baja, o con baja de hoy o anterior, no hay baja futura', () => {
+    expect(bajaFutura({ fechaBaja: null }, hoy)).toBeNull();
+    expect(bajaFutura({ fechaBaja: '2026-11-05' }, hoy)).toBeNull();
+    expect(bajaFutura({ fechaBaja: '2026-01-01' }, hoy)).toBeNull();
+  });
+});
+
+describe('fechaSugeridaDeReanudacion: nunca antes del inicio de la pausa', () => {
+  it('con la pausa ya empezada se sugiere hoy', () => {
+    expect(fechaSugeridaDeReanudacion('2026-11-05', '2026-10-01')).toBe('2026-11-05');
+    expect(fechaSugeridaDeReanudacion('2026-11-05', '2026-11-05')).toBe('2026-11-05');
+  });
+
+  it('con una pausa futura se sugiere el día en que empieza', () => {
+    expect(fechaSugeridaDeReanudacion('2026-11-05', '2026-12-20')).toBe('2026-12-20');
+  });
+
+  it('sin dato de pausa se sugiere hoy', () => {
+    expect(fechaSugeridaDeReanudacion('2026-11-05', null)).toBe('2026-11-05');
+    expect(fechaSugeridaDeReanudacion('2026-11-05', undefined)).toBe('2026-11-05');
   });
 });

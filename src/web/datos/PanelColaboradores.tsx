@@ -18,7 +18,14 @@ import {
   type TodoLosDatos,
 } from './api';
 import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
-import { formatearFecha, formatearFechaOSino, formatearNumero } from '../formato';
+import {
+  bajaFutura,
+  cantidadConNombre,
+  colaboradorVigente,
+  formatearFecha,
+  formatearFechaOSino,
+  formatearNumero,
+} from '../formato';
 import { SelectorUnico } from '../SelectorMultiple';
 import {
   Buscador,
@@ -99,14 +106,15 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
     const texto = busqueda.trim().toLowerCase();
     return datos.colaboradores.filter((c) => {
       if (filtroArea !== null && c.areaId !== filtroArea) return false;
-      if (filtroEstado === 'activos' && !c.activo) return false;
-      if (filtroEstado === 'inactivos' && c.activo) return false;
+      // Con una baja futura todavia trabaja: cuenta como activo hasta ese dia.
+      if (filtroEstado === 'activos' && !colaboradorVigente(c, hoy)) return false;
+      if (filtroEstado === 'inactivos' && colaboradorVigente(c, hoy)) return false;
       if (texto !== '' && !`${c.nombre} ${c.area} ${c.subarea ?? ''}`.toLowerCase().includes(texto)) {
         return false;
       }
       return true;
     });
-  }, [datos.colaboradores, busqueda, filtroArea, filtroEstado]);
+  }, [datos.colaboradores, busqueda, filtroArea, filtroEstado, hoy]);
 
   const { ordenadas, encabezado } = useOrden<ColaboradorListado>(visibles, 'nombre');
 
@@ -129,12 +137,13 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
   const guardar = async (): Promise<void> => {
     const locales: string[] = [];
     if (borrador.nombre.trim() === '') locales.push('El nombre es obligatorio.');
-    if (borrador.areaId === null) locales.push('Hay que elegir un area.');
+    if (borrador.areaId === null) locales.push('Hay que elegir un área.');
     if (borrador.horasPorSemana === null || borrador.horasPorSemana <= 0) {
       locales.push('Las horas por semana tienen que ser mayores que cero.');
     }
     if (borrador.fechaAlta === null) locales.push('La fecha de alta es obligatoria.');
     if (locales.length > 0) {
+      setAvisos([]);
       setErrores(locales);
       return;
     }
@@ -191,8 +200,8 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
   const pedirBaja = (c: ColaboradorListado): void => {
     onConfirmar({
       titulo: `Dar de baja a ${c.nombre}`,
-      mensaje: `El registro NO se borra: se conserva junto con sus ${c.asignaciones} asignación(es) y su historial de ausencias.`,
-      detalle: 'Despues de la fecha de baja, no va a aportar capacidad en las semanas posteriores a esa fecha.',
+      mensaje: `El registro NO se borra: se conserva junto con ${cantidadConNombre(c.asignaciones, 'asignación', 'asignaciones')} y su historial de ausencias.`,
+      detalle: 'Después de la fecha de baja, no va a aportar capacidad en las semanas posteriores a esa fecha.',
       textoConfirmar: 'Dar de baja',
       campoFecha: { etiqueta: 'Fecha de baja', valorInicial: hoy },
       // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
@@ -241,7 +250,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
       await actualizarArea(id, renombrarAreaTexto);
       setRenombrarAreaId(null);
       await onRecargar();
-      setAvisos(['Area renombrada.']);
+      setAvisos(['Área renombrada.']);
     } catch (e) {
       const error = e as ErrorServidor;
       setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -250,8 +259,8 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
 
   const pedirBorrarArea = (a: { id: string; nombre: string }): void => {
     onConfirmar({
-      titulo: `Borrar area "${a.nombre}"`,
-      mensaje: 'Esta accion no se puede deshacer.',
+      titulo: `Borrar área "${a.nombre}"`,
+      mensaje: 'Esta acción no se puede deshacer.',
       textoConfirmar: 'Borrar',
       // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async () => {
@@ -260,7 +269,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
         if (filtroArea === a.id) setFiltroArea(null);
         setErrores([]);
         await onRecargar();
-        setAvisos([`Area "${a.nombre}" borrada.`]);
+        setAvisos([`Área "${a.nombre}" borrada.`]);
       },
     });
   };
@@ -270,7 +279,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
       await actualizarSubarea(id, renombrarSubareaTexto);
       setRenombrarSubareaId(null);
       await onRecargar();
-      setAvisos(['Subarea renombrada.']);
+      setAvisos(['Subárea renombrada.']);
     } catch (e) {
       const error = e as ErrorServidor;
       setErrores(error.errores.length > 0 ? error.errores : [error.message]);
@@ -279,8 +288,8 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
 
   const pedirBorrarSubarea = (s: { id: string; nombre: string }): void => {
     onConfirmar({
-      titulo: `Borrar subarea "${s.nombre}"`,
-      mensaje: 'Esta accion no se puede deshacer.',
+      titulo: `Borrar subárea "${s.nombre}"`,
+      mensaje: 'Esta acción no se puede deshacer.',
       textoConfirmar: 'Borrar',
       // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
       alConfirmar: async () => {
@@ -288,7 +297,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
         if (borrador.subareaId === s.id) setBorrador((b) => ({ ...b, subareaId: null }));
         setErrores([]);
         await onRecargar();
-        setAvisos([`Subarea "${s.nombre}" borrada.`]);
+        setAvisos([`Subárea "${s.nombre}" borrada.`]);
       },
     });
   };
@@ -315,24 +324,24 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
               ayuda="Nombre completo, como aparece en el resto del sistema."
             />
             <SelectorUnico
-              etiqueta="Area"
+              etiqueta="Área"
               requerido
               valor={borrador.areaId}
               opciones={opcionesArea}
-              textoVacio="Elegir area..."
+              textoVacio="Elegir área..."
               onCambio={(areaId) => setBorrador((b) => ({ ...b, areaId, subareaId: null }))}
             />
             <SelectorUnico
-              etiqueta="Subarea"
+              etiqueta="Subárea"
               valor={borrador.subareaId}
               opciones={opcionesSubarea}
-              textoVacio="Sin subarea"
+              textoVacio="Sin subárea"
               onCambio={(subareaId) => setBorrador((b) => ({ ...b, subareaId }))}
               ayuda={
                 borrador.areaId === null
-                  ? 'Elegi primero un area.'
+                  ? 'Elegí primero un área.'
                   : opcionesSubarea.length === 0
-                    ? 'Esa area no tiene subareas cargadas.'
+                    ? 'Esa área no tiene subáreas cargadas.'
                     : undefined
               }
             />
@@ -343,7 +352,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
               onCambio={(horasPorSemana) => setBorrador((b) => ({ ...b, horasPorSemana }))}
               paso={0.5}
               minimo={0}
-              ayuda="La jornada habitual es 45 h (lunes a viernes, 9 h por dia)."
+              ayuda="La jornada habitual es 45 h (lunes a viernes, 9 h por día)."
             />
             <CampoFecha
               etiqueta="Fecha de alta"
@@ -355,7 +364,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
               etiqueta="Fecha de baja"
               valor={borrador.fechaBaja}
               onCambio={(fechaBaja) => setBorrador((b) => ({ ...b, fechaBaja }))}
-              ayuda="Vacio = sigue activo."
+              ayuda="Vacío = sigue activo."
             />
           </div>
 
@@ -375,23 +384,24 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
                 onClick={() => {
                   setBorrador(borradorVacio(hoy));
                   setErrores([]);
+                  setAvisos([]);
                 }}
               >
-                Cancelar edicion
+                Cancelar edición
               </button>
             )}
 
             {/* Seccion 21: crear un area o subarea es una accion explicita. */}
             {nuevaArea === null ? (
               <button type="button" className="enlace-tenue" onClick={() => setNuevaArea('')}>
-                + Crear area nueva
+                + Crear área nueva
               </button>
             ) : (
               <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <input
                   type="text"
                   value={nuevaArea}
-                  placeholder="Nombre del area"
+                  placeholder="Nombre del área"
                   onChange={(e) => setNuevaArea(e.target.value)}
                 />
                 <button
@@ -403,7 +413,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
                       setNuevaArea(null);
                       await onRecargar();
                       setBorrador((b) => ({ ...b, areaId: id, subareaId: null }));
-                      setAvisos(['Area creada.']);
+                      setAvisos(['Área creada.']);
                     } catch (e) {
                       setErrores([(e as Error).message]);
                     }
@@ -420,14 +430,14 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
             {borrador.areaId !== null &&
               (nuevaSubarea === null ? (
                 <button type="button" className="enlace-tenue" onClick={() => setNuevaSubarea('')}>
-                  + Crear subarea en esta area
+                  + Crear subárea en esta área
                 </button>
               ) : (
                 <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <input
                     type="text"
                     value={nuevaSubarea}
-                    placeholder="Nombre de la subarea"
+                    placeholder="Nombre de la subárea"
                     onChange={(e) => setNuevaSubarea(e.target.value)}
                   />
                   <button
@@ -439,7 +449,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
                         setNuevaSubarea(null);
                         await onRecargar();
                         setBorrador((b) => ({ ...b, subareaId: id }));
-                        setAvisos(['Subarea creada.']);
+                        setAvisos(['Subárea creada.']);
                       } catch (e) {
                         setErrores([(e as Error).message]);
                       }
@@ -456,7 +466,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
 
           <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--borde)' }}>
             <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--texto-suave)', marginBottom: 8 }}>
-              Areas y subareas cargadas
+              Áreas y subáreas cargadas
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {datos.areas.map((a) => (
@@ -550,9 +560,9 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
       <section className="panel">
         <h2>Colaboradores ({visibles.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
-          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Nombre, area o subarea" />
+          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Nombre, área o subárea" />
           <SelectorUnico
-            etiqueta="Area"
+            etiqueta="Área"
             valor={filtroArea}
             opciones={opcionesArea}
             textoVacio="Todas"
@@ -574,8 +584,8 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
             <thead>
               <tr>
                 {encabezado('nombre', 'Nombre')}
-                {encabezado('area', 'Area')}
-                {encabezado('subarea', 'Subarea')}
+                {encabezado('area', 'Área')}
+                {encabezado('subarea', 'Subárea')}
                 {encabezado('horasPorSemana', 'h/semana')}
                 {encabezado('fechaAlta', 'Alta')}
                 {encabezado('fechaBaja', 'Baja')}
@@ -595,15 +605,19 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
                   <td>{formatearFechaOSino(c.fechaBaja)}</td>
                   <td>{c.asignaciones}</td>
                   <td>
-                    <span className={c.activo ? 'marca-estado activo' : 'marca-estado inactivo'}>
-                      {c.activo ? 'Activo' : 'Con baja'}
+                    {/* "Con baja" solo si la baja ya empezo: con una baja futura sigue trabajando hasta esa fecha. */}
+                    <span className={colaboradorVigente(c, hoy) ? 'marca-estado activo' : 'marca-estado inactivo'}>
+                      {colaboradorVigente(c, hoy) ? 'Activo' : 'Con baja'}
                     </span>
+                    {bajaFutura(c, hoy) !== null && (
+                      <div className="subtexto">Baja el {formatearFecha(bajaFutura(c, hoy))}</div>
+                    )}
                   </td>
                   <td>
                     <button type="button" className="boton-fila" onClick={() => editar(c)}>
                       Editar
                     </button>
-                    {c.activo ? (
+                    {c.fechaBaja === null ? (
                       <button
                         type="button"
                         className="boton-fila peligro"
@@ -622,7 +636,7 @@ export function PanelColaboradores({ datos, hoy, onRecargar, onConfirmar }: Prop
               {ordenadas.length === 0 && (
                 <tr>
                   <td colSpan={9} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                    Ningun colaborador coincide con el filtro.
+                    Ningún colaborador coincide con el filtro.
                   </td>
                 </tr>
               )}

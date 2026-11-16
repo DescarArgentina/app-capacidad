@@ -18,6 +18,7 @@ import {
   type TodoLosDatos,
 } from './api';
 import { formatearFecha, formatearNumero } from '../formato';
+import { resumenImportacionTerminada, resumenVistaPrevia, textoBotonImportar } from './textosImportacion';
 
 type DecisionRepetida = 'sumar' | 'omitir';
 type DecisionExistente = 'reemplazar' | 'sumar' | 'omitir';
@@ -116,7 +117,7 @@ export function ImportadorAusencias({ datos, onRecargar }: Props) {
       }));
       const r = await confirmarImportacionDeAusencias(decisiones);
       const lineas = [
-        `Importación terminada: ${r.nuevas} nuevas, ${r.reemplazadas} reemplazadas, ${r.sumadas} sumadas, ${r.omitidas} omitidas.`,
+        resumenImportacionTerminada(r),
         ...r.errores.map((e) => `No se cargó — ${e}`),
       ];
       setResultado(lineas);
@@ -217,9 +218,13 @@ export function ImportadorAusencias({ datos, onRecargar }: Props) {
           <div style={{ marginTop: 16 }}>
             <h3 style={{ margin: '0 0 6px', fontSize: 18 }}>Vista previa de “{nombreArchivo}”</h3>
             <p style={{ margin: '0 0 8px' }}>
-              Se leyeron {analisis.filasLeidas} filas: <strong>{cantidadNuevas}</strong> semanas nuevas, <strong>{cantidadExistentes}</strong> ya cargadas en la aplicación,{' '}
-              <strong>{cantidadRepetidas}</strong> repetidas dentro del Excel y <strong>{analisis.problemas.filter((p) => p.fila !== null).length}</strong> filas con problemas
-              (esas no se importan).
+              {resumenVistaPrevia({
+                filasLeidas: analisis.filasLeidas,
+                nuevas: cantidadNuevas,
+                existentes: cantidadExistentes,
+                repetidas: cantidadRepetidas,
+                filasConProblemas: analisis.problemas.filter((p) => p.fila !== null).length,
+              })}
             </p>
 
             {analisis.problemas.length > 0 && (
@@ -343,7 +348,7 @@ export function ImportadorAusencias({ datos, onRecargar }: Props) {
               <button type="button" className="boton-primario" disabled={guardando || sinElegir > 0 || grupos.length === 0} onClick={() => void confirmar()}>
                 {guardando
                   ? 'Importando...'
-                  : `Importar (${plan.nuevas} nuevas, ${plan.reemplazar} a reemplazar, ${plan.sumar} a sumar, ${plan.omitir} omitidas)`}
+                  : textoBotonImportar(plan)}
               </button>
               <button type="button" className="boton-secundario" disabled={guardando} onClick={cancelar}>
                 Cancelar

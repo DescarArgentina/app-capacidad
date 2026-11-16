@@ -193,6 +193,10 @@ function pasaItem(
   return true;
 }
 
+/**
+ * Criterio ÚNICO del rango Desde / Hasta en todas las vistas (decisión del usuario, 2026-11-16: "todo por fecha exacta"):
+ * una semana entra si su fecha de inicio (el lunes) está entre Desde y Hasta, comparada tal cual, sin redondear a semanas.
+ */
 function pasaSemana(semana: SemanaISO, filtro: FiltroVista): boolean {
   if (filtro.desde !== null && diferenciaEnDias(filtro.desde, semana) < 0) return false;
   if (filtro.hasta !== null && diferenciaEnDias(semana, filtro.hasta) < 0) return false;
@@ -390,12 +394,19 @@ export function opcionesDeFiltro(resultado: ResultadoMotor): OpcionesDeFiltro {
     if (c.subarea !== null) {
       subareas.set(claveSubarea(c.area, c.subarea), `${c.area} / ${c.subarea}`);
     } else {
-      subareas.set(claveSubarea(c.area, null), `${c.area} (sin subarea)`);
+      subareas.set(claveSubarea(c.area, null), `${c.area} (sin subárea)`);
     }
   }
   for (const i of resultado.items) {
     areas.add(i.area);
     if (i.subarea !== null) subareas.set(claveSubarea(i.area, i.subarea), `${i.area} / ${i.subarea}`);
+    // Un proyecto sin subárea también tiene que poder encontrarse (a pedido del usuario,
+    // 2026-11-12): antes la opción "(sin subarea)" solo existía si alguna PERSONA del área no
+    // tenía subárea, y en un área donde todas las personas tienen una, esos proyectos no
+    // aparecían filtrando por Subárea. No pisa la etiqueta que ya se armó con las personas.
+    else if (!subareas.has(claveSubarea(i.area, null))) {
+      subareas.set(claveSubarea(i.area, null), `${i.area} (sin subárea)`);
+    }
   }
 
   return {
@@ -1137,6 +1148,8 @@ export interface FilaCotizacion {
   fechaCotizada: ISODate | null;
   /** `true` si está tildada: incorporada al `resultado` recibido. */
   seleccionada: boolean;
+  /** `true` si no pasa el filtro de Área / Subárea / período y está en el listado solo porque está tildada. */
+  fueraDelFiltro: boolean;
   /**
    * Los siguientes campos solo existen para una cotización seleccionada: son los que
    * calculó el motor al incorporarla. Para una no seleccionada quedan en `null` en vez
@@ -1172,9 +1185,12 @@ export function filasCotizaciones(
       (c) =>
         c.proyectoConvertidoId === null &&
         c.estado === ESTADO_COTIZACION_ACTIVO &&
-        // Con varias areas pasa si alguna de ellas pasa el filtro.
-        areasDe(c).some((a) => pasaAreaSubarea(a.area, a.subarea, filtro)) &&
-        pasaSemana(c.fechaInicio, filtro),
+        // Una cotización tildada queda en el listado aunque el filtro de Área, Subárea o período
+        // la dejaría afuera (a pedido del usuario, 2026-11-12): si no, la selección parecía
+        // perderse y no había forma de verla ni de destildarla.
+        (seleccionadas.has(c.id) ||
+          // Con varias areas pasa si alguna de ellas pasa el filtro.
+          (areasDe(c).some((a) => pasaAreaSubarea(a.area, a.subarea, filtro)) && pasaSemana(c.fechaInicio, filtro))),
     )
     .map((c) => {
       const items = itemsPorCotizacion.get(c.id) ?? [];
@@ -1194,6 +1210,9 @@ export function filasCotizaciones(
         idHubspot: c.idHubspot ?? null,
         fechaCotizada: c.fechaCotizada ?? null,
         seleccionada: seleccionadas.has(c.id),
+        fueraDelFiltro: !(
+          areasDe(c).some((a) => pasaAreaSubarea(a.area, a.subarea, filtro)) && pasaSemana(c.fechaInicio, filtro)
+        ),
         horasAsignadas: items.length === 0 ? null : items.reduce((s, i) => s + i.horasAsignadas, 0),
         fechaFinEstimada: items.length === 0 ? null : unico !== undefined ? unico.fechaFinEstimada : finDeGrupo(items),
         cumpleDeadline: unico !== undefined ? unico.cumpleDeadline : (cumplimiento?.cumple ?? null),

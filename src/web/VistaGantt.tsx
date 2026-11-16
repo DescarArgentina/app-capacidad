@@ -33,6 +33,14 @@ const COLOR_ESTADO: Record<EstadoGantt, string> = {
   terminado: 'var(--gantt-terminado)',
 };
 
+/** Texto de cada barra: oscuro sobre los tonos claros y blanco sobre el verde oscuro (contraste de al menos 4,5:1). */
+const COLOR_TEXTO_ESTADO: Record<EstadoGantt, string> = {
+  'en curso': 'var(--gantt-en-curso-texto)',
+  'en curso - atrasado': 'var(--gantt-atrasado-texto)',
+  'en curso - en plazo': 'var(--gantt-en-plazo-texto)',
+  terminado: 'var(--gantt-terminado-texto)',
+};
+
 function aFechaUTC(iso: string): Date {
   return new Date(`${iso}T00:00:00Z`);
 }
@@ -47,12 +55,32 @@ function sumarDias(iso: string, dias: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Chip de un item cubierto por el pool, con el detalle de la semana actual en un tooltip propio. */
+/**
+ * Chip de un item cubierto por el pool, con el detalle de la semana actual en un tooltip propio. Si abajo
+ * (o a la derecha) no hay lugar para el tooltip, se abre hacia arriba (o hacia la izquierda) para que no se corte.
+ */
 function ChipSoloPool({ item }: { item: FilaSoloPool }) {
+  const [arriba, setArriba] = useState(false);
+  const [alineadoADerecha, setAlineadoADerecha] = useState(false);
+
+  const elegirLado = (e: React.SyntheticEvent<HTMLDivElement>): void => {
+    const chip = e.currentTarget;
+    const globo = chip.querySelector<HTMLElement>('.solo-pool-tooltip');
+    const caja = chip.getBoundingClientRect();
+    const alto = globo?.offsetHeight || 260;
+    const ancho = globo?.offsetWidth || 300;
+    const lugarAbajo = window.innerHeight - caja.bottom;
+    setArriba(lugarAbajo < alto + 16 && caja.top > lugarAbajo);
+    setAlineadoADerecha(caja.left + ancho > window.innerWidth - 16);
+  };
+
   return (
-    <div className="solo-pool-chip" tabIndex={0}>
+    <div className="solo-pool-chip" tabIndex={0} onMouseEnter={elegirLado} onFocus={elegirLado}>
       {item.nombre}
-      <div className="solo-pool-tooltip" role="tooltip">
+      <div
+        className={`solo-pool-tooltip${arriba ? ' arriba' : ''}${alineadoADerecha ? ' a-la-derecha' : ''}`}
+        role="tooltip"
+      >
         <div className="titulo">{item.nombre}</div>
         <div className="subtitulo">{etiquetaArea(item.area, item.subarea)}</div>
 
@@ -126,10 +154,30 @@ export function VistaGantt({ contexto }: Props) {
         })
         .map((c) => ({
           valor: c.id,
-          etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})`,
+          etiqueta: `${c.nombre} (${c.area}${c.subarea ? ` / ${c.subarea}` : ''})${
+            c.fechaBaja !== null ? ` — baja ${formatearFecha(c.fechaBaja)}` : ''
+          }`,
         })),
     [contexto.colaboradores, filtro.areas, filtro.subareas],
   );
+
+  // Si al cambiar Área o Subárea alguno de los colaboradores elegidos deja de estar entre las
+  // opciones, se descarta (a pedido del usuario): si no, el filtro quedaba con alguien que ya no
+  // se ve en la lista, la tabla en "Sin resultados" y el botón mostrando un texto interno.
+  useEffect(() => {
+    const validos = new Set(opcionesColaborador.map((o) => o.valor));
+    if (filtro.colaboradorIds.some((id) => !validos.has(id))) {
+      setFiltro((f) => ({ ...f, colaboradorIds: f.colaboradorIds.filter((id) => validos.has(id)) }));
+    }
+  }, [opcionesColaborador]);
+
+  // Lo mismo con las subáreas elegidas cuando se cambia el Área (igual que en el Tablero).
+  useEffect(() => {
+    const validas = new Set(subareasDisponibles.map((s) => s.valor));
+    if (filtro.subareas.some((s) => !validas.has(s))) {
+      setFiltro((f) => ({ ...f, subareas: f.subareas.filter((s) => validas.has(s)) }));
+    }
+  }, [subareasDisponibles]);
 
   const recargar = useCallback(async () => {
     const propia = ++peticion.current;
@@ -205,13 +253,13 @@ export function VistaGantt({ contexto }: Props) {
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
           <SelectorMultiple
-            etiqueta="Area"
+            etiqueta="Área"
             opciones={contexto.opciones.areas}
             seleccion={filtro.areas}
             onCambio={(areas) => setFiltro((f) => ({ ...f, areas }))}
           />
           <SelectorMultiple
-            etiqueta="Subarea"
+            etiqueta="Subárea"
             opciones={subareasDisponibles}
             seleccion={filtro.subareas}
             onCambio={(subareas) => setFiltro((f) => ({ ...f, subareas }))}
@@ -287,6 +335,7 @@ export function VistaGantt({ contexto }: Props) {
                             top: 4,
                             height: ALTO_FILA - 8,
                             background: COLOR_ESTADO[f.estado],
+                            color: COLOR_TEXTO_ESTADO[f.estado],
                           }}
                           title={`${f.nombre} · ${f.estado} · ${formatearFecha(f.fechaInicio)} a ${formatearFecha(f.fechaFin)}`}
                         >

@@ -583,7 +583,11 @@ const CLAVES_PARAMETRO: Record<string, string> = {
   // ocupadas por semana del modelo (D22).
   punto_de_equilibrio_horas: 'objetivo_horas_semana',
   eficiencia_inicial: 'eficiencia_base',
-  horizonte_semanas: 'horizonte_semanas',
+};
+
+/** Parametros que un Excel viejo puede traer y que el modelo ya no usa: se avisa y no se importan. */
+const PARAMETROS_YA_NO_USADOS: Readonly<Record<string, string>> = {
+  horizonte_semanas: 'El horizonte de proyeccion ya no es un parametro: el motor lo calcula solo (D54). No se importa.',
 };
 
 /** Parámetros que el Excel no trae y el modelo necesita (D6, D8, D22). */
@@ -612,6 +616,11 @@ function mapearParametros(planilla: Planilla, problemas: Problema[]): ParametroI
     const ctx = { hoja: hoja.nombre, fila, problemas };
     const claveOrigen = textoObligatorio(ctx, 'parametro');
     if (claveOrigen === null) continue;
+    const yaNoSeUsa = PARAMETROS_YA_NO_USADOS[claveOrigen];
+    if (yaNoSeUsa !== undefined) {
+      aviso(ctx, 'parametro', yaNoSeUsa);
+      continue;
+    }
     const valor = numeroDeCelda(fila.valores['valor']);
     if (valor === undefined || valor === null) {
       error(ctx, 'valor', `Valor no numerico: "${textoDeCelda(fila.valores['valor'])}".`);

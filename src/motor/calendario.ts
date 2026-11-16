@@ -18,10 +18,21 @@ export const DIAS_HABILES_POR_SEMANA = 5;
 const MS_POR_DIA = 86_400_000;
 const RE_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Convierte `YYYY-MM-DD` a un `Date` a medianoche UTC. */
-export function aFecha(iso: ISODate): Date {
+/**
+ * Memoria de fechas ya validadas (texto -> milisegundos UTC) y de los textos de los días ya generados (milisegundos -> texto).
+ * El motor convierte las mismas fechas millones de veces por corrida: validar el formato y construir el `Date` cada vez era
+ * más de la mitad del tiempo de cálculo. Solo acelera: el resultado es exactamente el mismo.
+ */
+const MILIS_POR_TEXTO = new Map<string, number>();
+const TEXTO_POR_MILIS = new Map<number, string>();
+const MAXIMO_EN_MEMORIA = 100_000;
+
+/** Milisegundos UTC (medianoche) de `YYYY-MM-DD`; valida el formato y que el día exista, igual que siempre. */
+function milisDe(iso: ISODate): number {
+  const guardado = MILIS_POR_TEXTO.get(iso);
+  if (guardado !== undefined) return guardado;
   if (!RE_ISO.test(iso)) {
-    throw new Error(`Fecha invalida: "${iso}". Se espera el formato YYYY-MM-DD.`);
+    throw new Error(`Fecha inválida: "${iso}". Se espera el formato YYYY-MM-DD.`);
   }
   const anio = Number(iso.slice(0, 4));
   const mes = Number(iso.slice(5, 7));
@@ -34,7 +45,25 @@ export function aFecha(iso: ISODate): Date {
   ) {
     throw new Error(`Fecha inexistente en el calendario: "${iso}".`);
   }
-  return d;
+  if (MILIS_POR_TEXTO.size >= MAXIMO_EN_MEMORIA) MILIS_POR_TEXTO.clear();
+  const milis = d.getTime();
+  MILIS_POR_TEXTO.set(iso, milis);
+  return milis;
+}
+
+/** Convierte `YYYY-MM-DD` a un `Date` a medianoche UTC. */
+export function aFecha(iso: ISODate): Date {
+  return new Date(milisDe(iso));
+}
+
+/** `true` si el texto tiene formato `YYYY-MM-DD` y el dia existe en el calendario (no acepta 2026-02-31). */
+export function esFechaReal(iso: string): boolean {
+  try {
+    aFecha(iso);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Convierte un `Date` a `YYYY-MM-DD` usando sus componentes UTC. */
@@ -46,17 +75,25 @@ export function aISO(d: Date): ISODate {
 }
 
 export function sumarDias(iso: ISODate, dias: number): ISODate {
-  return aISO(new Date(aFecha(iso).getTime() + dias * MS_POR_DIA));
+  const milis = milisDe(iso) + dias * MS_POR_DIA;
+  // Solo se guarda el texto de un día exacto (con una cantidad de días no entera el `Date` ya no cae en medianoche).
+  if (!Number.isInteger(dias)) return aISO(new Date(milis));
+  const guardado = TEXTO_POR_MILIS.get(milis);
+  if (guardado !== undefined) return guardado;
+  const texto = aISO(new Date(milis));
+  if (TEXTO_POR_MILIS.size >= MAXIMO_EN_MEMORIA) TEXTO_POR_MILIS.clear();
+  TEXTO_POR_MILIS.set(milis, texto);
+  return texto;
 }
 
 /** Cantidad de dias calendario de `desde` a `hasta` (negativa si `hasta` es anterior). */
 export function diferenciaEnDias(desde: ISODate, hasta: ISODate): number {
-  return Math.round((aFecha(hasta).getTime() - aFecha(desde).getTime()) / MS_POR_DIA);
+  return Math.round((milisDe(hasta) - milisDe(desde)) / MS_POR_DIA);
 }
 
 /** 1 = lunes ... 7 = domingo (numeracion ISO). */
 export function diaDeSemanaISO(iso: ISODate): number {
-  const dow = aFecha(iso).getUTCDay(); // 0 = domingo
+  const dow = new Date(milisDe(iso)).getUTCDay(); // 0 = domingo
   return dow === 0 ? 7 : dow;
 }
 
@@ -269,6 +306,23 @@ export function numeroTrimestreDe(iso: ISODate): number {
 
 const MES_DE_INICIO_POR_TRIMESTRE = [8, 11, 2, 5]; // set, dic, mar, jun (0-indexado)
 
+/** Primer y último día de un trimestre fiscal. */
+function limitesDeTrimestre(anio: number, numero: number): { inicio: ISODate; fin: ISODate } {
+  const mesInicio = MES_DE_INICIO_POR_TRIMESTRE[numero - 1];
+  if (mesInicio === undefined) throw new Error(`Número de trimestre inválido: ${numero}.`);
+  const anioInicio = numero === 1 || numero === 2 ? anio - 1 : anio;
+  return {
+    inicio: aISO(new Date(Date.UTC(anioInicio, mesInicio, 1))),
+    fin: aISO(new Date(Date.UTC(anioInicio, mesInicio + 3, 0))), // ultimo dia del 3er mes
+  };
+}
+
+/** Último día del trimestre fiscal que sigue al de la fecha dada (el Q4 de un año fiscal sigue con el Q1 del próximo). */
+export function finDelTrimestreSiguiente(iso: ISODate): ISODate {
+  const t = trimestreDe(iso);
+  return t.numero === 4 ? limitesDeTrimestre(t.anio + 1, 1).fin : limitesDeTrimestre(t.anio, t.numero + 1).fin;
+}
+
 /**
  * Cuantas semanas (lunes) le corresponden a un trimestre fiscal dado, si estuviera
  * completo. Sirve para saber si un `FilaTrimestre` ya calculado quedo recortado por un
@@ -276,11 +330,7 @@ const MES_DE_INICIO_POR_TRIMESTRE = [8, 11, 2, 5]; // set, dic, mar, jun (0-inde
  * fuera una caida real de capacidad (seccion 20.5, a pedido del usuario).
  */
 export function semanasEnTrimestre(anio: number, numero: number): number {
-  const mesInicio = MES_DE_INICIO_POR_TRIMESTRE[numero - 1];
-  if (mesInicio === undefined) throw new Error(`Numero de trimestre invalido: ${numero}.`);
-  const anioInicio = numero === 1 || numero === 2 ? anio - 1 : anio;
-  const inicio = aISO(new Date(Date.UTC(anioInicio, mesInicio, 1)));
-  const fin = aISO(new Date(Date.UTC(anioInicio, mesInicio + 3, 0))); // ultimo dia del 3er mes
+  const { inicio, fin } = limitesDeTrimestre(anio, numero);
   let primerLunes = lunesDe(inicio);
   if (diferenciaEnDias(primerLunes, inicio) > 0) primerLunes = sumarDias(primerLunes, 7);
   const ultimoLunes = lunesDe(fin);

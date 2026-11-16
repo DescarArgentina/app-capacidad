@@ -46,8 +46,7 @@ try {
   );
   console.log(
     `Parametros: eficiencia ${datos.parametros.eficienciaBase}, objetivo ` +
-      `${datos.parametros.objetivoHorasSemana} h/semana, ` +
-      `horizonte ${datos.parametros.horizonteSemanas} sem`,
+      `${datos.parametros.objetivoHorasSemana} h/semana`,
   );
 
   // ------------------------------------------------- prueba de consistencia
@@ -174,7 +173,7 @@ try {
       const item = conCotizacion.items.find((i) => i.id === id)!;
       console.log(
         `  ${item.nombre}\n    ${item.horasTotales} h potenciales, inicio ${item.fechaInicio}, ` +
-          `deadline ${item.fechaDeadline ?? '(sin deadline)'}\n    fin estimado ${item.fechaFinEstimada ?? 'no llega dentro del horizonte'}` +
+          `deadline ${item.fechaDeadline ?? '(sin deadline)'}\n    fin estimado ${item.fechaFinEstimada ?? 'no llega a terminar'}` +
           `, cumple deadline: ${item.cumpleDeadline === null ? 'sin deadline cargado' : item.cumpleDeadline ? 'si' : 'NO'}` +
           `, horas que faltarian: ${item.horasFaltantesParaDeadline.toFixed(0)}`,
       );

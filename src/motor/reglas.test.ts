@@ -129,7 +129,7 @@ describe('validaciones de campo al guardar (seccion 21)', () => {
   });
 
   it('rechaza fechas mal formadas', () => {
-    expect(validarRangoDeFechas('05/01/2026', null)[0]).toMatch(/no es una fecha valida/);
+    expect(validarRangoDeFechas('05/01/2026', null)[0]).toMatch(/no es una fecha válida/);
   });
 
   it('rechaza horas negativas, y el cero solo cuando el campo es obligatorio', () => {
@@ -205,7 +205,8 @@ describe('sobreasignacion: cuando existe y cuando no (D18)', () => {
     // la semana de fechaDesde tiene que seguir revisandose (D9 / seccion 7.1).
     const d = datos({
       proyectos: [
-        proyecto('p1'), // sin abrir asignacion existente
+        // Una asignacion abierta dura hasta el fin estimado de su proyecto (N-1): p1 tiene que seguir en marcha en junio.
+        proyecto('p1', { horasPresupuestadas: 5000 }),
         proyecto('p2', { fechaDeadline: '2020-01-01' }), // deadline muy en el pasado
       ],
       asignaciones: [asignacion('a1', 'p1', 0.7, { fechaHasta: null })],
@@ -346,7 +347,7 @@ describe('validarAsignacion: bloquear vs. avisar', () => {
   it('rechaza que cuelgue de un proyecto y una cotizacion a la vez', () => {
     const r = validarAsignacion(datos(), propuesta({ proyectoId: 'p1', cotizacionId: 'c1' }), HOY);
     expect(r.valido).toBe(false);
-    expect(r.errores.some((e) => /proyecto o de una cotizacion/.test(e))).toBe(true);
+    expect(r.errores.some((e) => /proyecto o de una cotización/.test(e))).toBe(true);
   });
 
   it('rechaza que no cuelgue de nada', () => {

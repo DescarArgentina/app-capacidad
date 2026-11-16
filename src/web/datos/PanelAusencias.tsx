@@ -18,8 +18,8 @@ import {
   type AusenciaListada,
   type TodoLosDatos,
 } from './api';
-import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
-import { colaboradorVigente, formatearFecha, formatearNumero } from '../formato';
+import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from '../deshacer';
+import { cantidadConNombre, colaboradorVigente, formatearFecha, formatearNumero } from '../formato';
 import {
   Buscador,
   CampoFecha,
@@ -47,6 +47,7 @@ function horasVacias(datos: TodoLosDatos): Record<string, number | null> {
 
 export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
   const registrarDeshacer = useRegistrarDeshacer();
+  const ids = useIdsRecreados();
   const [modo, setModo] = useState<ModoCarga>('individual');
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [modificadoEnEditando, setModificadoEnEditando] = useState<string | null>(null);
@@ -90,6 +91,18 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
     setHorasExtra(null);
   };
 
+  const cancelarEdicion = (): void => {
+    limpiarFormulario();
+    setErrores([]);
+    setAvisos([]);
+  };
+
+  const cambiarModo = (nuevo: ModoCarga): void => {
+    setModo(nuevo);
+    setErrores([]);
+    setAvisos([]);
+  };
+
   const editar = (a: AusenciaListada): void => {
     setModo('individual');
     setEditandoId(a.id);
@@ -116,6 +129,7 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
     if (colaboradorId === null) locales.push('Hay que elegir un colaborador.');
     if (fecha === null) locales.push('La fecha es obligatoria.');
     if (locales.length > 0) {
+      setAvisos([]);
       setErrores(locales);
       return;
     }
@@ -136,7 +150,7 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
         registrarDeshacer({
           descripcion: 'alta de ausencia',
           deshacer: async () => {
-            await borrarAusencia(id);
+            await borrarAusencia(ids.actual(id));
             await onRecargar();
           },
         });
@@ -149,7 +163,7 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
           registrarDeshacer({
             descripcion: `edición de ausencia de "${antes.colaborador}"`,
             deshacer: async () => {
-              await actualizarAusencia(idEditada, {
+              await actualizarAusencia(ids.actual(idEditada), {
                 colaboradorId: antes.colaboradorId,
                 fecha: antes.semana,
                 horasPorTipo: antes.horasPorTipo,
@@ -175,6 +189,7 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
     if (colaboradorIds.length === 0) locales.push('Hay que elegir al menos un colaborador.');
     if (fecha === null) locales.push('La fecha es obligatoria.');
     if (locales.length > 0) {
+      setAvisos([]);
       setErrores(locales);
       return;
     }
@@ -189,9 +204,11 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
         horasPorTipo: horasLimpias(),
         horasExtra: horasExtra ?? 0,
       });
-      const mensajes = [`${resultado.creadas} ausencia(s) cargada(s).`];
+      const mensajes = [`${cantidadConNombre(resultado.creadas, 'ausencia cargada', 'ausencias cargadas')}.`];
       if (resultado.omitidas.length > 0) {
-        mensajes.push(`${resultado.omitidas.length} omitida(s): ${resultado.omitidas.join(' | ')}`);
+        mensajes.push(
+          `${cantidadConNombre(resultado.omitidas.length, 'omitida', 'omitidas')}: ${resultado.omitidas.join(' | ')}`,
+        );
       }
       setAvisos(mensajes);
       limpiarFormulario();
@@ -218,12 +235,14 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
         registrarDeshacer({
           descripcion: `borrado de ausencia de "${a.colaborador}"`,
           deshacer: async () => {
-            await crearAusencia({
+            // Vuelve con un id nuevo: lo que se haya anotado para deshacer con el id viejo apunta al nuevo.
+            const { id: idNuevo } = await crearAusencia({
               colaboradorId: a.colaboradorId,
               fecha: a.semana,
               horasPorTipo: a.horasPorTipo,
               horasExtra: a.horasExtra,
             });
+            ids.reemplazar(a.id, idNuevo);
             await onRecargar();
           },
         });
@@ -261,10 +280,10 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
 
           {editandoId === null && (
             <div className="segmentado" style={{ marginBottom: 16 }}>
-              <button type="button" aria-pressed={modo === 'individual'} onClick={() => setModo('individual')}>
+              <button type="button" aria-pressed={modo === 'individual'} onClick={() => cambiarModo('individual')}>
                 Una persona
               </button>
-              <button type="button" aria-pressed={modo === 'lote'} onClick={() => setModo('lote')}>
+              <button type="button" aria-pressed={modo === 'lote'} onClick={() => cambiarModo('lote')}>
                 Varias personas (lote)
               </button>
             </div>
@@ -299,14 +318,14 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
               requerido
               valor={fecha}
               onCambio={setFecha}
-              ayuda="Cualquier dia de esa semana: el sistema busca el lunes."
+              ayuda="Cualquier día de esa semana: el sistema busca el lunes."
             />
             <CampoNumero
               etiqueta="Horas extra"
               valor={horasExtra}
               onCambio={setHorasExtra}
               minimo={0}
-              ayuda="Ej.: un sabado trabajado. Se suman a la capacidad."
+              ayuda="Ej.: un sábado trabajado. Se suman a la capacidad."
             />
 
             {datos.tiposAusencia.map((t) => (
@@ -333,11 +352,11 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
                   ? 'Guardar cambios'
                   : modo === 'individual'
                     ? 'Cargar ausencia'
-                    : `Cargar para ${colaboradorIds.length} persona(s)`}
+                    : `Cargar para ${cantidadConNombre(colaboradorIds.length, 'persona', 'personas')}`}
             </button>
             {editandoId !== null && (
-              <button type="button" className="boton-secundario" onClick={limpiarFormulario}>
-                Cancelar edicion
+              <button type="button" className="boton-secundario" onClick={cancelarEdicion}>
+                Cancelar edición
               </button>
             )}
           </div>
@@ -349,9 +368,9 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
       <section className="panel">
         <h2>Ajustes de horas ({visibles.length} de {datos.ausencias.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
-          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Colaborador, area o subarea" />
+          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Colaborador, área o subárea" />
           <SelectorUnico
-            etiqueta="Area"
+            etiqueta="Área"
             valor={filtroArea}
             opciones={opcionesArea}
             textoVacio="Todas"
@@ -364,7 +383,7 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
               <tr>
                 {encabezado('semana', 'Semana')}
                 {encabezado('colaborador', 'Colaborador')}
-                {encabezado('area', 'Area')}
+                {encabezado('area', 'Área')}
                 <th>Detalle</th>
                 {encabezado('horasTotales', 'Total')}
                 {encabezado('horasExtra', 'Extra')}
@@ -406,7 +425,7 @@ export function PanelAusencias({ datos, hoy, onRecargar, onConfirmar }: Props) {
         </div>
         {ordenadas.length > 300 && (
           <div className="cuerpo" style={{ paddingTop: 0, color: 'var(--texto-tenue)', fontSize: 16 }}>
-            Mostrando las primeras 300 de {ordenadas.length}. Usa el buscador para acotar.
+            Mostrando las primeras 300 de {ordenadas.length}. Usá el buscador para acotar.
           </div>
         )}
       </section>

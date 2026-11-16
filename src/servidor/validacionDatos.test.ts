@@ -156,7 +156,7 @@ describe('S23 - auditoria (log) de altas, ediciones y bajas, con usuario y detal
       'cotizacion/alta', 'cotizacion/edicion', 'cotizacion/baja', 'cotizacion/conversion',
       'parametro/edicion',
     ];
-    for (const e of esperados) expect(pares.has(e), `falta la fila de auditoria ${e}`).toBe(true);
+    for (const e of esperados) expect(pares.has(e), `falta la fila de auditoría ${e}`).toBe(true);
 
     for (const x of nuevas) {
       expect(x.usuarioId, `${x.entidad}/${x.accion}`).toBe(m.usuarioId);
@@ -166,11 +166,11 @@ describe('S23 - auditoria (log) de altas, ediciones y bajas, con usuario y detal
     }
     // El detalle de una edicion dice QUE cambio ("campo: antes -> despues").
     const edicionAsignacion = nuevas.find((x) => x.entidad === 'asignacion' && x.accion === 'edicion');
-    expect(edicionAsignacion?.detalle).toMatch(/Peso de dedicacion: 0,5 -> 0,4/);
-    expect(edicionAsignacion?.detalle).toMatch(/Fecha hasta: \(vacio\) -> 2026-12-31/);
+    expect(edicionAsignacion?.detalle).toMatch(/Peso de dedicación: 0,5 -> 0,4/);
+    expect(edicionAsignacion?.detalle).toMatch(/Fecha hasta: \(vacío\) -> 2026-12-31/);
     const edicionProyecto = nuevas.find((x) => x.entidad === 'proyecto' && /Horas presupuestadas/.test(x.detalle ?? ''));
     expect(edicionProyecto?.detalle).toMatch(/Horas presupuestadas: 100 -> 120/);
-    const edicionAreas = nuevas.find((x) => /Areas: /.test(x.detalle ?? '') && x.entidad === 'cotizacion');
+    const edicionAreas = nuevas.find((x) => /Áreas: /.test(x.detalle ?? '') && x.entidad === 'cotizacion');
     expect(edicionAreas?.detalle).toMatch(/Diseno \(20 h\)/);
   });
 
@@ -182,7 +182,7 @@ describe('S23 - auditoria (log) de altas, ediciones y bajas, con usuario y detal
     expect(filas.map((x) => `${x.accion}: ${x.detalle}`)).toEqual([
       'alta: Carla',
       'baja: Carla, baja el 2026-12-31.',
-      'edicion: Se quito la fecha de baja.',
+      'edicion: Se quitó la fecha de baja.',
     ]);
   });
 
@@ -311,6 +311,8 @@ describe('S21/S23 - baja logica de colaboradores: nunca borrado fisico', () => {
     const p = crud.crearProyecto(m.ctx, entradaProyecto(m, 'P1')).id;
     asignar(m, { proyectoId: p }, m.beto, 0.4);
     crud.crearAusencia(m.ctx, { colaboradorId: m.beto, fecha: '2026-02-04', horasPorTipo: { otros: 2 }, horasExtra: 0 });
+    // La baja exige que sus asignaciones terminen ese dia o antes.
+    m.db.prepare("UPDATE asignacion SET fecha_hasta = '2026-12-31' WHERE colaborador_id = ?").run(m.beto);
     crud.darDeBajaColaborador(m.ctx, m.beto, '2026-12-31');
     const fila = m.db.prepare('SELECT nombre, fecha_baja FROM colaborador WHERE id = ?').get(m.beto) as { nombre: string; fecha_baja: string };
     expect(fila).toEqual({ nombre: 'Beto', fecha_baja: '2026-12-31' });
@@ -396,10 +398,9 @@ describe('S23 / 13 / 24.6 - hallazgos', () => {
     expect(alta?.detalle).toMatch(/Beto/);
   });
 
-  it('H-06 (CORREGIDO): los parametros "eficiencia base" y "horizonte de semanas" (citados en la seccion 21) no existen en una base nueva, asi que no se pueden editar desde el panel hasta que se importe el Excel; el motor usa valores por omision ocultos', () => {
+  it('H-06 (CORREGIDO): el parametro "eficiencia base" (citado en la seccion 21) no existe en una base nueva, asi que no se pueden editar desde el panel hasta que se importe el Excel; el motor usa valores por omision ocultos', () => {
     const m = mundo();
     expect(() => crud.actualizarParametro(m.ctx, 'eficiencia_base', { valor: 0.8 })).not.toThrow();
-    expect(() => crud.actualizarParametro(m.ctx, 'horizonte_semanas', { valor: 50 })).not.toThrow();
   });
 });
 
@@ -557,7 +558,7 @@ describe('Integridad y migraciones', () => {
                 ? e.estado
                 : ESTADO_COTIZACION_ACTIVO;
         const real = (db1.prepare('SELECT estado FROM cotizacion WHERE id = ?').get(e.id) as { estado: string }).estado;
-        expect(real, `estado de la cotizacion ${e.id} (era ${e.estado})`).toBe(esperado);
+        expect(real, `estado de la cotización ${e.id} (era ${e.estado})`).toBe(esperado);
       }
       expect(db1.pragma('integrity_check')).toEqual([{ integrity_check: 'ok' }]);
       expect(db1.pragma('foreign_key_check')).toEqual([]);
@@ -580,8 +581,8 @@ describe('Integridad y migraciones', () => {
       for (const k of esquemaNuevo.claves) expect(esquema2.claves.has(k), `clave foranea ${k}`).toBe(true);
       for (const i of esquemaNuevo.indices) expect(esquema2.indices.has(i), `indice ${i}`).toBe(true);
       // ... y lo unico que le sobra son las columnas huerfanas conocidas (sin ninguna tabla ni indice de mas).
-      for (const t of esquema2.tablas) expect(esquemaNuevo.tablas, `tabla de mas ${t}`).toContain(t);
-      for (const i of esquema2.indices) expect(esquemaNuevo.indices.has(i), `indice de mas ${i}`).toBe(true);
+      for (const t of esquema2.tablas) expect(esquemaNuevo.tablas, `tabla de más ${t}`).toContain(t);
+      for (const i of esquema2.indices) expect(esquemaNuevo.indices.has(i), `indice de más ${i}`).toBe(true);
       const sobrantes = [...esquema2.columnas].filter((c) => !esquemaNuevo.columnas.has(c)).map((c) => c.split('|')[0]!);
       for (const s of sobrantes) expect(COLUMNAS_LEGADO.has(s), `columna sobrante no documentada: ${s}`).toBe(true);
     },

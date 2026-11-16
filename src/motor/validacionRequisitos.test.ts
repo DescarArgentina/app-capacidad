@@ -1277,12 +1277,11 @@ describe('D44 - tope de las partes del proyecto: cuenta la menor entre las horas
 // ===========================================================================
 
 describe('S6 - dedicacion en horas SIN fecha hasta', () => {
-  // PREGUNTA P-4. "Juan -> A -> 90 h" sin fecha de fin: el motor convierte las horas a % usando la capacidad de
-  // TODAS las semanas calculadas, o sea que depende del parametro `horizonteSemanas`. La misma carga reparte 12,86
-  // h/semana con horizonte 6 y 6,92 h/semana con horizonte 12 (90 / 7 semanas contra 90 / 13 semanas). Se deja
-  // fijado el comportamiento actual; el usuario tiene que decir que significa "90 h" cuando el periodo esta abierto
-  // (o si se debe exigir la fecha hasta cuando se carga en horas).
-  it('(comportamiento actual) el reparto semanal cambia con el horizonte del modelo', () => {
+  // PREGUNTA P-4 (RESUELTA, D53). "Juan -> A -> 90 h" sin fecha de fin: antes el motor convertia las horas a % con la
+  // capacidad de TODAS las semanas calculadas y el reparto dependia de `horizonteSemanas` (12,86 h/semana con horizonte
+  // 6 y 6,92 h/semana con 12). Decidio el usuario: sin fecha hasta no hay conversion; la asignacion consume las primeras
+  // horas disponibles de la persona dia a dia (sola, el 100 % de su tiempo) y termina al completarlas.
+  it('el reparto semanal NO cambia con el horizonte del modelo: 90 h son 45 h + 45 h', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [proyecto('A', { horasPresupuestadas: 1000 })],
@@ -1290,7 +1289,10 @@ describe('S6 - dedicacion en horas SIN fecha hasta', () => {
     });
     const h6 = calcularModoReal(d, { hoy: HOY, horizonteSemanas: 6 });
     const h12 = calcularModoReal(d, { hoy: HOY, horizonteSemanas: 12 });
-    expect(directas(h6, 'A', 0)).toBeCloseTo(90 / 7, 6);
-    expect(directas(h12, 'A', 0)).toBeCloseTo(90 / 13, 6);
+    for (const r of [h6, h12]) {
+      expect(directas(r, 'A', 0)).toBeCloseTo(45, 6);
+      expect(directas(r, 'A', 1)).toBeCloseTo(45, 6);
+      expect(directas(r, 'A', 2)).toBeCloseTo(0, 6);
+    }
   });
 });

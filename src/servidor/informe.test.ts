@@ -78,8 +78,8 @@ describe('compararFotos: umbrales de cambio significativo', () => {
   it('fecha estimada de fin: pasar de tener fecha a "no llega" (o al reves) siempre se informa', () => {
     const conFecha = foto({ a: proyecto({ fechaFinEstimada: '2026-12-07' }) });
     const sinFecha = foto({ a: proyecto({ fechaFinEstimada: null }) });
-    expect(compararFotos(conFecha, sinFecha)[0]?.detalle).toContain('no llega en el horizonte');
-    expect(compararFotos(sinFecha, conFecha)[0]?.detalle).toContain('no llega en el horizonte');
+    expect(compararFotos(conFecha, sinFecha)[0]?.detalle).toContain('no llega a terminar');
+    expect(compararFotos(sinFecha, conFecha)[0]?.detalle).toContain('no llega a terminar');
   });
 
   it('proyectos nuevos, pausados y terminados', () => {

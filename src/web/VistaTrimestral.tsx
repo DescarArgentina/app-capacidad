@@ -14,8 +14,8 @@
  * fiscal corta el primer o el último trimestre a la mitad, mostrando una barra mucho
  * más baja que no refleja una caída real de capacidad — solo que ese trimestre quedó
  * incompleto en el rango filtrado. El mismo problema puede pasar sin ningún filtro de
- * fechas: el trimestre en el borde del horizonte de proyección (parámetro "Horizonte de
- * proyección") también queda a medias. Por eso, además de no tener Desde/Hasta, esta
+ * fechas: el trimestre en el borde del horizonte calculado (el motor lo calcula solo, D54)
+ * también queda a medias. Por eso, además de no tener Desde/Hasta, esta
  * vista descarta cualquier trimestre que no reciba TODAS las semanas que le
  * corresponderían si estuviera completo (`semanasEnTrimestre`, sección de calendario) —
  * nunca se muestra una barra corta que en realidad es un trimestre recortado.
@@ -33,11 +33,10 @@ import { traerVistaTrimestral, type Contexto, type RespuestaTrimestral } from '.
 import { actualizarParametro, ErrorServidor } from './datos/api';
 import { useOrden } from './datos/primitivos';
 import { useRegistrarDeshacer } from './deshacer';
-import { formatearFecha, formatearNumero, formatearPorcentaje } from './formato';
+import { cantidadConNombre, formatearFecha, formatearNumero, formatearPorcentaje } from './formato';
 import { subareasFiltradas } from './opcionesFiltradas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { SelectorVista, type VistaTablero } from './SelectorVista';
-import { TablaFactorEstacional } from './TablaFactorEstacional';
 import { useAutoRefresh } from './useAutoRefresh';
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
@@ -85,6 +84,8 @@ export function VistaTrimestral({
   const [textoObjetivo, setTextoObjetivo] = useState('');
   const [guardandoObjetivo, setGuardandoObjetivo] = useState(false);
   const [errorObjetivo, setErrorObjetivo] = useState<string | null>(null);
+  // Enter (o Escape) cierra el campo y eso le saca el foco: sin esto el blur volvia a guardar y se enviaba dos veces.
+  const edicionObjetivoTerminada = useRef(false);
 
   const recargar = useCallback(async () => {
     const propia = ++peticion.current;
@@ -131,21 +132,29 @@ export function VistaTrimestral({
   const empezarEdicionObjetivo = (): void => {
     setTextoObjetivo(String(objetivoTrimestre));
     setErrorObjetivo(null);
+    edicionObjetivoTerminada.current = false;
     setEditandoObjetivo(true);
   };
 
+  const cancelarEdicionObjetivo = (): void => {
+    edicionObjetivoTerminada.current = true;
+    setEditandoObjetivo(false);
+  };
+
   const confirmarObjetivo = async (): Promise<void> => {
+    if (edicionObjetivoTerminada.current) return;
     const limpio = textoObjetivo.trim();
     const nuevo = Number(limpio.replace(',', '.'));
     if (limpio === '' || !Number.isFinite(nuevo) || nuevo < 0) {
-      setErrorObjetivo('Tiene que ser un numero mayor o igual a cero.');
+      setErrorObjetivo('Tiene que ser un número mayor o igual a cero.');
       return;
     }
     if (nuevo === objetivoTrimestre) {
-      setEditandoObjetivo(false);
+      cancelarEdicionObjetivo();
       return;
     }
     const anterior = objetivoTrimestre;
+    edicionObjetivoTerminada.current = true;
     setGuardandoObjetivo(true);
     setErrorObjetivo(null);
     try {
@@ -160,6 +169,8 @@ export function VistaTrimestral({
         },
       });
     } catch (e) {
+      // Sigue abierto para corregir el valor: puede volver a guardar.
+      edicionObjetivoTerminada.current = false;
       setErrorObjetivo((e as ErrorServidor).message);
     } finally {
       setGuardandoObjetivo(false);
@@ -212,13 +223,13 @@ export function VistaTrimestral({
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
           <SelectorMultiple
-            etiqueta="Area"
+            etiqueta="Área"
             opciones={contexto.opciones.areas}
             seleccion={filtro.areas}
             onCambio={(areas) => onCambiarFiltro((f) => ({ ...f, areas }))}
           />
           <SelectorMultiple
-            etiqueta="Subarea"
+            etiqueta="Subárea"
             opciones={subareasDisponibles}
             seleccion={filtro.subareas}
             onCambio={(subareas) => onCambiarFiltro((f) => ({ ...f, subareas }))}
@@ -271,7 +282,7 @@ export function VistaTrimestral({
                   }
                   if (e.key === 'Escape') {
                     e.preventDefault();
-                    setEditandoObjetivo(false);
+                    cancelarEdicionObjetivo();
                   }
                 }}
               />
@@ -287,15 +298,17 @@ export function VistaTrimestral({
         <>
           <div className="tarjetas">
             <div className="tarjeta">
-              <div className="etiqueta">Horas disponibles del periodo</div>
+              <div className="etiqueta">Horas disponibles del período</div>
               <div className="valor">
                 {horas.format(totalCapacidad)}
                 <span className="unidad">h</span>
               </div>
-              <div className="nota">{filas.length} trimestre(s) en el rango filtrado</div>
+              <div className="nota">
+                {cantidadConNombre(filas.length, 'trimestre', 'trimestres')} en el rango filtrado
+              </div>
             </div>
             <div className="tarjeta">
-              <div className="etiqueta">Horas ocupadas del periodo</div>
+              <div className="etiqueta">Horas ocupadas del período</div>
               <div className="valor">
                 {horas.format(totalOcupadas)}
                 <span className="unidad">h</span>
@@ -366,15 +379,15 @@ export function VistaTrimestral({
             <section className="panel">
               <h2>Factor estacional por Área</h2>
               <p style={{ padding: '0 16px', margin: '10px 0', color: 'var(--texto-suave)', fontSize: 16.5 }}>
-                Calculado por el sistema a partir del historial de licencias, ausencias y feriados
-                (sección 9): horas efectivamente disponibles sobre horas base teóricas, promediado por
+                Calculado por el sistema a partir del historial de licencias, ausencias y feriados:
+                horas efectivamente disponibles sobre horas base teóricas, promediado por
                 trimestre fiscal (Q1 = set-oct-nov, Q2 = dic-ene-feb, Q3 = mar-abr-may, Q4 = jun-jul-ago).
               </p>
               <div className="tabla-envoltorio">
                 <table className="datos">
                   <thead>
                     <tr>
-                      {ordenFactor.encabezado('area', 'Area')}
+                      {ordenFactor.encabezado('area', 'Área')}
                       {ordenFactor.encabezado('q1', 'Q1')}
                       {ordenFactor.encabezado('q2', 'Q2')}
                       {ordenFactor.encabezado('q3', 'Q3')}
@@ -385,25 +398,25 @@ export function VistaTrimestral({
                     {ordenFactor.ordenadas.map((fila) => (
                       <tr key={fila.area}>
                         <td style={{ textAlign: 'left' }}>{fila.area}</td>
-                        <td>{formatoFactor(fila.q1)}</td>
-                        <td>{formatoFactor(fila.q2)}</td>
-                        <td>{formatoFactor(fila.q3)}</td>
-                        <td>{formatoFactor(fila.q4)}</td>
+                        <td className="sin-corte">{formatoFactor(fila.q1)}</td>
+                        <td className="sin-corte">{formatoFactor(fila.q2)}</td>
+                        <td className="sin-corte">{formatoFactor(fila.q3)}</td>
+                        <td className="sin-corte">{formatoFactor(fila.q4)}</td>
                       </tr>
                     ))}
                     {filaTotalEmpresa !== undefined && (
                       <tr key={filaTotalEmpresa.area} style={{ fontWeight: 600 }}>
                         <td style={{ textAlign: 'left' }}>{filaTotalEmpresa.area}</td>
-                        <td>{formatoFactor(filaTotalEmpresa.q1)}</td>
-                        <td>{formatoFactor(filaTotalEmpresa.q2)}</td>
-                        <td>{formatoFactor(filaTotalEmpresa.q3)}</td>
-                        <td>{formatoFactor(filaTotalEmpresa.q4)}</td>
+                        <td className="sin-corte">{formatoFactor(filaTotalEmpresa.q1)}</td>
+                        <td className="sin-corte">{formatoFactor(filaTotalEmpresa.q2)}</td>
+                        <td className="sin-corte">{formatoFactor(filaTotalEmpresa.q3)}</td>
+                        <td className="sin-corte">{formatoFactor(filaTotalEmpresa.q4)}</td>
                       </tr>
                     )}
                     {datos.factorEstacionalPorArea.length === 0 && (
                       <tr>
                         <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                          Todavia no hay historial suficiente para calcular el factor estacional.
+                          Todavía no hay historial suficiente para calcular el factor estacional.
                         </td>
                       </tr>
                     )}
@@ -422,7 +435,7 @@ export function VistaTrimestral({
                       {ordenDetalle.encabezado('capacidadTotal', 'Capacidad')}
                       {ordenDetalle.encabezado('horasOcupadas', 'Ocupadas')}
                       {ordenDetalle.encabezado('horasLibres', 'Libres')}
-                      {ordenDetalle.encabezado('porcentajeOcupacion', '% ocupacion')}
+                      {ordenDetalle.encabezado('porcentajeOcupacion', '% ocupación')}
                     </tr>
                   </thead>
                   <tbody>
@@ -435,15 +448,13 @@ export function VistaTrimestral({
                         <td>{horas.format(f.capacidadTotal)}</td>
                         <td>{horas.format(f.horasOcupadas)}</td>
                         <td>{horas.format(f.horasLibres)}</td>
-                        <td>
-                          {formatearPorcentaje(f.porcentajeOcupacion)}
-                        </td>
+                        <td className="sin-corte">{formatearPorcentaje(f.porcentajeOcupacion)}</td>
                       </tr>
                     ))}
                     {filas.length === 0 && (
                       <tr>
                         <td colSpan={5} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                          {cargando ? 'Calculando...' : 'El filtro no deja ningun trimestre.'}
+                          {cargando ? 'Calculando...' : 'El filtro no deja ningún trimestre.'}
                         </td>
                       </tr>
                     )}
@@ -452,8 +463,6 @@ export function VistaTrimestral({
               </div>
             </section>
           </div>
-
-          <TablaFactorEstacional filas={datos.factoresEstacionales} />
         </>
       )}
 

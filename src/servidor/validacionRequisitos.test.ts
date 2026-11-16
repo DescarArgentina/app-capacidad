@@ -445,7 +445,7 @@ describe('S1/S21 - una cotizacion se carga como un proyecto real, con sus valida
     expect(() => m.cotizacion('X', 0)).toThrow(/cero/);
     expect(() => m.cotizacion('X', -5)).toThrow(/negativo/);
     expect(() => m.cotizacion('X', 10, { fechaInicio: '2026-03-01', fechaDeadline: '2026-02-01' })).toThrow(/posterior/);
-    expect(() => m.cotizacion('X', 10, { areaId: 'no-existe' })).toThrow(/area indicada no existe/);
+    expect(() => m.cotizacion('X', 10, { areaId: 'no-existe' })).toThrow(/área indicada no existe/);
     expect(() => m.cotizacion('X', 10, { pesoPrioridad: -1 })).toThrow(/negativo/);
     expect(() => m.cotizacion('   ', 10)).toThrow(/nombre/);
     expect(listarCotizaciones(m.ctx.db)).toHaveLength(0);
@@ -455,7 +455,7 @@ describe('S1/S21 - una cotizacion se carga como un proyecto real, con sus valida
     const m = mundo();
     const { id: otraAreaId } = crearArea(m.ctx, 'Otra');
     // La subarea "Procesos" es de Simulacion: pedirla bajo "Otra" tiene que rechazarse.
-    expect(() => m.cotizacion('X', 10, { areaId: otraAreaId, subareaId: m.subareaId })).toThrow(/no pertenece al area/);
+    expect(() => m.cotizacion('X', 10, { areaId: otraAreaId, subareaId: m.subareaId })).toThrow(/no pertenece al área/);
   });
 });
 

@@ -52,7 +52,7 @@ export function rutaExcel(argumento: string | undefined): string {
   }
   if (!existsSync(config.excelOrigen)) {
     throw new Error(
-      `El Excel configurado no existe:\n  ${config.excelOrigen}\nCorregi la ruta en ${rutaConfig()}.`,
+      `El Excel configurado no existe:\n  ${config.excelOrigen}\nCorregí la ruta en ${rutaConfig()}.`,
     );
   }
   return config.excelOrigen;

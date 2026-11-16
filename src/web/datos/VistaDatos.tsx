@@ -107,7 +107,7 @@ export function VistaDatos({
     { id: 'ausencias', etiqueta: 'Ajustes de horas', cuenta: datos.ausencias.length },
     { id: 'feriados', etiqueta: 'Feriados', cuenta: datos.excepciones.length },
     { id: 'colaboradores', etiqueta: 'Colaboradores', cuenta: datos.colaboradores.length },
-    { id: 'parametros', etiqueta: 'Parametros', cuenta: datos.parametros.length },
+    { id: 'parametros', etiqueta: 'Parámetros', cuenta: datos.parametros.length },
   ];
 
   return (

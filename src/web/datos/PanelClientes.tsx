@@ -12,7 +12,7 @@ import {
   type TodoLosDatos,
 } from './api';
 import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
-import { formatearFecha, formatearFechaOSino } from '../formato';
+import { cantidadConNombre, formatearFecha, formatearFechaOSino } from '../formato';
 import { SelectorUnico } from '../SelectorMultiple';
 import { Buscador, CampoFecha, CampoTexto, Mensajes, useOrden, type PedidoConfirmacion } from './primitivos';
 
@@ -91,6 +91,7 @@ export function PanelClientes({ datos, hoy, onRecargar, onConfirmar }: Props) {
     if (borrador.nombre.trim() === '') locales.push('El nombre es obligatorio.');
     if (borrador.fechaAlta === null) locales.push('La fecha de alta es obligatoria.');
     if (locales.length > 0) {
+      setAvisos([]);
       setErrores(locales);
       return;
     }
@@ -140,7 +141,7 @@ export function PanelClientes({ datos, hoy, onRecargar, onConfirmar }: Props) {
   const pedirBaja = (c: ClienteListado): void => {
     onConfirmar({
       titulo: `Dar de baja a ${c.nombre}`,
-      mensaje: `El registro NO se borra: se conserva junto con sus ${c.proyectos} proyecto(s) y ${c.cotizaciones} cotizacion(es).`,
+      mensaje: `El registro NO se borra: se conserva junto con ${cantidadConNombre(c.proyectos, 'proyecto', 'proyectos')} y ${cantidadConNombre(c.cotizaciones, 'cotizacion', 'cotizaciones')}.`,
       detalle: 'Un cliente con baja deja de aparecer para elegir en proyectos y cotizaciones nuevos.',
       textoConfirmar: 'Dar de baja',
       campoFecha: { etiqueta: 'Fecha de baja', valorInicial: hoy },
@@ -215,7 +216,7 @@ export function PanelClientes({ datos, hoy, onRecargar, onConfirmar }: Props) {
               etiqueta="Fecha de baja"
               valor={borrador.fechaBaja}
               onCambio={(fechaBaja) => setBorrador((b) => ({ ...b, fechaBaja }))}
-              ayuda="Vacio = sigue activo."
+              ayuda="Vacío = sigue activo."
             />
           </div>
 
@@ -230,9 +231,10 @@ export function PanelClientes({ datos, hoy, onRecargar, onConfirmar }: Props) {
                 onClick={() => {
                   setBorrador(borradorVacio(hoy));
                   setErrores([]);
+                  setAvisos([]);
                 }}
               >
-                Cancelar edicion
+                Cancelar edición
               </button>
             )}
           </div>
@@ -299,7 +301,7 @@ export function PanelClientes({ datos, hoy, onRecargar, onConfirmar }: Props) {
               {ordenadas.length === 0 && (
                 <tr>
                   <td colSpan={7} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                    Ningun cliente coincide con el filtro.
+                    Ningún cliente coincide con el filtro.
                   </td>
                 </tr>
               )}

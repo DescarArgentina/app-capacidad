@@ -420,6 +420,40 @@ describe('filtros de la vista', () => {
     expect(recortado.semanas.map((s) => s.semana)).toEqual(['2026-01-12', '2026-01-19']);
   });
 
+  it('Desde y Hasta se comparan por fecha exacta contra el inicio (lunes) de cada semana, igual que en Detalle por proyecto', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    // Miércoles 14/01 y viernes 16/01: caen en la semana del lunes 12/01, que empezó antes del Desde y antes del Hasta.
+    const desdeMitad = resumenSemanal(r, filtro({ desde: '2026-01-14', hasta: '2026-01-26' }), OBJETIVO);
+    const hastaMitad = resumenSemanal(r, filtro({ desde: '2026-01-05', hasta: '2026-01-16' }), OBJETIVO);
+    expect(desdeMitad.semanas.map((s) => s.semana)).toEqual(['2026-01-19', '2026-01-26']); // la del 12/01 empezó antes del Desde
+    expect(hastaMitad.semanas.map((s) => s.semana)).toEqual(['2026-01-05', '2026-01-12']); // la del 12/01 empezó antes del Hasta
+  });
+
+  it('Desde y Hasta dentro de la misma semana, sin incluir su lunes, no dejan ninguna semana', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const unaSemana = resumenSemanal(r, filtro({ desde: '2026-01-13', hasta: '2026-01-15' }), OBJETIVO);
+    expect(unaSemana.semanas).toEqual([]);
+    const conLunes = resumenSemanal(r, filtro({ desde: '2026-01-12', hasta: '2026-01-15' }), OBJETIVO);
+    expect(conLunes.semanas.map((s) => s.semana)).toEqual(['2026-01-12']);
+  });
+
+  it('el Resumen trimestral usa el mismo criterio de fecha exacta que el semanal', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    const f = filtro({ desde: '2026-01-14', hasta: '2026-01-26' });
+    const trimestres = resumenTrimestral(r, f, 1000);
+    const semanales = resumenSemanal(r, f, OBJETIVO).semanas;
+    expect(trimestres.trimestres.reduce((s, t) => s + t.semanas, 0)).toBe(semanales.length);
+  });
+
+  it('un Desde posterior al lunes de una semana la deja afuera, aunque sea el domingo de esa misma semana', () => {
+    const r = calcularModoReal(d, OPCIONES);
+    // El domingo 18/01 es de la semana del 12/01, pero esa semana empezó antes: la primera que entra es la del 19/01.
+    const domingo = resumenSemanal(r, filtro({ desde: '2026-01-18' }), OBJETIVO);
+    const lunes = resumenSemanal(r, filtro({ desde: '2026-01-19' }), OBJETIVO);
+    expect(domingo.semanas[0]!.semana).toBe('2026-01-19');
+    expect(lunes.semanas[0]!.semana).toBe('2026-01-19');
+  });
+
   it('marca la semana en curso, para el marcador visual de la seccion 20', () => {
     const r = calcularModoReal(d, OPCIONES);
     const resumen = resumenSemanal(r, FILTRO_VACIO, OBJETIVO);
@@ -539,6 +573,33 @@ describe('opciones de filtro', () => {
     expect(opciones.subareas.some((s) => s.valor === claveSubarea('Diseño', null))).toBe(true);
     expect(opciones.items.find((i) => i.valor === 'term')!.estado).toBe('terminado');
     expect(opciones.items.find((i) => i.valor === 'p1')!.estado).toBe('en curso');
+  });
+
+  it('un proyecto sin subárea tiene su opción "sin subarea" aunque todas las personas del área tengan una', () => {
+    // Caso real: en Simulacion todas las personas tienen subárea, pero hay proyectos sin subárea.
+    const d = datos({
+      colaboradores: [colaborador('juan', { subarea: 'Procesos' })],
+      proyectos: [proyecto('con', { subarea: 'Procesos' }), proyecto('sin', { subarea: null })],
+    });
+    const opciones = opcionesDeFiltro(calcularModoReal(d, OPCIONES));
+    const sinSubarea = opciones.subareas.find((s) => s.valor === claveSubarea('Simulacion', null));
+    expect(sinSubarea).toBeDefined();
+    expect(sinSubarea!.etiqueta).toContain('Simulacion');
+    // Y filtrando por esa opción aparece el proyecto sin subárea, y solo ese.
+    const filas = detalleProyectos(
+      calcularModoReal(d, OPCIONES),
+      filtro({ subareas: [claveSubarea('Simulacion', null)], desde: null, hasta: null }),
+    );
+    expect(filas.map((f) => f.id)).toEqual(['sin']);
+  });
+
+  it('no repite la opción "sin subarea" si ya existe por una persona sin subárea', () => {
+    const d = datos({
+      colaboradores: [colaborador('juan', { subarea: null })],
+      proyectos: [proyecto('sin', { subarea: null })],
+    });
+    const opciones = opcionesDeFiltro(calcularModoReal(d, OPCIONES));
+    expect(opciones.subareas.filter((s) => s.valor === claveSubarea('Simulacion', null))).toHaveLength(1);
   });
 });
 
@@ -1204,6 +1265,31 @@ describe('filasCotizaciones: cotizaciones disponibles para incorporar (seccion 1
     expect(fila!.seleccionada).toBe(true);
     expect(fila!.horasAsignadas).toBe(item.horasAsignadas);
     expect(fila!.fechaFinEstimada).toBe(item.fechaFinEstimada);
+  });
+
+  it('una cotización tildada se queda en el listado aunque el filtro la deje afuera, marcada como fuera del filtro', () => {
+    const d = datos({
+      cotizaciones: [
+        cotizacion('sim', { area: 'Simulacion', subarea: 'Procesos' }),
+        cotizacion('diseño', { area: 'Diseño', subarea: null }),
+      ],
+    });
+    const r = calcularConCotizaciones(d, ['diseño'], OPCIONES);
+    const filas = filasCotizaciones(d, r, ['diseño'], { ...FILTRO_VACIO, areas: ['Simulacion'] });
+    expect(filas.map((f) => f.id).sort()).toEqual(['diseño', 'sim']);
+    expect(filas.find((f) => f.id === 'diseño')).toMatchObject({ seleccionada: true, fueraDelFiltro: true });
+    expect(filas.find((f) => f.id === 'sim')).toMatchObject({ seleccionada: false, fueraDelFiltro: false });
+  });
+
+  it('una cotización tildada fuera del período sigue en el listado; destildada vuelve a quedar afuera', () => {
+    const d = datos({
+      cotizaciones: [cotizacion('tarde', { fechaInicio: '2026-06-01' }), cotizacion('temprano', { fechaInicio: W1 })],
+    });
+    const hasta = { ...FILTRO_VACIO, hasta: '2026-02-01' };
+    const tildada = filasCotizaciones(d, calcularConCotizaciones(d, ['tarde'], OPCIONES), ['tarde'], hasta);
+    expect(tildada.map((f) => f.id).sort()).toEqual(['tarde', 'temprano']);
+    const destildada = filasCotizaciones(d, calcularConCotizaciones(d, [], OPCIONES), [], hasta);
+    expect(destildada.map((f) => f.id)).toEqual(['temprano']);
   });
 
   it('ordena por fecha de inicio', () => {

@@ -192,7 +192,7 @@ describe('E - validacion de entradas y errores', () => {
     const datos = cargarDatosModelo(ctx.db);
     expect(() =>
       guardarAsignacion(ctx, datos, entradaAsignacion({ colaboradorId, proyectoId: null, cotizacionId: null }), HOY),
-    ).toThrow(/proyecto o de una cotizacion/);
+    ).toThrow(/proyecto o de una cotización/);
   });
 
   it('E-10: no se puede borrar un proyecto que tiene asignaciones cargadas', () => {
@@ -342,7 +342,7 @@ describe('A-25 (BUG-002, corregido): feriado cargado en sabado o domingo', () =>
     const ctx = baseDePrueba();
     const domingo = '2026-01-11';
     expect(() => crearExcepcion(ctx, { fecha: domingo, motivo: 'Feriado', horasADescontar: 9 })).toThrow(
-      /sabado o domingo/,
+      /sábado o domingo/,
     );
   });
 
@@ -360,6 +360,6 @@ describe('A-25 (BUG-002, corregido): feriado cargado en sabado o domingo', () =>
     const domingo = '2026-01-18';
     expect(() =>
       actualizarExcepcion(ctx, id, { fecha: domingo, motivo: 'Feriado', horasADescontar: 9 }),
-    ).toThrow(/sabado o domingo/);
+    ).toThrow(/sábado o domingo/);
   });
 });

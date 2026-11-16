@@ -66,7 +66,10 @@ export function Tarjeta({ etiqueta, valor, unidad, nota, aviso, enteroSinUnidad,
       <div className="etiqueta">{etiqueta}</div>
       <div className="valor">
         {valor === null ? '—' : (formatoValor ?? ((v: number) => formatearNumero(v, 0)))(valor)}
-        {valor !== null && <span className="unidad">{unidad ?? (enteroSinUnidad === true ? '' : 'h')}</span>}
+        {valor !== null && (unidad ?? (enteroSinUnidad === true ? '' : 'h')) !== '' && (
+          // Espacio duro entre el numero y la unidad: "55,4 %", "680 h".
+          <span className="unidad">{'\u00a0'}{unidad ?? 'h'}</span>
+        )}
       </div>
       {nota !== undefined && <div className="nota">{nota}</div>}
     </div>

@@ -17,8 +17,8 @@ export const ETIQUETAS_PARAMETRO: Record<string, string> = {
   objetivo_horas_semana: 'Objetivo de horas ocupadas (h/semana)',
   objetivo_horas_trimestre: 'Objetivo de horas ocupadas (h/trimestre)',
   eficiencia_base: 'Eficiencia base (%)',
-  horizonte_semanas: 'Horizonte de proyeccion (semanas)',
-  jornada_estandar_semanal: 'Jornada estandar semanal (h)',
+  horizonte_semanas: 'Horizonte de proyección (semanas)',
+  jornada_estandar_semanal: 'Jornada estándar semanal (h)',
 };
 const ETIQUETAS = ETIQUETAS_PARAMETRO;
 
@@ -52,7 +52,7 @@ const descripcionParaMostrar = (descripcion: string | null, clave = ''): string 
   if (descripcion === null) return null;
   const limpia = quitarReferenciasInternas(descripcion);
   return esPorcentaje(clave)
-    ? limpia.replace('(0 a 1)', '(0 a 100 %)').replace(/0[.,]8 = 80 ?%/, '80 % = 80 %')
+    ? limpia.replace('(0 a 1)', '(0 a 100 %)').replace(/0[.,]8 = 80 ?%/, '80 %')
     : limpia;
 };
 
@@ -66,7 +66,9 @@ function Fila({
   const registrarDeshacer = useRegistrarDeshacer();
   const [texto, setTexto] = useState(textoDeValor(parametro.clave, parametro.valor));
   const [guardando, setGuardando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Cada error se muestra junto al campo que lo causó: el del valor bajo el valor, el de la aclaración bajo la aclaración.
+  const [errorValor, setErrorValor] = useState<string | null>(null);
+  const [errorDescripcion, setErrorDescripcion] = useState<string | null>(null);
   const [conflictoValor, setConflictoValor] = useState(false);
   const valorMostrado = useRef(parametro.valor);
   const ignorarProximoValor = useRef(false);
@@ -113,16 +115,16 @@ function Fila({
   const guardar = async (): Promise<void> => {
     const valor = valorDeTexto(parametro.clave, texto);
     if (!Number.isFinite(valor)) {
-      setError('Tiene que ser un numero.');
+      setErrorValor('Tiene que ser un número.');
       return;
     }
     if (esPorcentaje(parametro.clave) && (valor <= 0 || valor > 1)) {
-      setError('La eficiencia base va de mas de 0 a 100 % (por ejemplo 80 %).');
+      setErrorValor('La eficiencia base va de más de 0 a 100 % (por ejemplo 80 %).');
       return;
     }
     const valorAnterior = parametro.valor;
     setGuardando(true);
-    setError(null);
+    setErrorValor(null);
     try {
       await actualizarParametro(parametro.clave, { valor, modificadoEn: parametro.modificadoEn });
       ignorarProximoValor.current = true;
@@ -137,7 +139,7 @@ function Fila({
         },
       });
     } catch (e) {
-      setError((e as ErrorServidor).message);
+      setErrorValor((e as ErrorServidor).message);
     } finally {
       setGuardando(false);
     }
@@ -145,7 +147,7 @@ function Fila({
 
   const guardarDescripcion = async (): Promise<void> => {
     setGuardandoDescripcion(true);
-    setError(null);
+    setErrorDescripcion(null);
     try {
       await actualizarParametro(parametro.clave, { descripcion: textoDescripcion, modificadoEn: parametro.modificadoEn });
       ignorarProximaDescripcion.current = true;
@@ -153,7 +155,7 @@ function Fila({
       await onGuardado();
       setEditandoDescripcion(false);
     } catch (e) {
-      setError((e as ErrorServidor).message);
+      setErrorDescripcion((e as ErrorServidor).message);
     } finally {
       setGuardandoDescripcion(false);
     }
@@ -163,11 +165,12 @@ function Fila({
     setTextoDescripcion(descripcionParaMostrar(parametro.descripcion, parametro.clave) ?? '');
     setEditandoDescripcion(false);
     setConflictoDescripcion(false);
+    setErrorDescripcion(null);
   };
 
   return (
     <tr>
-      <td style={{ textAlign: 'left' }}>
+      <td style={{ textAlign: 'left', verticalAlign: 'top' }}>
         {ETIQUETAS[parametro.clave] ?? parametro.clave}
         {editandoDescripcion ? (
           <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 420 }}>
@@ -195,38 +198,43 @@ function Fila({
             </div>
             {conflictoDescripcion && (
               <div style={{ color: '#9a5b12', fontSize: 14.5 }}>
-                Alguien más cambió esta aclaración mientras la editabas. Si guardás ahora, va a
-                fallar — cancelá y volvé a abrirla para ver la versión más reciente.
+                Alguien más cambió esta aclaración mientras la editabas. Si guardás ahora, no se va a
+                guardar — cancelá y volvé a abrirla para ver la versión más reciente.
               </div>
             )}
           </div>
         ) : (
           <div
             className="ayuda-campo"
-            style={{ marginTop: 3, cursor: 'pointer' }}
-            title="Doble click para editar esta aclaracion"
+            style={{ marginTop: 3, cursor: 'pointer', maxWidth: 560 }}
+            title="Doble click para editar esta aclaración"
             onDoubleClick={() => setEditandoDescripcion(true)}
           >
             {descripcionParaMostrar(parametro.descripcion, parametro.clave) ?? <em>(sin aclaración — doble click para agregar una)</em>}
           </div>
         )}
-        {error !== null && <div style={{ color: 'var(--alerta)', fontSize: 15.5, marginTop: 3 }}>{error}</div>}
+        {errorDescripcion !== null && <div className="error-celda">{errorDescripcion}</div>}
       </td>
-      <td>
+      <td style={{ verticalAlign: 'top' }}>
         <input
           type="text"
           inputMode="decimal"
           value={texto}
-          onChange={(e) => setTexto(e.target.value)}
+          aria-label={`Valor de "${ETIQUETAS[parametro.clave] ?? parametro.clave}"`}
+          onChange={(e) => {
+            setTexto(e.target.value);
+            setErrorValor(null);
+          }}
           style={{ width: 110, textAlign: 'right' }}
         />
+        {errorValor !== null && <div className="error-celda" style={{ maxWidth: 220 }}>{errorValor}</div>}
         {conflictoValor && (
-          <div style={{ color: '#9a5b12', fontSize: 14, marginTop: 3 }}>
+          <div style={{ color: '#9a5b12', fontSize: 14, marginTop: 3, maxWidth: 220 }}>
             Alguien más cambió este valor mientras lo editabas. Guardar va a fallar.
           </div>
         )}
       </td>
-      <td>
+      <td style={{ verticalAlign: 'top' }}>
         <button
           type="button"
           className="boton-fila"
@@ -243,18 +251,18 @@ function Fila({
 export function PanelParametros({ datos, onRecargar }: Props) {
   return (
     <section className="panel">
-      <h2>Parametros generales</h2>
+      <h2>Parámetros generales</h2>
       <div className="cuerpo">
         <p style={{ color: 'var(--texto-suave)', fontSize: 16.5, marginTop: 0 }}>
-          Estos valores los usa el motor unico de calculo en toda la aplicacion. El objetivo de
-          horas por trimestre tambien se puede editar con doble click directamente desde el
+          Estos valores los usa el motor único de cálculo en toda la aplicación. El objetivo de
+          horas por trimestre también se puede editar con doble click directamente desde el
           Resumen trimestral.
         </p>
         <div className="tabla-envoltorio">
           <table className="datos">
             <thead>
               <tr>
-                <th style={{ textAlign: 'left' }}>Parametro</th>
+                <th style={{ textAlign: 'left' }}>Parámetro</th>
                 <th>Valor</th>
                 <th></th>
               </tr>

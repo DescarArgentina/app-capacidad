@@ -9,7 +9,14 @@ import { useEffect, useState } from 'react';
 import { crearUsuario, listarUsuarios, type UsuarioListado } from './api';
 import { guardarUsuarioActivo, type UsuarioActivo } from './usuario';
 
-export function SelectorUsuario({ onListo }: { onListo: (usuario: UsuarioActivo) => void }) {
+export function SelectorUsuario({
+  onListo,
+  onCancelar,
+}: {
+  onListo: (usuario: UsuarioActivo) => void;
+  /** Solo al cambiar de usuario estando ya adentro: permite volver sin elegir a nadie. */
+  onCancelar?: () => void;
+}) {
   const [usuarios, setUsuarios] = useState<UsuarioListado[]>([]);
   const [seleccionId, setSeleccionId] = useState('');
   const [nombreNuevo, setNombreNuevo] = useState('');
@@ -88,7 +95,17 @@ export function SelectorUsuario({ onListo }: { onListo: (usuario: UsuarioActivo)
               </span>
             </div>
             <div className="acciones">
-              <button type="button" disabled={ocupado || seleccionId === ''} onClick={continuarConExistente}>
+              {onCancelar !== undefined && (
+                <button type="button" className="boton-secundario" onClick={onCancelar}>
+                  Cancelar
+                </button>
+              )}
+              <button
+                type="button"
+                className="boton-primario"
+                disabled={ocupado || seleccionId === ''}
+                onClick={continuarConExistente}
+              >
                 Ingresar
               </button>
             </div>
@@ -120,6 +137,7 @@ export function SelectorUsuario({ onListo }: { onListo: (usuario: UsuarioActivo)
               </button>
               <button
                 type="button"
+                className="boton-primario"
                 disabled={ocupado || nombreNuevo.trim() === ''}
                 onClick={() => void crearYContinuar()}
               >

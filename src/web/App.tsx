@@ -6,7 +6,13 @@ import logoDescar from './assets/logo-descar.png';
 import { VistaDatos } from './datos/VistaDatos';
 import { ProveedorDeshacer } from './deshacer';
 import { FILTRO_PROYECTO_VACIO, type FiltroProyecto } from './opcionesFiltradas';
-import { guardarRangoFechas, leerRangoFechasGuardado, mismoRango, type RangoFechas } from './rangoFechas';
+import {
+  guardarRangoFechas,
+  leerRangoFechasGuardado,
+  mismoRango,
+  rangoFechasPorOmision,
+  type RangoFechas,
+} from './rangoFechas';
 import { SelectorUsuario } from './SelectorUsuario';
 import { VistaAuditoria } from './VistaAuditoria';
 import { leerUsuarioActivo, type UsuarioActivo } from './usuario';
@@ -16,16 +22,6 @@ import { VistaGantt } from './VistaGantt';
 import { VistaSemanal } from './VistaSemanal';
 import { VistaTrimestral } from './VistaTrimestral';
 import { type VistaTablero } from './SelectorVista';
-
-function sumarSemanas(semana: string, cantidad: number): string {
-  const d = new Date(`${semana}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + cantidad * 7);
-  return d.toISOString().slice(0, 10);
-}
-
-function rangoFechasPorOmision(semanaActual: string): RangoFechas {
-  return { desde: sumarSemanas(semanaActual, -26), hasta: sumarSemanas(semanaActual, 52) };
-}
 
 function filtroTableroInicial(rango: RangoFechas): FiltroVista {
   return { areas: [], subareas: [], itemIds: [], estados: [], desde: rango.desde, hasta: rango.hasta };
@@ -195,6 +191,7 @@ export function App() {
           setUsuarioActivo(usuario);
           setCambiandoUsuario(false);
         }}
+        onCancelar={usuarioActivo !== null ? () => setCambiandoUsuario(false) : undefined}
       />
     );
   }
@@ -244,7 +241,7 @@ export function App() {
           <div className="mensaje error">
             No se pudo conectar con el servidor de datos: {error}
             <br />
-            Verifica que la aplicacion siga corriendo y volve a cargar la pagina.
+            Verifica que la aplicación siga corriendo y volvé a cargar la página.
           </div>
         )}
 
@@ -321,14 +318,14 @@ export function App() {
       </main>
 
       {ayudaAbierta && (
-        <div className="overlay-ayuda" role="dialog" aria-label="Guia de uso">
+        <div className="overlay-ayuda" role="dialog" aria-label="Guía de uso">
           <div className="overlay-ayuda-barra">
             <span>Guía de uso</span>
             <button type="button" onClick={() => setAyudaAbierta(false)}>
               Cerrar
             </button>
           </div>
-          <iframe title="Guia de uso" src={`/instructivo.html#${anclaInstructivo(pestana, vista)}`} />
+          <iframe title="Guía de uso" src={`/instructivo.html#${anclaInstructivo(pestana, vista)}`} />
         </div>
       )}
     </ProveedorDeshacer>

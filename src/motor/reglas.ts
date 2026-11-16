@@ -9,6 +9,7 @@
 import {
   diasHabilesDeSemanaEn,
   diferenciaEnDias,
+  esFechaReal,
   lunesDe,
   rangoTocaSemana,
   semanasEntre,
@@ -21,8 +22,9 @@ import {
   indexarAusencias,
   indexarExcepciones,
 } from './capacidad';
-import { horasFinalesEstimadasDe } from './escenario';
+import { horasFinalesEstimadasDe, resolutorDeItemId } from './escenario';
 import { calcularFactoresEstacionales, factorEstacionalAplicable } from './estacional';
+import { calcularConCotizaciones, calcularModoReal, esAbiertaEnHoras } from './motor';
 import type { Asignacion, Colaborador, DatosModelo, ISODate, SemanaISO } from './tipos';
 
 /** Cuántas semanas hacia adelante se revisa una asignación de vigencia abierta. */
@@ -79,8 +81,6 @@ export interface ResultadoValidacion {
 // Validaciones de campos (sección 21)
 // ---------------------------------------------------------------------------
 
-const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/;
-
 export function validarRangoDeFechas(
   desde: ISODate | null,
   hasta: ISODate | null,
@@ -88,13 +88,13 @@ export function validarRangoDeFechas(
   etiquetaHasta = 'Fecha hasta',
 ): string[] {
   const errores: string[] = [];
-  if (desde !== null && !RE_FECHA.test(desde)) errores.push(`${etiquetaDesde} no es una fecha valida.`);
-  if (hasta !== null && !RE_FECHA.test(hasta)) errores.push(`${etiquetaHasta} no es una fecha valida.`);
+  if (desde !== null && !esFechaReal(desde)) errores.push(`${etiquetaDesde} no es una fecha válida.`);
+  if (hasta !== null && !esFechaReal(hasta)) errores.push(`${etiquetaHasta} no es una fecha válida.`);
   if (
     desde !== null &&
     hasta !== null &&
-    RE_FECHA.test(desde) &&
-    RE_FECHA.test(hasta) &&
+    esFechaReal(desde) &&
+    esFechaReal(hasta) &&
     diferenciaEnDias(desde, hasta) < 0
   ) {
     errores.push(`${etiquetaDesde} (${desde}) no puede ser posterior a ${etiquetaHasta.toLowerCase()} (${hasta}).`);
@@ -106,7 +106,7 @@ export function validarHorasPositivas(valor: number | null, etiqueta: string, ob
   if (valor === null) {
     return obligatorio ? [`${etiqueta} es obligatorio.`] : [];
   }
-  if (!Number.isFinite(valor)) return [`${etiqueta} no es un numero.`];
+  if (!Number.isFinite(valor)) return [`${etiqueta} no es un número.`];
   if (valor < 0) return [`${etiqueta} no puede ser negativo.`];
   if (obligatorio && valor === 0) return [`${etiqueta} no puede ser cero.`];
   return [];
@@ -125,13 +125,13 @@ export function validarContraFechaDeBaja(
   if (colaborador.fechaBaja === null) return [];
   if (diferenciaEnDias(colaborador.fechaBaja, fechaDesde) > 0) {
     return [
-      `${colaborador.nombre} tiene fecha de baja ${colaborador.fechaBaja}, anterior al inicio de la asignacion (${fechaDesde}).`,
+      `${colaborador.nombre} tiene fecha de baja ${colaborador.fechaBaja}, anterior al inicio de la asignación (${fechaDesde}).`,
     ];
   }
   // Una asignacion que sigue despues de la baja (o que no tiene fin) cae en un rango en el que el colaborador ya no esta.
   if (controlarFin && (fechaHasta === null || diferenciaEnDias(colaborador.fechaBaja, fechaHasta) > 0)) {
     return [
-      `${colaborador.nombre} tiene fecha de baja ${colaborador.fechaBaja}: la asignacion tiene que terminar ese dia o antes ` +
+      `${colaborador.nombre} tiene fecha de baja ${colaborador.fechaBaja}: la asignación tiene que terminar ese día o antes ` +
         '(completa la Fecha hasta).',
     ];
   }
@@ -147,14 +147,12 @@ export function validarRangoDeParametro(clave: string, valor: number): string[] 
     case 'eficiencia_base':
       return valor > 0 && valor <= 1
         ? []
-        : ['La eficiencia base tiene que ser mayor que 0 y como maximo 1 (0,8 equivale al 80 %).'];
+        : ['La eficiencia base tiene que ser mayor que 0 y como máximo 1 (0,8 equivale al 80 %).'];
     case 'jornada_estandar_semanal':
-      return valor > 0 ? [] : ['La jornada semanal estandar tiene que ser mayor que 0.'];
+      return valor > 0 ? [] : ['La jornada semanal estándar tiene que ser mayor que 0.'];
     case 'objetivo_horas_semana':
     case 'objetivo_horas_trimestre':
       return valor >= 0 ? [] : ['El objetivo de horas no puede ser negativo.'];
-    case 'horizonte_semanas':
-      return Number.isInteger(valor) && valor > 0 ? [] : ['El horizonte tiene que ser un numero entero de semanas, mayor que 0.'];
     default:
       return [];
   }
@@ -164,31 +162,78 @@ export function validarRangoDeParametro(clave: string, valor: number): string[] 
 // Regla de sobreasignación (secciones 7.1 y 7.2, con el criterio de D18)
 // ---------------------------------------------------------------------------
 
+/** Lo mínimo de una asignación que hace falta para saber a qué item (proyecto, cotización o una de sus áreas) cuelga. */
+type AsignacionConDestino = Pick<
+  Asignacion,
+  'colaboradorId' | 'proyectoId' | 'cotizacionId' | 'areaRepresentada' | 'subareaRepresentada'
+>;
+
+/** Identificador con el que la asignación que se está por guardar entra en la corrida del motor. */
+const ID_ASIGNACION_PROPUESTA = '__propuesta__';
+
 /**
- * Cierre efectivo de una asignación de vigencia abierta, para poder revisarla.
+ * Fin de cada item (el real si el proyecto ya cerró, si no el estimado) tal como lo calcula el motor con lo que ya está
+ * cargado MÁS la asignación que se está por guardar. Una asignación sin fecha "hasta" dura hasta ese fin, no hasta la fecha
+ * límite del proyecto (decisión del usuario, N-1): así el cierre de cada asignación depende solo de ella y de su proyecto,
+ * y no de cuál se cargó antes.
  *
- * El resultado nunca puede ser anterior a `fechaDesde`: si el proyecto tiene una
- * fecha límite o de fin real que ya quedó en el pasado respecto del inicio de esta
- * asignación (por ejemplo, se está cargando una asignación nueva sobre un proyecto
- * cuyo deadline ya venció), devolver esa fecha pasada dejaría la ventana de revisión
- * vacía y la sobreasignación se saltearía en silencio. En ese caso se usa al menos
- * la propia semana de `fechaDesde`, para que esa semana sí se valide.
+ * Devuelve `null` para un item que el motor no llega a terminar. La corrida del motor se hace recién
+ * cuando hace falta (una asignación con fecha "hasta" cargada en porcentaje, sin otras abiertas, no la necesita).
  */
-function cierreEfectivo(propuesta: AsignacionPropuesta, datos: DatosModelo): ISODate {
-  const candidato = ((): ISODate => {
-    if (propuesta.fechaHasta !== null) return propuesta.fechaHasta;
-    if (propuesta.proyectoId !== null) {
-      const proyecto = datos.proyectos.find((p) => p.id === propuesta.proyectoId);
-      if (proyecto?.fechaFinReal != null) return proyecto.fechaFinReal;
-      if (proyecto?.fechaDeadline != null) return proyecto.fechaDeadline;
+function crearBuscadorDeFin(
+  datos: DatosModelo,
+  propuesta: AsignacionPropuesta,
+  hoy: ISODate,
+): (a: AsignacionConDestino) => ISODate | null {
+  let finPorItem: Map<string, ISODate | null> | null = null;
+  let itemDe: ((a: Asignacion) => string | null) | null = null;
+
+  const calcular = (): void => {
+    const propia: Asignacion = {
+      id: propuesta.id ?? ID_ASIGNACION_PROPUESTA,
+      colaboradorId: propuesta.colaboradorId,
+      proyectoId: propuesta.proyectoId,
+      cotizacionId: propuesta.cotizacionId,
+      fechaDesde: propuesta.fechaDesde,
+      fechaHasta: propuesta.fechaHasta,
+      modo: propuesta.modo,
+      pesoDedicacion: propuesta.pesoDedicacion,
+      horasAsignadas: propuesta.horasAsignadas,
+      porcentajeSobre: propuesta.porcentajeSobre,
+      topePorcentajeProyecto: propuesta.topePorcentajeProyecto,
+      topeHorasProyecto: propuesta.topeHorasProyecto,
+      areaRepresentada: propuesta.areaRepresentada,
+      subareaRepresentada: propuesta.subareaRepresentada,
+    };
+    const esDeProyecto = propuesta.proyectoId !== null;
+    const conPropuesta: DatosModelo = {
+      ...datos,
+      asignaciones: esDeProyecto
+        ? [...datos.asignaciones.filter((a) => a.id !== propia.id), propia]
+        : datos.asignaciones,
+      asignacionesCotizacion: esDeProyecto
+        ? datos.asignacionesCotizacion
+        : [...datos.asignacionesCotizacion.filter((a) => a.id !== propia.id), propia],
+    };
+    const opciones = { hoy };
+    const mapa = new Map<string, ISODate | null>();
+    // Los proyectos reales se miden sin ninguna cotización: una cotización nunca los mueve (N-3).
+    const real = calcularModoReal(conPropuesta, opciones);
+    for (const i of real.items) mapa.set(i.id, i.fechaFinReal ?? i.fechaFinEstimada);
+    // La asignación propuesta a una cotización: el fin de esa cotización sale de su propio escenario.
+    if (!esDeProyecto) {
+      const escenario = calcularConCotizaciones(conPropuesta, [propuesta.cotizacionId!], opciones);
+      for (const i of escenario.items) if (i.tipo === 'cotizacion') mapa.set(i.id, i.fechaFinEstimada);
     }
-    if (propuesta.cotizacionId !== null) {
-      const cotizacion = datos.cotizaciones.find((c) => c.id === propuesta.cotizacionId);
-      if (cotizacion?.fechaDeadline != null) return cotizacion.fechaDeadline;
-    }
-    return sumarDias(propuesta.fechaDesde, SEMANAS_MAXIMAS_A_REVISAR * 7);
-  })();
-  return diferenciaEnDias(propuesta.fechaDesde, candidato) < 0 ? propuesta.fechaDesde : candidato;
+    finPorItem = mapa;
+    itemDe = resolutorDeItemId(conPropuesta);
+  };
+
+  return (a) => {
+    if (finPorItem === null || itemDe === null) calcular();
+    const itemId = itemDe!(a as Asignacion);
+    return itemId === null ? null : (finPorItem!.get(itemId) ?? null);
+  };
 }
 
 type Destino = Pick<AsignacionPropuesta, 'proyectoId' | 'cotizacionId'>;
@@ -233,6 +278,12 @@ function horasFijasDeAsignacion(a: Asignacion | AsignacionPropuesta, totalDelDes
   }
   if (a.porcentajeSobre === 'proyecto' && a.pesoDedicacion !== null) return a.pesoDedicacion * totalDelDestino;
   return horasDelTope ?? 0;
+}
+
+/** Dedicación sin número fijo: sin porcentaje cargado, o en horas sin fecha "hasta" (ver `esAbiertaEnHoras`). */
+function esSinPeso(a: Asignacion | AsignacionPropuesta): boolean {
+  if (esAbiertaEnHoras(a)) return true;
+  return a.modo === 'porcentaje' && a.pesoDedicacion === null;
 }
 
 function rangoDeAsignacion(a: Asignacion | AsignacionPropuesta): Rango {
@@ -286,7 +337,34 @@ export function validarSobreasignacion(
   const semanaActual = lunesDe(hoy);
   const factores = calcularFactoresEstacionales(datos, semanaActual, indices);
 
-  const capacidadDe = (semana: SemanaISO): { horas: number; porDia: number; dias: number } => {
+  // Una dedicación sin peso (exclusiva) nunca suma un número fijo: por sí sola no sobreasigna, no hay nada que revisar.
+  // Incluye las cargadas en horas sin fecha "hasta" (D53).
+  if (esSinPeso(propuesta)) return [];
+
+  const finDe = crearBuscadorDeFin(datos, propuesta, hoy);
+  /**
+   * Vigencia con la que cuenta una asignación: la declarada recortada por el fin real del proyecto y, si no tiene fecha
+   * "hasta", por el fin estimado de su proyecto (N-1). Cada asignación se cierra con lo suyo, así el resultado no
+   * cambia según cuál se haya cargado primero. `null` = ya había terminado cuando empezaba. Para la asignación que se
+   * está por guardar nunca queda vacía: se revisa al menos su primer día, para que esa semana se valide.
+   */
+  const vigencias = new Map<Asignacion | AsignacionPropuesta, Rango | null>();
+  const vigenciaDe = (a: Asignacion | AsignacionPropuesta): Rango | null => {
+    if (vigencias.has(a)) return vigencias.get(a)!;
+    const base = rangoEfectivo(a, datos);
+    let vigencia: Rango | null = null;
+    if (base !== null) {
+      const hasta = base.hasta ?? finDe(a) ?? sumarDias(a.fechaDesde, SEMANAS_MAXIMAS_A_REVISAR * 7);
+      vigencia = diferenciaEnDias(a.fechaDesde, hasta) < 0 ? null : { desde: base.desde, hasta };
+    }
+    if (vigencia === null && a === propuesta) vigencia = { desde: a.fechaDesde, hasta: a.fechaDesde };
+    vigencias.set(a, vigencia);
+    return vigencia;
+  };
+
+  const capacidadDe = (
+    semana: SemanaISO,
+  ): { horas: number; porDia: number; dias: number; diasActivos: readonly ISODate[] } => {
     const detalle = calcularCapacidadSemanal({
       colaborador,
       semana,
@@ -301,6 +379,7 @@ export function validarSobreasignacion(
       horas: detalle.horasEfectivas,
       porDia: dias === 0 ? 0 : detalle.horasEfectivas / dias,
       dias,
+      diasActivos: detalle.diasActivos,
     };
   };
 
@@ -311,7 +390,7 @@ export function validarSobreasignacion(
   );
 
   const desde = lunesDe(propuesta.fechaDesde);
-  const hasta = cierreEfectivo(propuesta, datos);
+  const hasta = vigenciaDe(propuesta)!.hasta!;
   const semanas = semanasEntre(desde, hasta).slice(0, SEMANAS_MAXIMAS_A_REVISAR);
 
   const pesoEn = (
@@ -319,18 +398,26 @@ export function validarSobreasignacion(
     semana: SemanaISO,
     capacidad: { porDia: number },
   ): number | null => {
+    // Sin peso: porcentaje vacío, o cargada en horas sin fecha "hasta" (D53). Se lleva el remanente, no sobreasigna.
+    if (esSinPeso(a)) return null;
     const porcentajeDelProyecto = a.modo === 'porcentaje' && a.porcentajeSobre === 'proyecto' && a.pesoDedicacion !== null;
     if (a.modo === 'porcentaje' && !porcentajeDelProyecto) return a.pesoDedicacion;
-    // Cargada en horas (o como % del proyecto, que son horas): se convierte usando la
+    // Cargada en horas (o como % del proyecto, que son horas) CON fecha "hasta": se convierte usando la
     // capacidad real del rango completo.
     const horas = porcentajeDelProyecto ? a.pesoDedicacion! * horasTotalesDelDestino(datos, a) : (a.horasAsignadas ?? 0);
-    const rango = rangoEfectivo(a, datos);
-    if (rango === null) return null;
+    // Un proyecto que cerró antes de que la asignación empezara no le pide nada a la persona.
+    const base = rangoEfectivo(a, datos);
+    if (base === null) return null;
+    // Con fecha "hasta" la ventana está siempre cerrada: la declarada, o antes si el proyecto cerró (base.hasta no es null).
+    const rango: Rango = { desde: base.desde, hasta: base.hasta };
+    if (diferenciaEnDias(a.fechaDesde, rango.hasta!) < 0) return null;
     let disponible = 0;
-    for (const s of semanasEntre(lunesDe(a.fechaDesde), rango.hasta ?? hasta)) {
-      const dias = diasHabilesDeSemanaEn(s, rango).length;
+    for (const s of semanasEntre(lunesDe(a.fechaDesde), rango.hasta!)) {
+      const { porDia, diasActivos } = capacidadDe(s);
+      // Solo cuentan los días en que la persona está vigente (alta / baja): los demás no suman capacidad (N-2).
+      const dias = diasHabilesDeSemanaEn(s, rango).filter((d) => diasActivos.includes(d)).length;
       if (dias === 0) continue;
-      disponible += capacidadDe(s).porDia * dias;
+      disponible += porDia * dias;
     }
     void semana;
     void capacidad;
@@ -347,7 +434,7 @@ export function validarSobreasignacion(
     const activas: Array<{ id: string; nombre: string; peso: number }> = [];
 
     for (const a of existentes) {
-      const rango = rangoEfectivo(a, datos);
+      const rango = vigenciaDe(a);
       if (rango === null || !rangoTocaSemana(semana, rango)) continue;
       const peso = pesoEn(a, semana, capacidad);
       if (peso === null) continue; // sin peso explicito: se lleva el remanente, no sobreasigna
@@ -406,13 +493,13 @@ export function validarAsignacion(
     errores.push('El colaborador indicado no existe.');
   }
   if ((propuesta.proyectoId === null) === (propuesta.cotizacionId === null)) {
-    errores.push('La asignacion tiene que colgar de un proyecto o de una cotizacion, no de ambos.');
+    errores.push('La asignación tiene que colgar de un proyecto o de una cotización, no de ambos.');
   }
   if (propuesta.proyectoId !== null && !datos.proyectos.some((p) => p.id === propuesta.proyectoId)) {
     errores.push('El proyecto indicado no existe.');
   }
   if (propuesta.cotizacionId !== null && !datos.cotizaciones.some((c) => c.id === propuesta.cotizacionId)) {
-    errores.push('La cotizacion indicada no existe.');
+    errores.push('La cotización indicada no existe.');
   }
 
   errores.push(...validarRangoDeFechas(propuesta.fechaDesde, propuesta.fechaHasta, 'Fecha desde', 'Fecha hasta'));
@@ -435,7 +522,7 @@ export function validarAsignacion(
   }
   if (tope !== null) {
     if (propuesta.porcentajeSobre === 'proyecto') {
-      errores.push('El porcentaje del proyecto se carga en su propio campo, junto a la dedicacion de la persona.');
+      errores.push('El porcentaje del proyecto se carga en su propio campo, junto a la dedicación de la persona.');
     }
     if (!Number.isFinite(tope) || tope <= 0) {
       errores.push('El porcentaje del proyecto tiene que ser mayor que cero.');
@@ -446,18 +533,18 @@ export function validarAsignacion(
   if (propuesta.modo === 'porcentaje') {
     if (propuesta.pesoDedicacion !== null) {
       if (!Number.isFinite(propuesta.pesoDedicacion) || propuesta.pesoDedicacion < 0) {
-        errores.push('La dedicacion no puede ser negativa.');
+        errores.push('La dedicación no puede ser negativa.');
       } else if (propuesta.pesoDedicacion > 1) {
-        errores.push('La dedicacion se carga en escala 0 a 1: un 50 % es 0,5.');
+        errores.push('La dedicación se carga en escala 0 a 1: un 50 % es 0,5.');
       }
     }
     if (propuesta.horasAsignadas !== null) {
-      errores.push('Con dedicacion por porcentaje no se cargan horas asignadas.');
+      errores.push('Con dedicación por porcentaje no se cargan horas asignadas.');
     }
   } else {
     errores.push(...validarHorasPositivas(propuesta.horasAsignadas, 'Horas asignadas', true));
     if (propuesta.pesoDedicacion !== null) {
-      errores.push('Con dedicacion por horas no se carga porcentaje.');
+      errores.push('Con dedicación por horas no se carga porcentaje.');
     }
   }
 
@@ -472,10 +559,10 @@ export function validarAsignacion(
     if (representada !== null) {
       const subarea = propuesta.subareaRepresentada ?? null;
       const existe = areasDelProyecto.some((t) => t.area === representada && (subarea === null || t.subarea === subarea));
-      if (!existe) errores.push('El area que representa la persona no es una de las areas de este proyecto.');
+      if (!existe) errores.push('El área que representa la persona no es una de las áreas de este proyecto.');
     } else if (colaborador !== undefined && !areasDelProyecto.some((t) => t.area === colaborador.area)) {
       errores.push(
-        `${colaborador.nombre} es de ${colaborador.area}, que no es una de las areas de este proyecto: elegi cual representa.`,
+        `${colaborador.nombre} es de ${colaborador.area}, que no es una de las áreas de este proyecto: elegí cuál representa.`,
       );
     }
   }
@@ -497,7 +584,7 @@ export function validarAsignacion(
     if (suma > total + 1e-6) {
       const nombre = nombreDelDestino(propuesta, datos);
       const mensaje =
-        `Las horas asignadas a personas en "${nombre}" sumarian ${suma.toFixed(1)} h, el ${((suma / total) * 100).toFixed(0)} % de las ` +
+        `Las horas asignadas a personas en "${nombre}" sumarían ${suma.toFixed(1)} h, el ${((suma / total) * 100).toFixed(0)} % de las ` +
         `${total.toFixed(1)} h del proyecto: no pueden superar el 100 %.`;
       // Bloquea tanto en proyectos como en cotizaciones (decision del usuario, D45).
       errores.push(`${mensaje} Ajusta las horas o el porcentaje antes de guardar.`);
@@ -510,7 +597,7 @@ export function validarAsignacion(
   if (violaciones.length > 0) {
     const peor = violaciones.reduce((p, v) => (v.excesoPuntos > p.excesoPuntos ? v : p));
     const mensaje =
-      `${colaborador?.nombre ?? 'El colaborador'} quedaria al ${peor.porcentajeTotal.toFixed(0)} % ` +
+      `${colaborador?.nombre ?? 'El colaborador'} quedaría al ${peor.porcentajeTotal.toFixed(0)} % ` +
       `en la semana del ${peor.semana}: excede en ${peor.excesoPuntos.toFixed(0)} puntos ` +
       `(${peor.horasDeExceso.toFixed(1)} h). Capacidad libre real esa semana: ` +
       `${peor.horasLibres.toFixed(1)} h de ${peor.capacidadHoras.toFixed(1)} h. ` +

@@ -30,6 +30,7 @@ import {
 import {
   ahora,
   ESTADO_COTIZACION_ACTIVO,
+  ESTADO_COTIZACION_INACTIVO,
   ESTADO_COTIZACION_PROYECTO_EN_CURSO,
   nuevoId,
   registrarAuditoria,
@@ -51,19 +52,22 @@ export function fechaDeHoy(): ISODate {
  * Busca otro registro de la tabla con el mismo nombre sin distinguir mayusculas, tildes ni espacios
  * de mas ("akron" y "AKRON" son el mismo cliente). Devuelve el que choca, si hay.
  */
+/** Forma comparable de un nombre: sin tildes, sin espacios de mas y sin distinguir mayusculas. */
+function claveDeNombre(texto: string): string {
+  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es');
+}
+
 function buscarNombreRepetido(
   db: BaseDatos,
   tabla: 'colaborador' | 'cliente' | 'proyecto',
   nombre: string,
   idExcluido?: string,
 ): { id: string } | undefined {
-  const clave = (t: string): string =>
-    t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/s+/g, ' ').trim().toLocaleLowerCase('es');
-  const buscada = clave(nombre);
+  const buscada = claveDeNombre(nombre);
   return db
     .prepare<[], { id: string; nombre: string }>(`SELECT id, nombre FROM ${tabla}`)
     .all()
-    .find((f) => f.id !== idExcluido && clave(f.nombre) === buscada);
+    .find((f) => f.id !== idExcluido && claveDeNombre(f.nombre) === buscada);
 }
 
 export class ErrorDeValidacion extends Error {
@@ -137,7 +141,7 @@ interface CampoCambio {
 }
 
 function formatearValorCambio(valor: unknown): string {
-  if (valor === null || valor === undefined || valor === '') return '(vacio)';
+  if (valor === null || valor === undefined || valor === '') return '(vacío)';
   if (typeof valor === 'number') return String(valor).replace('.', ',');
   return String(valor);
 }
@@ -191,10 +195,13 @@ export function listarUsuarios(db: BaseDatos): UsuarioListado[] {
 /** Crea un usuario nuevo, o devuelve el existente si ya hay uno con ese nombre. */
 export function crearUsuario(db: BaseDatos, nombre: string): { id: string } {
   const limpio = nombre.trim();
-  exigir(limpio === '' ? ['El nombre no puede estar vacio.'] : []);
+  exigir(limpio === '' ? ['El nombre no puede estar vacío.'] : []);
+  // "qa ui3" y "QA UI3" (o con un espacio de mas) son la misma persona.
+  const buscado = claveDeNombre(limpio);
   const existente = db
-    .prepare<[string], { id: string }>('SELECT id FROM usuario WHERE nombre = ? AND activo = 1')
-    .get(limpio);
+    .prepare<[], { id: string; nombre: string }>('SELECT id, nombre FROM usuario WHERE activo = 1')
+    .all()
+    .find((u) => claveDeNombre(u.nombre) === buscado);
   if (existente !== undefined) return { id: existente.id };
 
   const id = nuevoId();
@@ -304,11 +311,11 @@ export function listarAreas(db: BaseDatos): AreaListada[] {
 /** Sección 21: crear un área es una acción explícita, nunca un efecto de un tipeo. */
 export function crearArea({ db, usuarioId }: Contexto, nombre: string): { id: string } {
   const limpio = nombre.trim();
-  exigir(limpio === '' ? ['El nombre del area no puede estar vacio.'] : []);
+  exigir(limpio === '' ? ['El nombre del área no puede estar vacío.'] : []);
   const existente = db
     .prepare<[string], { id: string }>('SELECT id FROM area WHERE nombre = ?')
     .get(limpio);
-  if (existente !== undefined) throw new ErrorDeValidacion([`El area "${limpio}" ya existe.`]);
+  if (existente !== undefined) throw new ErrorDeValidacion([`El área "${limpio}" ya existe.`]);
 
   const id = nuevoId();
   db.prepare('INSERT INTO area (id, nombre, creado_por, creado_en) VALUES (?, ?, ?, ?)').run(
@@ -327,13 +334,13 @@ export function crearSubarea(
   nombre: string,
 ): { id: string } {
   const limpio = nombre.trim();
-  exigir(limpio === '' ? ['El nombre de la subarea no puede estar vacio.'] : []);
+  exigir(limpio === '' ? ['El nombre de la subárea no puede estar vacío.'] : []);
   const area = db.prepare<[string], { id: string }>('SELECT id FROM area WHERE id = ?').get(areaId);
-  if (area === undefined) throw new ErrorDeValidacion(['El area indicada no existe.']);
+  if (area === undefined) throw new ErrorDeValidacion(['El área indicada no existe.']);
   const existente = db
     .prepare<[string, string], { id: string }>('SELECT id FROM subarea WHERE area_id = ? AND nombre = ?')
     .get(areaId, limpio);
-  if (existente !== undefined) throw new ErrorDeValidacion([`La subarea "${limpio}" ya existe en esa area.`]);
+  if (existente !== undefined) throw new ErrorDeValidacion([`La subárea "${limpio}" ya existe en esa área.`]);
 
   const id = nuevoId();
   db.prepare(
@@ -345,17 +352,17 @@ export function crearSubarea(
 
 export function actualizarArea({ db, usuarioId }: Contexto, id: string, nombre: string): void {
   const limpio = nombre.trim();
-  exigir(limpio === '' ? ['El nombre del area no puede estar vacio.'] : []);
+  exigir(limpio === '' ? ['El nombre del área no puede estar vacío.'] : []);
   const actual = db.prepare<[string], { nombre: string }>('SELECT nombre FROM area WHERE id = ?').get(id);
-  if (actual === undefined) throw new ErrorDeValidacion(['El area no existe.']);
+  if (actual === undefined) throw new ErrorDeValidacion(['El área no existe.']);
   const duplicado = db.prepare<[string], { id: string }>('SELECT id FROM area WHERE nombre = ?').get(limpio);
   if (duplicado !== undefined && duplicado.id !== id) {
-    throw new ErrorDeValidacion([`El area "${limpio}" ya existe.`]);
+    throw new ErrorDeValidacion([`El área "${limpio}" ya existe.`]);
   }
   const resultado = db
     .prepare('UPDATE area SET nombre = ?, modificado_por = ?, modificado_en = ? WHERE id = ?')
     .run(limpio, usuarioId, ahora(), id);
-  if (resultado.changes === 0) throw new ErrorDeValidacion(['El area no existe.']);
+  if (resultado.changes === 0) throw new ErrorDeValidacion(['El área no existe.']);
   registrarAuditoria(db, {
     entidad: 'area',
     entidadId: id,
@@ -372,7 +379,7 @@ export function actualizarArea({ db, usuarioId }: Contexto, id: string, nombre: 
  */
 export function borrarArea(ctx: Contexto, id: string): void {
   const area = ctx.db.prepare<[string], { nombre: string }>('SELECT nombre FROM area WHERE id = ?').get(id);
-  if (area === undefined) throw new ErrorDeValidacion(['El area no existe.']);
+  if (area === undefined) throw new ErrorDeValidacion(['El área no existe.']);
 
   const contar = (tabla: string): number =>
     ctx.db.prepare<[string], { total: number }>(`SELECT COUNT(*) AS total FROM ${tabla} WHERE area_id = ?`).get(id)
@@ -383,11 +390,11 @@ export function borrarArea(ctx: Contexto, id: string): void {
   const cotizaciones = contar('cotizacion');
   if (subareas + colaboradores + proyectos + cotizaciones > 0) {
     const partes: string[] = [];
-    if (subareas > 0) partes.push(`${subareas} subarea(s)`);
+    if (subareas > 0) partes.push(`${subareas} subárea(s)`);
     if (colaboradores > 0) partes.push(`${colaboradores} colaborador(es)`);
     if (proyectos > 0) partes.push(`${proyectos} proyecto(s)`);
-    if (cotizaciones > 0) partes.push(`${cotizaciones} cotizacion(es)`);
-    throw new ErrorDeValidacion([`No se puede borrar: el area todavia tiene ${partes.join(', ')}.`]);
+    if (cotizaciones > 0) partes.push(`${cotizaciones} cotización(es)`);
+    throw new ErrorDeValidacion([`No se puede borrar: el área todavía tiene ${partes.join(', ')}.`]);
   }
 
   ctx.db.prepare('DELETE FROM area WHERE id = ?').run(id);
@@ -402,17 +409,17 @@ export function borrarArea(ctx: Contexto, id: string): void {
 
 export function actualizarSubarea({ db, usuarioId }: Contexto, id: string, nombre: string): void {
   const limpio = nombre.trim();
-  exigir(limpio === '' ? ['El nombre de la subarea no puede estar vacio.'] : []);
+  exigir(limpio === '' ? ['El nombre de la subárea no puede estar vacío.'] : []);
   const actual = db
     .prepare<[string], { area_id: string; nombre: string }>('SELECT area_id, nombre FROM subarea WHERE id = ?')
     .get(id);
-  if (actual === undefined) throw new ErrorDeValidacion(['La subarea no existe.']);
+  if (actual === undefined) throw new ErrorDeValidacion(['La subárea no existe.']);
 
   const duplicado = db
     .prepare<[string, string], { id: string }>('SELECT id FROM subarea WHERE area_id = ? AND nombre = ?')
     .get(actual.area_id, limpio);
   if (duplicado !== undefined && duplicado.id !== id) {
-    throw new ErrorDeValidacion([`La subarea "${limpio}" ya existe en esa area.`]);
+    throw new ErrorDeValidacion([`La subárea "${limpio}" ya existe en esa área.`]);
   }
   db.prepare('UPDATE subarea SET nombre = ?, modificado_por = ?, modificado_en = ? WHERE id = ?').run(
     limpio,
@@ -432,7 +439,7 @@ export function actualizarSubarea({ db, usuarioId }: Contexto, id: string, nombr
 /** Mismo criterio de bloqueo que `borrarArea`, a nivel subarea. */
 export function borrarSubarea(ctx: Contexto, id: string): void {
   const subarea = ctx.db.prepare<[string], { nombre: string }>('SELECT nombre FROM subarea WHERE id = ?').get(id);
-  if (subarea === undefined) throw new ErrorDeValidacion(['La subarea no existe.']);
+  if (subarea === undefined) throw new ErrorDeValidacion(['La subárea no existe.']);
 
   const contar = (tabla: string): number =>
     ctx.db
@@ -445,8 +452,8 @@ export function borrarSubarea(ctx: Contexto, id: string): void {
     const partes: string[] = [];
     if (colaboradores > 0) partes.push(`${colaboradores} colaborador(es)`);
     if (proyectos > 0) partes.push(`${proyectos} proyecto(s)`);
-    if (cotizaciones > 0) partes.push(`${cotizaciones} cotizacion(es)`);
-    throw new ErrorDeValidacion([`No se puede borrar: la subarea todavia tiene ${partes.join(', ')}.`]);
+    if (cotizaciones > 0) partes.push(`${cotizaciones} cotización(es)`);
+    throw new ErrorDeValidacion([`No se puede borrar: la subárea todavía tiene ${partes.join(', ')}.`]);
   }
 
   ctx.db.prepare('DELETE FROM subarea WHERE id = ?').run(id);
@@ -541,19 +548,51 @@ function validarColaborador(db: BaseDatos, entrada: EntradaColaborador, idExiste
   }
 
   if (db.prepare('SELECT id FROM area WHERE id = ?').get(entrada.areaId) === undefined) {
-    errores.push('El area indicada no existe en el maestro.');
+    errores.push('El área indicada no existe en el maestro.');
   }
   if (entrada.subareaId !== null) {
     const sub = db
       .prepare<[string], { area_id: string }>('SELECT area_id FROM subarea WHERE id = ?')
       .get(entrada.subareaId);
-    if (sub === undefined) errores.push('La subarea indicada no existe en el maestro.');
-    else if (sub.area_id !== entrada.areaId) errores.push('La subarea no pertenece al area elegida.');
+    if (sub === undefined) errores.push('La subárea indicada no existe en el maestro.');
+    else if (sub.area_id !== entrada.areaId) errores.push('La subárea no pertenece al área elegida.');
   }
 
   errores.push(...validarHorasPositivas(entrada.horasPorSemana, 'Horas por semana', true));
   errores.push(...validarRangoDeFechas(entrada.fechaAlta, entrada.fechaBaja, 'Fecha de alta', 'Fecha de baja'));
   exigir(errores);
+}
+
+/**
+ * Errores de dar de baja a alguien que todavia tiene asignaciones que siguen despues de la fecha de baja
+ * (abiertas o con fecha hasta posterior). Una asignacion de un proyecto ya cerrado cuenta hasta su fecha
+ * de fin real: despues de esa fecha no aporta nada, asi que no impide la baja.
+ */
+function asignacionesQueSePasanDeLaBaja(db: BaseDatos, colaboradorId: string, nombre: string, fechaBaja: ISODate): string[] {
+  const filas = db
+    .prepare<
+      [string],
+      { destino: string; fecha_hasta: string | null; fin_real: string | null }
+    >(
+      `SELECT COALESCE(p.nombre, q.nombre) AS destino, a.fecha_hasta, p.fecha_fin_real AS fin_real
+         FROM asignacion a
+         LEFT JOIN proyecto p ON p.id = a.proyecto_id
+         LEFT JOIN cotizacion q ON q.id = a.cotizacion_id
+        WHERE a.colaborador_id = ?
+        ORDER BY destino`,
+    )
+    .all(colaboradorId)
+    .filter((f) => {
+      const fines = [f.fecha_hasta, f.fin_real].filter((x): x is string => x !== null);
+      const fin = fines.length === 0 ? null : fines.reduce((a, b) => (a < b ? a : b));
+      return fin === null || fin > fechaBaja;
+    });
+  if (filas.length === 0) return [];
+  const nombres = filas.slice(0, 3).map((f) => `"${f.destino}"`).join(', ') + (filas.length > 3 ? ' y otras' : '');
+  return [
+    `${nombre} tiene ${filas.length} asignación(es) que siguen después de la baja (${fechaBaja}): ${nombres}. ` +
+      'Cerralas o acortalas hasta esa fecha antes de dar la baja.',
+  ];
 }
 
 export function crearColaborador(ctx: Contexto, entrada: EntradaColaborador): { id: string } {
@@ -593,6 +632,13 @@ export function actualizarColaborador(
   modificadoEnEsperado?: string | null,
 ): void {
   validarColaborador(ctx.db, entrada, id);
+  // Solo si la baja cambia: editar otro dato de alguien ya dado de baja no se bloquea por asignaciones viejas.
+  const bajaAnterior = ctx.db
+    .prepare<[string], { fecha_baja: string | null }>('SELECT fecha_baja FROM colaborador WHERE id = ?')
+    .get(id)?.fecha_baja;
+  if (entrada.fechaBaja !== null && entrada.fechaBaja !== bajaAnterior) {
+    exigir(asignacionesQueSePasanDeLaBaja(ctx.db, id, entrada.nombre.trim(), entrada.fechaBaja));
+  }
   const actual = ctx.db
     .prepare<
       [string],
@@ -639,12 +685,12 @@ export function actualizarColaborador(
         : formatearCambios([
             { etiqueta: 'Nombre', anterior: actual.nombre, nuevo: entrada.nombre.trim() },
             {
-              etiqueta: 'Area',
+              etiqueta: 'Área',
               anterior: nombreDe(ctx.db, 'area', actual.area_id),
               nuevo: nombreDe(ctx.db, 'area', entrada.areaId),
             },
             {
-              etiqueta: 'Subarea',
+              etiqueta: 'Subárea',
               anterior: nombreDe(ctx.db, 'subarea', actual.subarea_id),
               nuevo: nombreDe(ctx.db, 'subarea', entrada.subareaId),
             },
@@ -666,7 +712,10 @@ export function darDeBajaColaborador(ctx: Contexto, id: string, fechaBaja: ISODa
     )
     .get(id);
   if (actual === undefined) throw new ErrorDeValidacion(['El colaborador no existe.']);
-  exigir(validarRangoDeFechas(actual.fecha_alta, fechaBaja, 'Fecha de alta', 'Fecha de baja'));
+  exigir([
+    ...validarRangoDeFechas(actual.fecha_alta, fechaBaja, 'Fecha de alta', 'Fecha de baja'),
+    ...asignacionesQueSePasanDeLaBaja(ctx.db, id, actual.nombre, fechaBaja),
+  ]);
 
   ctx.db
     .prepare(
@@ -692,7 +741,7 @@ export function reactivarColaborador(ctx: Contexto, id: string): void {
     entidadId: id,
     accion: 'edicion',
     usuarioId: ctx.usuarioId,
-    detalle: 'Se quito la fecha de baja.',
+    detalle: 'Se quitó la fecha de baja.',
   });
 }
 
@@ -863,7 +912,7 @@ export function reactivarCliente(ctx: Contexto, id: string): void {
     entidadId: id,
     accion: 'edicion',
     usuarioId: ctx.usuarioId,
-    detalle: 'Se quito la fecha de baja.',
+    detalle: 'Se quitó la fecha de baja.',
   });
 }
 
@@ -964,7 +1013,7 @@ function guardarAusencia(
   errores.push(...validarHorasPositivas(entrada.horasExtra, 'Horas extra', false));
   const horasCargadas = Object.values(entrada.horasPorTipo).reduce((t, h) => t + Math.max(0, h), 0) + Math.max(0, entrada.horasExtra);
   if (errores.length === 0 && horasCargadas <= 0) {
-    errores.push('La ausencia no tiene horas: carga horas de algun tipo (vacaciones, enfermedad...) o horas extra.');
+    errores.push('La ausencia no tiene horas: cargá horas de algún tipo (vacaciones, enfermedad...) o horas extra.');
   }
   exigir(errores);
 
@@ -1184,7 +1233,7 @@ function validarNoFinDeSemana(fecha: ISODate): string[] {
   try {
     const dia = diaDeSemanaISO(fecha); // 1 = lunes ... 7 = domingo
     if (dia === 6 || dia === 7) {
-      return ['La fecha cae sabado o domingo: un feriado tiene que caer en un dia habil.'];
+      return ['La fecha cae sábado o domingo: un feriado tiene que caer en un día hábil.'];
     }
   } catch {
     // fecha invalida: ya la reporta validarRangoDeFechas
@@ -1254,7 +1303,7 @@ export function actualizarExcepcion(
       ...parametrosVersion(modificadoEnEsperado),
     );
   if (resultado.changes === 0) {
-    errorDeActualizacionFallida(ctx.db, 'excepcion_semanal', id, 'La excepcion no existe.');
+    errorDeActualizacionFallida(ctx.db, 'excepcion_semanal', id, 'La excepción no existe.');
   }
   registrarAuditoria(ctx.db, {
     entidad: 'excepcion_semanal',
@@ -1279,7 +1328,7 @@ export function borrarExcepcion(ctx: Contexto, id: string): void {
     )
     .get(id);
   const resultado = ctx.db.prepare('DELETE FROM excepcion_semanal WHERE id = ?').run(id);
-  if (resultado.changes === 0) throw new ErrorDeValidacion(['La excepcion no existe.']);
+  if (resultado.changes === 0) throw new ErrorDeValidacion(['La excepción no existe.']);
   registrarAuditoria(ctx.db, {
     entidad: 'excepcion_semanal',
     entidadId: id,
@@ -1318,6 +1367,16 @@ export interface ProyectoListado {
   areas: AreaDeProyectoListada[];
   porcentajeAvance: number | null;
   horasConsumidas: number | null;
+  /** Cotización de la que nació el proyecto (si nació de una conversión): identifica de qué presupuesto viene. */
+  cotizacionOrigen: CotizacionDeOrigen | null;
+}
+
+/** Datos de la cotización convertida que dio origen a un proyecto (se leen de la cotización, no se copian). */
+export interface CotizacionDeOrigen {
+  id: string;
+  nombre: string;
+  numeroPresupuesto: string | null;
+  idHubspot: string | null;
 }
 
 /** Una de las areas de un proyecto. `tramoId` es null cuando el proyecto tiene una sola area. */
@@ -1369,6 +1428,24 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
       horasConsumidas: t.horas_consumidas,
     });
     tramosPorProyecto.set(t.proyecto_id, lista);
+  }
+  // Cotización de origen de cada proyecto convertido (la primera por id si, por datos viejos, hubiera más de una).
+  const origenPorProyecto = new Map<string, CotizacionDeOrigen>();
+  for (const c of db
+    .prepare<
+      [],
+      { id: string; nombre: string; numero_presupuesto: string | null; id_hubspot: string | null; proyecto_id: string }
+    >(
+      `SELECT id, nombre, numero_presupuesto, id_hubspot, proyecto_convertido_id AS proyecto_id
+         FROM cotizacion WHERE proyecto_convertido_id IS NOT NULL ORDER BY id DESC`,
+    )
+    .all()) {
+    origenPorProyecto.set(c.proyecto_id, {
+      id: c.id,
+      nombre: c.nombre,
+      numeroPresupuesto: c.numero_presupuesto,
+      idHubspot: c.id_hubspot,
+    });
   }
   return db
     .prepare<
@@ -1433,6 +1510,7 @@ export function listarProyectos(db: BaseDatos): ProyectoListado[] {
         f.pausa_activa_id === null ? null : { id: f.pausa_activa_id, desde: f.pausa_activa_desde! },
       porcentajeAvance: f.porcentaje_avance,
       horasConsumidas: f.horas_consumidas,
+      cotizacionOrigen: origenPorProyecto.get(f.id) ?? null,
       areas: tramosPorProyecto.get(f.id) ?? [
         {
           tramoId: null,
@@ -1499,14 +1577,14 @@ function validarProyecto(db: BaseDatos, entradaCruda: EntradaProyecto, idExisten
     errores.push(`Ya existe un proyecto llamado "${nombre}".`);
   }
   if (db.prepare('SELECT id FROM area WHERE id = ?').get(entrada.areaId) === undefined) {
-    errores.push('El area indicada no existe en el maestro.');
+    errores.push('El área indicada no existe en el maestro.');
   }
   if (entrada.subareaId !== null) {
     const sub = db
       .prepare<[string], { area_id: string }>('SELECT area_id FROM subarea WHERE id = ?')
       .get(entrada.subareaId);
-    if (sub === undefined) errores.push('La subarea indicada no existe en el maestro.');
-    else if (sub.area_id !== entrada.areaId) errores.push('La subarea no pertenece al area elegida.');
+    if (sub === undefined) errores.push('La subárea indicada no existe en el maestro.');
+    else if (sub.area_id !== entrada.areaId) errores.push('La subárea no pertenece al área elegida.');
   }
   if (entrada.clienteId !== null && db.prepare('SELECT id FROM cliente WHERE id = ?').get(entrada.clienteId) === undefined) {
     errores.push('El cliente indicado no existe en el maestro.');
@@ -1523,7 +1601,7 @@ function validarProyecto(db: BaseDatos, entradaCruda: EntradaProyecto, idExisten
     errores.push(...areasConAsignacionesQueNoSePuedenSacar(db, idExistente, quedan));
   }
   errores.push(
-    ...validarRangoDeFechas(entrada.fechaInicio, entrada.fechaDeadline, 'Fecha de inicio', 'Fecha limite'),
+    ...validarRangoDeFechas(entrada.fechaInicio, entrada.fechaDeadline, 'Fecha de inicio', 'Fecha límite'),
   );
   errores.push(
     ...validarRangoDeFechas(entrada.fechaInicio, entrada.fechaFinReal, 'Fecha de inicio', 'Fecha de fin real'),
@@ -1586,7 +1664,7 @@ export function crearProyecto(ctx: Contexto, entradaCruda: EntradaProyecto): { i
     accion: 'alta',
     usuarioId: ctx.usuarioId,
     detalle: tieneVariasAreas(entrada.areas)
-      ? `${entrada.nombre.trim()} (areas: ${textoDeAreas(ctx.db, entrada.areas ?? [])})`
+      ? `${entrada.nombre.trim()} (áreas: ${textoDeAreas(ctx.db, entrada.areas ?? [])})`
       : entrada.nombre.trim(),
   });
   })();
@@ -1691,7 +1769,7 @@ function actualizarProyectoValidado(
         : formatearCambios([
             { etiqueta: 'Nombre', anterior: actual.nombre, nuevo: entrada.nombre.trim() },
             {
-              etiqueta: 'Areas',
+              etiqueta: 'Áreas',
               anterior:
                 areasAntes.length >= 2
                   ? textoDeAreas(ctx.db, areasAntes)
@@ -1707,18 +1785,18 @@ function actualizarProyectoValidado(
               nuevo: nombreDe(ctx.db, 'cliente', entrada.clienteId),
             },
             {
-              etiqueta: 'Area',
+              etiqueta: 'Área',
               anterior: nombreDe(ctx.db, 'area', actual.area_id),
               nuevo: nombreDe(ctx.db, 'area', entrada.areaId),
             },
             {
-              etiqueta: 'Subarea',
+              etiqueta: 'Subárea',
               anterior: nombreDe(ctx.db, 'subarea', actual.subarea_id),
               nuevo: nombreDe(ctx.db, 'subarea', entrada.subareaId),
             },
             { etiqueta: 'Horas presupuestadas', anterior: actual.horas_totales, nuevo: entrada.horasPresupuestadas },
             { etiqueta: 'Fecha de inicio', anterior: actual.fecha_inicio, nuevo: entrada.fechaInicio },
-            { etiqueta: 'Fecha limite', anterior: actual.fecha_deadline, nuevo: entrada.fechaDeadline },
+            { etiqueta: 'Fecha límite', anterior: actual.fecha_deadline, nuevo: entrada.fechaDeadline },
             { etiqueta: 'Fecha de fin real', anterior: actual.fecha_fin_real, nuevo: entrada.fechaFinReal },
             { etiqueta: 'Peso de prioridad', anterior: actual.peso_prioridad, nuevo: entrada.pesoPrioridad },
             { etiqueta: 'Observaciones', anterior: actual.observaciones, nuevo: entrada.observaciones },
@@ -1781,7 +1859,7 @@ export function actualizarSeguimientoProyecto(
     return;
   }
   if (cambios.tramoId !== undefined) {
-    throw new ErrorDeValidacion(['Este proyecto tiene una sola area: no hay un area puntual que editar.']);
+    throw new ErrorDeValidacion(['Este proyecto tiene una sola área: no hay un área puntual que editar.']);
   }
 
   const porcentajeAvance =
@@ -1798,13 +1876,13 @@ export function actualizarSeguimientoProyecto(
   const errores = [
     ...validarHorasPositivas(horasConsumidas, 'Horas consumidas', false),
     ...validarHorasPositivas(horasPresupuestadas, 'Horas presupuestadas', true),
-    ...validarRangoDeFechas(actual.fecha_inicio, fechaDeadline, 'Fecha de inicio', 'Fecha limite'),
+    ...validarRangoDeFechas(actual.fecha_inicio, fechaDeadline, 'Fecha de inicio', 'Fecha límite'),
   ];
   if (porcentajeAvance !== null && (porcentajeAvance < 0 || porcentajeAvance > 100)) {
     errores.push('El porcentaje de avance va de 0 a 100.');
   }
   if (porcentajeFacturacion !== null && (porcentajeFacturacion < 0 || porcentajeFacturacion > 100)) {
-    errores.push('El porcentaje de facturacion va de 0 a 100.');
+    errores.push('El porcentaje de facturación va de 0 a 100.');
   }
   exigir(errores);
 
@@ -1841,10 +1919,10 @@ export function actualizarSeguimientoProyecto(
     usuarioId: ctx.usuarioId,
     detalle: formatearCambios([
       { etiqueta: 'Horas presupuestadas', anterior: actual.horas_totales, nuevo: horasPresupuestadas },
-      { etiqueta: 'Fecha limite', anterior: actual.fecha_deadline, nuevo: fechaDeadline },
+      { etiqueta: 'Fecha límite', anterior: actual.fecha_deadline, nuevo: fechaDeadline },
       { etiqueta: '% avance', anterior: actual.porcentaje_avance, nuevo: porcentajeAvance },
       { etiqueta: 'Horas consumidas', anterior: actual.horas_consumidas, nuevo: horasConsumidas },
-      { etiqueta: 'Facturacion', anterior: actual.porcentaje_facturacion, nuevo: porcentajeFacturacion },
+      { etiqueta: 'Facturación', anterior: actual.porcentaje_facturacion, nuevo: porcentajeFacturacion },
     ]),
   });
 }
@@ -1868,7 +1946,7 @@ function actualizarSeguimientoMultiarea(
 ): void {
   const objetivo = cambios.tramoId === undefined ? undefined : tramos.find((t) => t.id === cambios.tramoId);
   if (cambios.tramoId !== undefined && objetivo === undefined) {
-    throw new ErrorDeValidacion(['Esa area no pertenece al proyecto.']);
+    throw new ErrorDeValidacion(['Esa área no pertenece al proyecto.']);
   }
   const afectadas = objetivo === undefined ? tramos : [objetivo];
   const totalPresupuesto = tramos.reduce((s, t) => s + t.horas, 0);
@@ -1879,7 +1957,7 @@ function actualizarSeguimientoMultiarea(
     cambios.porcentajeFacturacion !== undefined ? cambios.porcentajeFacturacion : actual.porcentaje_facturacion;
 
   const errores = [
-    ...validarRangoDeFechas(actual.fecha_inicio, fechaDeadline, 'Fecha de inicio', 'Fecha limite'),
+    ...validarRangoDeFechas(actual.fecha_inicio, fechaDeadline, 'Fecha de inicio', 'Fecha límite'),
   ];
   if (cambios.horasConsumidas !== undefined) {
     errores.push(...validarHorasPositivas(cambios.horasConsumidas, 'Horas consumidas', false));
@@ -1891,7 +1969,7 @@ function actualizarSeguimientoMultiarea(
     if (cambios.porcentajeAvance < 0 || cambios.porcentajeAvance > 100) errores.push('El porcentaje de avance va de 0 a 100.');
   }
   if (porcentajeFacturacion !== null && (porcentajeFacturacion < 0 || porcentajeFacturacion > 100)) {
-    errores.push('El porcentaje de facturacion va de 0 a 100.');
+    errores.push('El porcentaje de facturación va de 0 a 100.');
   }
   exigir(errores);
 
@@ -1915,7 +1993,7 @@ function actualizarSeguimientoMultiarea(
   }
   const nuevoTotal = [...nuevasHoras.values()].reduce((s, h) => s + h, 0);
   if ([...nuevasHoras.values()].some((h) => h <= 0)) {
-    throw new ErrorDeValidacion(['Con ese valor, alguna area quedaria sin horas: ajustalo.']);
+    throw new ErrorDeValidacion(['Con ese valor, alguna área quedaría sin horas: ajustalo.']);
   }
 
   const facturacionCambio = porcentajeFacturacion !== actual.porcentaje_facturacion;
@@ -1955,10 +2033,10 @@ function actualizarSeguimientoMultiarea(
       )
       .run(nuevoTotal, fechaDeadline, porcentajeFacturacion, facturacionModificadoEn, ctx.usuarioId, ahora(), id);
     if (fechaDeadline !== actual.fecha_deadline) {
-      lineas.push({ etiqueta: 'Fecha limite', anterior: actual.fecha_deadline, nuevo: fechaDeadline });
+      lineas.push({ etiqueta: 'Fecha límite', anterior: actual.fecha_deadline, nuevo: fechaDeadline });
     }
     if (facturacionCambio) {
-      lineas.push({ etiqueta: 'Facturacion', anterior: actual.porcentaje_facturacion, nuevo: porcentajeFacturacion });
+      lineas.push({ etiqueta: 'Facturación', anterior: actual.porcentaje_facturacion, nuevo: porcentajeFacturacion });
     }
     registrarAuditoria(ctx.db, {
       entidad: 'proyecto',
@@ -1967,7 +2045,7 @@ function actualizarSeguimientoMultiarea(
       usuarioId: ctx.usuarioId,
       detalle: formatearCambios(lineas) === undefined
         ? undefined
-        : (objetivo === undefined ? 'Edicion del proyecto entero (todas las areas). ' : '') + formatearCambios(lineas),
+        : (objetivo === undefined ? 'Edición del proyecto entero (todas las áreas). ' : '') + formatearCambios(lineas),
     });
   })();
 }
@@ -1986,7 +2064,7 @@ export function cerrarProyecto(ctx: Contexto, id: string, fechaFinReal: ISODate)
     )
     .get(id);
   if (pausaAbierta !== undefined) {
-    throw new ErrorDeValidacion(['El proyecto esta pausado: reanudalo antes de cerrarlo.']);
+    throw new ErrorDeValidacion(['El proyecto está pausado: reanudalo antes de cerrarlo.']);
   }
   exigir(
     validarRangoDeFechas(actual.fecha_inicio, fechaFinReal, 'Fecha de inicio', 'Fecha de fin real'),
@@ -2018,7 +2096,7 @@ export function pausarProyecto(ctx: Contexto, id: string, fechaDesde: ISODate): 
     .get(id);
   if (actual === undefined) throw new ErrorDeValidacion(['El proyecto no existe.']);
   if (actual.fecha_fin_real !== null) {
-    throw new ErrorDeValidacion(['El proyecto ya esta cerrado: no se puede pausar.']);
+    throw new ErrorDeValidacion(['El proyecto ya está cerrado: no se puede pausar.']);
   }
   exigir(validarRangoDeFechas(actual.fecha_inicio, fechaDesde, 'Fecha de inicio', 'Fecha de pausa'));
 
@@ -2027,7 +2105,7 @@ export function pausarProyecto(ctx: Contexto, id: string, fechaDesde: ISODate): 
       'SELECT id FROM proyecto_pausa WHERE proyecto_id = ? AND fecha_hasta IS NULL',
     )
     .get(id);
-  if (pausaAbierta !== undefined) throw new ErrorDeValidacion(['El proyecto ya esta pausado.']);
+  if (pausaAbierta !== undefined) throw new ErrorDeValidacion(['El proyecto ya está pausado.']);
 
   const momento = ahora();
   ctx.db
@@ -2047,7 +2125,7 @@ export function pausarProyecto(ctx: Contexto, id: string, fechaDesde: ISODate): 
     usuarioId: ctx.usuarioId,
     detalle:
       `${actual.nombre} pausado desde el ${fechaDesde}.` +
-      (actual.fecha_deadline === null ? '' : ` Se quita la fecha limite mientras dure la pausa (era ${actual.fecha_deadline}).`),
+      (actual.fecha_deadline === null ? '' : ` Se quita la fecha límite mientras dure la pausa (era ${actual.fecha_deadline}).`),
   });
 }
 
@@ -2061,9 +2139,9 @@ export function reanudarProyecto(ctx: Contexto, id: string, fechaHasta: ISODate)
       'SELECT id, fecha_desde FROM proyecto_pausa WHERE proyecto_id = ? AND fecha_hasta IS NULL',
     )
     .get(id);
-  if (pausaAbierta === undefined) throw new ErrorDeValidacion(['El proyecto no esta pausado.']);
+  if (pausaAbierta === undefined) throw new ErrorDeValidacion(['El proyecto no está pausado.']);
   exigir(
-    validarRangoDeFechas(pausaAbierta.fecha_desde, fechaHasta, 'Fecha de pausa', 'Fecha de reanudacion'),
+    validarRangoDeFechas(pausaAbierta.fecha_desde, fechaHasta, 'Fecha de pausa', 'Fecha de reanudación'),
   );
 
   ctx.db
@@ -2079,21 +2157,42 @@ export function reanudarProyecto(ctx: Contexto, id: string, fechaHasta: ISODate)
   });
 }
 
-export function borrarProyecto(ctx: Contexto, id: string): void {
+/**
+ * Borra un proyecto. Devuelve la cotizacion de la que habia nacido (si la tenia): la pantalla
+ * la usa para volver a vincularla si el usuario deshace el borrado.
+ */
+export function borrarProyecto(ctx: Contexto, id: string): { cotizacionOrigenId: string | null } {
   const actual = ctx.db.prepare<[string], { nombre: string }>('SELECT nombre FROM proyecto WHERE id = ?').get(id);
   const asignaciones = ctx.db
     .prepare<[string], { total: number }>('SELECT COUNT(*) AS total FROM asignacion WHERE proyecto_id = ?')
     .get(id);
   if ((asignaciones?.total ?? 0) > 0) {
     throw new ErrorDeValidacion([
-      `El proyecto tiene ${asignaciones!.total} asignacion(es). Borralas primero, o cerra el proyecto con su fecha de fin real en lugar de eliminarlo.`,
+      `El proyecto tiene ${asignaciones!.total} asignación(es). Borralas primero, o cerra el proyecto con su fecha de fin real en lugar de eliminarlo.`,
     ]);
   }
   // El historial de pausas (D32) no tiene sentido propio sin el proyecto: se borra
   // junto con el, a diferencia de las asignaciones (que si requieren manejo explicito).
   // Ambos borrados van en una transaccion para no dejar pausas huerfanas si algo falla
   // a mitad de camino.
+  // Si el proyecto nacio de una cotizacion convertida, esa cotizacion apunta a el (clave
+  // foranea): se suelta el vinculo en la misma transaccion y la cotizacion queda Inactiva
+  // (respuesta del usuario, 2026-11-11), sin volver a sumar en los calculos.
+  const origen = ctx.db
+    .prepare<[string], { id: string; nombre: string }>(
+      'SELECT id, nombre FROM cotizacion WHERE proyecto_convertido_id = ?',
+    )
+    .get(id);
   const cambios = ctx.db.transaction(() => {
+    if (origen !== undefined) {
+      ctx.db
+        .prepare(
+          `UPDATE cotizacion SET estado = '${ESTADO_COTIZACION_INACTIVO}', proyecto_convertido_id = NULL,
+                                  modificado_por = ?, modificado_en = ?
+            WHERE id = ?`,
+        )
+        .run(ctx.usuarioId, ahora(), origen.id);
+    }
     ctx.db.prepare('DELETE FROM proyecto_pausa WHERE proyecto_id = ?').run(id);
     return ctx.db.prepare('DELETE FROM proyecto WHERE id = ?').run(id).changes;
   })();
@@ -2103,7 +2202,64 @@ export function borrarProyecto(ctx: Contexto, id: string): void {
     entidadId: id,
     accion: 'baja',
     usuarioId: ctx.usuarioId,
-    detalle: actual?.nombre,
+    detalle:
+      origen === undefined
+        ? actual?.nombre
+        : `${actual?.nombre ?? origen.nombre} (eliminado; nació de la cotización "${origen.nombre}")`,
+  });
+  if (origen !== undefined) {
+    registrarAuditoria(ctx.db, {
+      entidad: 'cotizacion',
+      entidadId: origen.id,
+      accion: 'edicion',
+      usuarioId: ctx.usuarioId,
+      detalle: `Se eliminó el proyecto "${actual?.nombre ?? origen.nombre}" que había nacido de esta cotización: quedó Inactiva y sin proyecto.`,
+    });
+  }
+  return { cotizacionOrigenId: origen?.id ?? null };
+}
+
+/**
+ * Deshacer el borrado de un proyecto que habia nacido de una cotizacion: el proyecto vuelve
+ * con un id nuevo y esto vuelve a enlazarlo con su cotizacion como estaba (estado "Proyecto en
+ * curso" y vinculo al proyecto). Solo si la cotizacion sigue tal como la dejo el borrado
+ * (Inactiva y sin proyecto): si alguien la toco mientras tanto, se rechaza sin cambiar nada.
+ */
+export function volverAVincularProyecto(ctx: Contexto, proyectoId: string, cotizacionId: string): void {
+  const proyecto = ctx.db
+    .prepare<[string], { nombre: string }>('SELECT nombre FROM proyecto WHERE id = ?')
+    .get(proyectoId);
+  if (proyecto === undefined) throw new ErrorDeValidacion(['El proyecto no existe.']);
+  const cotizacion = ctx.db
+    .prepare<[string], { nombre: string; estado: string; proyecto_convertido_id: string | null }>(
+      'SELECT nombre, estado, proyecto_convertido_id FROM cotizacion WHERE id = ?',
+    )
+    .get(cotizacionId);
+  if (cotizacion === undefined) throw new ErrorDeValidacion(['La cotización no existe.']);
+  if (cotizacion.proyecto_convertido_id !== null || cotizacion.estado !== ESTADO_COTIZACION_INACTIVO) {
+    throw new ErrorDeValidacion([
+      `La cotización "${cotizacion.nombre}" ya no está como quedó al borrar el proyecto (Inactiva y sin proyecto): no se vuelve a vincular.`,
+    ]);
+  }
+  const yaVinculado = ctx.db
+    .prepare<[string], { nombre: string }>('SELECT nombre FROM cotizacion WHERE proyecto_convertido_id = ?')
+    .get(proyectoId);
+  if (yaVinculado !== undefined) {
+    throw new ErrorDeValidacion([`Este proyecto ya está vinculado a la cotización "${yaVinculado.nombre}".`]);
+  }
+  ctx.db
+    .prepare(
+      `UPDATE cotizacion SET estado = '${ESTADO_COTIZACION_PROYECTO_EN_CURSO}', proyecto_convertido_id = ?,
+                              modificado_por = ?, modificado_en = ?
+        WHERE id = ?`,
+    )
+    .run(proyectoId, ctx.usuarioId, ahora(), cotizacionId);
+  registrarAuditoria(ctx.db, {
+    entidad: 'cotizacion',
+    entidadId: cotizacionId,
+    accion: 'edicion',
+    usuarioId: ctx.usuarioId,
+    detalle: `Se deshizo el borrado del proyecto "${proyecto.nombre}": la cotización volvió a Proyecto en curso, vinculada a el.`,
   });
 }
 
@@ -2312,6 +2468,17 @@ export function guardarAsignacion(
     subareaRepresentada: nombreDe(ctx.db, 'subarea', subareaRepresentadaId),
     id: idExistente,
   };
+  // Una asignacion nueva solo puede apuntar a una cotizacion vigente: la inactiva o la ya convertida quedan como historial.
+  if (idExistente === undefined && entrada.cotizacionId !== null) {
+    const cotizacion = datos.cotizaciones.find((q) => q.id === entrada.cotizacionId);
+    if (cotizacion !== undefined && (cotizacion.estado !== ESTADO_COTIZACION_ACTIVO || cotizacion.proyectoConvertidoId !== null)) {
+      throw new ErrorDeValidacion([
+        cotizacion.proyectoConvertidoId !== null
+          ? `La cotización "${cotizacion.nombre}" ya se convirtió en proyecto: asigna a las personas al proyecto.`
+          : `La cotización "${cotizacion.nombre}" está ${cotizacion.estado.toLowerCase()}: reactivala para asignarle personas.`,
+      ]);
+    }
+  }
   const validacion = validarAsignacion(datos, propuesta, hoy);
   if (!validacion.valido) throw new ErrorDeValidacion(validacion.errores, validacion);
 
@@ -2415,7 +2582,7 @@ export function guardarAsignacion(
         ...parametrosVersion(modificadoEnEsperado),
       );
     if (resultado.changes === 0) {
-      errorDeActualizacionFallida(ctx.db, 'asignacion', idExistente, 'La asignacion no existe.');
+      errorDeActualizacionFallida(ctx.db, 'asignacion', idExistente, 'La asignación no existe.');
     }
     registrarAuditoria(ctx.db, {
       entidad: 'asignacion',
@@ -2439,7 +2606,7 @@ export function guardarAsignacion(
               { etiqueta: 'Fecha desde', anterior: actual.fecha_desde, nuevo: fechaDesde },
               { etiqueta: 'Fecha hasta', anterior: actual.fecha_hasta, nuevo: entrada.fechaHasta },
               { etiqueta: 'Modo', anterior: actual.modo, nuevo: entrada.modo },
-              { etiqueta: 'Peso de dedicacion', anterior: actual.peso_dedicacion, nuevo: entrada.pesoDedicacion },
+              { etiqueta: 'Peso de dedicación', anterior: actual.peso_dedicacion, nuevo: entrada.pesoDedicacion },
               { etiqueta: 'Horas asignadas', anterior: actual.horas_asignadas, nuevo: entrada.horasAsignadas },
               { etiqueta: 'Porcentaje sobre', anterior: actual.porcentaje_sobre, nuevo: porcentajeSobre },
               {
@@ -2454,7 +2621,7 @@ export function guardarAsignacion(
                 nuevo: (entrada.actualizada === undefined ? actual.formato_nuevo === 0 : !entrada.actualizada) ? 'si' : 'no',
               },
               {
-                etiqueta: 'Area que representa',
+                etiqueta: 'Área que representa',
                 anterior: nombreDe(ctx.db, 'area', actual.area_representada_id),
                 nuevo: nombreDe(ctx.db, 'area', areaRepresentadaId),
               },
@@ -2527,7 +2694,7 @@ export function borrarAsignacion(ctx: Contexto, id: string): void {
     )
     .get(id);
   const resultado = ctx.db.prepare('DELETE FROM asignacion WHERE id = ?').run(id);
-  if (resultado.changes === 0) throw new ErrorDeValidacion(['La asignacion no existe.']);
+  if (resultado.changes === 0) throw new ErrorDeValidacion(['La asignación no existe.']);
   const destino =
     actual === undefined
       ? null
@@ -2726,10 +2893,10 @@ function conAreasDeCotizacionNormalizadas(db: BaseDatos, entrada: EntradaCotizac
 function validarCotizacion(db: BaseDatos, entradaCruda: EntradaCotizacion, idExistente: string | null): void {
   const entrada = conAreasDeCotizacionNormalizadas(db, entradaCruda, idExistente);
   const errores: string[] = [];
-  if (entrada.nombre.trim() === '') errores.push('El nombre de la cotizacion es obligatorio.');
+  if (entrada.nombre.trim() === '') errores.push('El nombre de la cotización es obligatorio.');
   if (entrada.idHubspot !== undefined && entrada.idHubspot !== null) {
     if (!/^\d+$/.test(entrada.idHubspot)) {
-      errores.push('El ID de HubSpot tiene que ser un numero (solo digitos).');
+      errores.push('El ID de HubSpot tiene que ser un número (solo dígitos).');
     } else {
       const repetida = db
         .prepare<[string, string], { nombre: string }>(
@@ -2737,22 +2904,22 @@ function validarCotizacion(db: BaseDatos, entradaCruda: EntradaCotizacion, idExi
         )
         .get(entrada.idHubspot, idExistente ?? '');
       if (repetida !== undefined) {
-        errores.push(`El ID de HubSpot ${entrada.idHubspot} ya esta cargado en la cotizacion "${repetida.nombre}".`);
+        errores.push(`El ID de HubSpot ${entrada.idHubspot} ya está cargado en la cotización "${repetida.nombre}".`);
       }
     }
   }
   if (entrada.estado === ESTADO_COTIZACION_PROYECTO_EN_CURSO) {
-    errores.push('El estado "Proyecto en curso" se asigna solo al convertir la cotizacion en proyecto.');
+    errores.push('El estado "Proyecto en curso" se asigna solo al convertir la cotización en proyecto.');
   }
   if (db.prepare('SELECT id FROM area WHERE id = ?').get(entrada.areaId) === undefined) {
-    errores.push('El area indicada no existe en el maestro.');
+    errores.push('El área indicada no existe en el maestro.');
   }
   if (entrada.subareaId !== null) {
     const sub = db
       .prepare<[string], { area_id: string }>('SELECT area_id FROM subarea WHERE id = ?')
       .get(entrada.subareaId);
-    if (sub === undefined) errores.push('La subarea indicada no existe en el maestro.');
-    else if (sub.area_id !== entrada.areaId) errores.push('La subarea no pertenece al area elegida.');
+    if (sub === undefined) errores.push('La subárea indicada no existe en el maestro.');
+    else if (sub.area_id !== entrada.areaId) errores.push('La subárea no pertenece al área elegida.');
   }
   if (db.prepare('SELECT nombre FROM estado_cotizacion WHERE nombre = ?').get(entrada.estado) === undefined) {
     errores.push(`El estado "${entrada.estado}" no existe en la lista de estados.`);
@@ -2762,7 +2929,7 @@ function validarCotizacion(db: BaseDatos, entradaCruda: EntradaCotizacion, idExi
   }
   errores.push(...validarHorasPositivas(entrada.horasTotales, 'Horas totales', true));
   if (tieneVariasAreas(entrada.areas)) {
-    errores.push(...validarAreas(db, entrada.areas ?? [], entrada.horasTotales, 'horas totales de la cotizacion'));
+    errores.push(...validarAreas(db, entrada.areas ?? [], entrada.horasTotales, 'horas totales de la cotización'));
   }
   if (idExistente !== null) {
     const quedan = tieneVariasAreas(entrada.areas)
@@ -2771,7 +2938,8 @@ function validarCotizacion(db: BaseDatos, entradaCruda: EntradaCotizacion, idExi
     errores.push(...areasDeCotizacionConAsignacionesQueNoSePuedenSacar(db, idExistente, quedan));
   }
   errores.push(
-    ...validarRangoDeFechas(entrada.fechaInicio, entrada.fechaDeadline, 'Fecha de inicio', 'Fecha limite'),
+    ...validarRangoDeFechas(entrada.fechaInicio, entrada.fechaDeadline, 'Fecha de inicio', 'Fecha límite'),
+    ...validarRangoDeFechas(entrada.fechaCotizada ?? null, null, 'Fecha cotizada'),
   );
   if (entrada.pesoPrioridad !== null) {
     errores.push(...validarHorasPositivas(entrada.pesoPrioridad, 'Peso de prioridad', false));
@@ -2817,7 +2985,7 @@ export function crearCotizacion(ctx: Contexto, entradaCruda: EntradaCotizacion):
     accion: 'alta',
     usuarioId: ctx.usuarioId,
     detalle: tieneVariasAreas(entrada.areas)
-      ? `${entrada.nombre.trim()} (areas: ${textoDeAreas(ctx.db, entrada.areas ?? [])})`
+      ? `${entrada.nombre.trim()} (áreas: ${textoDeAreas(ctx.db, entrada.areas ?? [])})`
       : entrada.nombre.trim(),
   });
   })();
@@ -2871,7 +3039,7 @@ function actualizarCotizacionValidada(
     .get(id);
   if (actual?.proyecto_convertido_id !== null && actual?.proyecto_convertido_id !== undefined) {
     throw new ErrorDeValidacion([
-      'Esta cotizacion ya fue convertida en proyecto: queda como historial y no se puede editar como cotizacion.',
+      'Esta cotización ya fue convertida en proyecto: queda como historial y no se puede editar como cotización.',
     ]);
   }
   const resultado = ctx.db
@@ -2902,7 +3070,7 @@ function actualizarCotizacionValidada(
       ...parametrosVersion(modificadoEnEsperado),
     );
   if (resultado.changes === 0) {
-    errorDeActualizacionFallida(ctx.db, 'cotizacion', id, 'La cotizacion no existe.');
+    errorDeActualizacionFallida(ctx.db, 'cotizacion', id, 'La cotización no existe.');
   }
   guardarAreasDeCotizacion(ctx.db, id, entrada.areas ?? []);
   registrarAuditoria(ctx.db, {
@@ -2916,7 +3084,7 @@ function actualizarCotizacionValidada(
         : formatearCambios([
             { etiqueta: 'Nombre', anterior: actual.nombre, nuevo: entrada.nombre.trim() },
             {
-              etiqueta: 'Areas',
+              etiqueta: 'Áreas',
               anterior:
                 areasAntes.length >= 2
                   ? textoDeAreas(ctx.db, areasAntes)
@@ -2932,18 +3100,18 @@ function actualizarCotizacionValidada(
               nuevo: nombreDe(ctx.db, 'cliente', entrada.clienteId),
             },
             {
-              etiqueta: 'Area',
+              etiqueta: 'Área',
               anterior: nombreDe(ctx.db, 'area', actual.area_id),
               nuevo: nombreDe(ctx.db, 'area', entrada.areaId),
             },
             {
-              etiqueta: 'Subarea',
+              etiqueta: 'Subárea',
               anterior: nombreDe(ctx.db, 'subarea', actual.subarea_id),
               nuevo: nombreDe(ctx.db, 'subarea', entrada.subareaId),
             },
             { etiqueta: 'Horas totales', anterior: actual.horas_totales, nuevo: entrada.horasTotales },
             { etiqueta: 'Fecha de inicio', anterior: actual.fecha_inicio, nuevo: entrada.fechaInicio },
-            { etiqueta: 'Fecha limite', anterior: actual.fecha_deadline, nuevo: entrada.fechaDeadline },
+            { etiqueta: 'Fecha límite', anterior: actual.fecha_deadline, nuevo: entrada.fechaDeadline },
             { etiqueta: 'Peso de prioridad', anterior: actual.peso_prioridad, nuevo: entrada.pesoPrioridad },
             { etiqueta: 'Estado', anterior: actual.estado, nuevo: entrada.estado },
             { etiqueta: 'ID HubSpot', anterior: actual.id_hubspot, nuevo: entrada.idHubspot ?? null },
@@ -2992,11 +3160,11 @@ export function borrarCotizacion(ctx: Contexto, id: string): void {
       'SELECT nombre, proyecto_convertido_id FROM cotizacion WHERE id = ?',
     )
     .get(id);
-  if (convertida === undefined) throw new ErrorDeValidacion(['La cotizacion no existe.']);
+  if (convertida === undefined) throw new ErrorDeValidacion(['La cotización no existe.']);
   if (convertida.proyecto_convertido_id !== null) {
     // Sección 13: la cotización convertida se conserva con su historial.
     throw new ErrorDeValidacion([
-      'Esta cotizacion ya fue convertida en proyecto y se conserva como historial: no se puede borrar.',
+      'Esta cotización ya fue convertida en proyecto y se conserva como historial: no se puede borrar.',
     ]);
   }
   const asignaciones = asignacionesParaAuditar(ctx.db, 'cotizacion_id', id);
@@ -3009,9 +3177,9 @@ export function borrarCotizacion(ctx: Contexto, id: string): void {
     entidadId: id,
     accion: 'baja',
     usuarioId: ctx.usuarioId,
-    detalle: asignaciones.length === 0 ? convertida.nombre : `${convertida.nombre} (con ${asignaciones.length} asignacion(es))`,
+    detalle: asignaciones.length === 0 ? convertida.nombre : `${convertida.nombre} (con ${asignaciones.length} asignación(es))`,
   });
-  auditarBajasDeAsignaciones(ctx, asignaciones, convertida.nombre, 'Se borro la cotizacion.');
+  auditarBajasDeAsignaciones(ctx, asignaciones, convertida.nombre, 'Se borró la cotización.');
 }
 
 export interface ResultadoConversion {
@@ -3054,13 +3222,13 @@ export function convertirCotizacion(ctx: Contexto, id: string, hoy: ISODate = fe
          FROM cotizacion WHERE id = ?`,
     )
     .get(id);
-  if (fila === undefined) throw new ErrorDeValidacion(['La cotizacion no existe.']);
+  if (fila === undefined) throw new ErrorDeValidacion(['La cotización no existe.']);
   if (fila.proyecto_convertido_id !== null) {
-    throw new ErrorDeValidacion(['Esta cotizacion ya fue convertida en proyecto.']);
+    throw new ErrorDeValidacion(['Esta cotización ya fue convertida en proyecto.']);
   }
   if (buscarNombreRepetido(ctx.db, 'proyecto', fila.nombre) !== undefined) {
     throw new ErrorDeValidacion([
-      `Ya existe un proyecto llamado "${fila.nombre}": cambia el nombre de la cotizacion antes de convertirla.`,
+      `Ya existe un proyecto llamado "${fila.nombre}": cambia el nombre de la cotización antes de convertirla.`,
     ]);
   }
 
@@ -3188,7 +3356,7 @@ export function convertirCotizacion(ctx: Contexto, id: string, hoy: ISODate = fe
     }
     if (problemas.length > 0) {
       throw new ErrorDeValidacion([
-        'No se puede convertir la cotizacion: al pasar a asignaciones confirmadas quedaria un dato inconsistente. Corregi primero lo siguiente en las asignaciones de la cotizacion:',
+        'No se puede convertir la cotización: al pasar a asignaciones confirmadas quedaría un dato inconsistente. Corregí primero lo siguiente en las asignaciones de la cotización:',
         ...problemas,
       ]);
     }
@@ -3208,7 +3376,7 @@ export function convertirCotizacion(ctx: Contexto, id: string, hoy: ISODate = fe
     entidadId: proyectoId,
     accion: 'alta',
     usuarioId: ctx.usuarioId,
-    detalle: `Convertido desde la cotizacion "${fila.nombre}"`,
+    detalle: `Convertido desde la cotización "${fila.nombre}"`,
   });
   registrarAuditoria(ctx.db, {
     entidad: 'cotizacion',
@@ -3256,48 +3424,56 @@ function huellaAsignaciones(db: BaseDatos, columna: 'proyecto_id' | 'cotizacion_
  */
 export function revertirConversion(ctx: Contexto, cotizacionId: string): void {
   const cotizacion = ctx.db
-    .prepare<[string], { nombre: string; proyecto_convertido_id: string | null }>(
-      'SELECT nombre, proyecto_convertido_id FROM cotizacion WHERE id = ?',
+    .prepare<[string], { nombre: string; numero_presupuesto: string | null; proyecto_convertido_id: string | null }>(
+      'SELECT nombre, numero_presupuesto, proyecto_convertido_id FROM cotizacion WHERE id = ?',
     )
     .get(cotizacionId);
-  if (cotizacion === undefined) throw new ErrorDeValidacion(['La cotizacion no existe.']);
+  if (cotizacion === undefined) throw new ErrorDeValidacion(['La cotización no existe.']);
   if (cotizacion.proyecto_convertido_id === null) {
-    throw new ErrorDeValidacion(['Esta cotizacion no fue convertida en un proyecto.']);
+    throw new ErrorDeValidacion(['Esta cotización no fue convertida en un proyecto.']);
   }
   const proyectoId = cotizacion.proyecto_convertido_id;
 
   const proyecto = ctx.db
     .prepare<
       [string],
-      { fecha_fin_real: string | null; porcentaje_avance: number | null; horas_consumidas: number | null }
-    >('SELECT fecha_fin_real, porcentaje_avance, horas_consumidas FROM proyecto WHERE id = ?')
+      {
+        fecha_fin_real: string | null;
+        porcentaje_avance: number | null;
+        horas_consumidas: number | null;
+        numero_presupuesto: string | null;
+      }
+    >('SELECT fecha_fin_real, porcentaje_avance, horas_consumidas, numero_presupuesto FROM proyecto WHERE id = ?')
     .get(proyectoId);
   if (proyecto === undefined) {
-    throw new ErrorDeValidacion(['El proyecto convertido ya no existe: no se puede revertir la conversion.']);
+    throw new ErrorDeValidacion(['El proyecto convertido ya no existe: no se puede revertir la conversión.']);
   }
   if (proyecto.fecha_fin_real !== null) {
-    throw new ErrorDeValidacion(['El proyecto ya esta cerrado: no se puede revertir la conversion.']);
+    throw new ErrorDeValidacion(['El proyecto ya está cerrado: no se puede revertir la conversión.']);
   }
   if (proyecto.porcentaje_avance !== null || proyecto.horas_consumidas !== null) {
     throw new ErrorDeValidacion([
-      'El proyecto ya tiene seguimiento de avance cargado: no se puede revertir la conversion.',
+      'El proyecto ya tiene seguimiento de avance cargado: no se puede revertir la conversión.',
     ]);
   }
   const pausas = ctx.db
     .prepare<[string], { total: number }>('SELECT COUNT(*) AS total FROM proyecto_pausa WHERE proyecto_id = ?')
     .get(proyectoId);
   if ((pausas?.total ?? 0) > 0) {
-    throw new ErrorDeValidacion(['El proyecto ya tuvo una pausa cargada: no se puede revertir la conversion.']);
+    throw new ErrorDeValidacion(['El proyecto ya tuvo una pausa cargada: no se puede revertir la conversión.']);
   }
   if (huellaAsignaciones(ctx.db, 'proyecto_id', proyectoId) !== huellaAsignaciones(ctx.db, 'cotizacion_id', cotizacionId)) {
     throw new ErrorDeValidacion([
-      'Las asignaciones del proyecto ya no coinciden con las de la cotizacion (se agregaron, editaron o ' +
-        'borraron despues de convertir): no se puede revertir la conversion.',
+      'Las asignaciones del proyecto ya no coinciden con las de la cotización (se agregaron, editaron o ' +
+        'borraron después de convertir): no se puede revertir la conversión.',
     ]);
   }
 
   const asignacionesDelProyecto = asignacionesParaAuditar(ctx.db, 'proyecto_id', proyectoId);
   const momento = ahora();
+  // El N° de presupuesto del proyecto vuelve a la cotización (a pedido del usuario): si se cargó o cambió
+  // en el proyecto después de convertir, la cotización lo recupera; si el proyecto no tiene, conserva el suyo.
+  const numeroDeVuelta = proyecto.numero_presupuesto ?? cotizacion.numero_presupuesto;
   ctx.db.transaction(() => {
     // El orden importa: `cotizacion.proyecto_convertido_id` tiene una FK a proyecto(id),
     // asi que hay que soltar esa referencia ANTES de borrar el proyecto (si no, la
@@ -3305,10 +3481,10 @@ export function revertirConversion(ctx: Contexto, cotizacionId: string): void {
     ctx.db
       .prepare(
         `UPDATE cotizacion SET estado = '${ESTADO_COTIZACION_ACTIVO}', proyecto_convertido_id = NULL,
-                                modificado_por = ?, modificado_en = ?
+                                numero_presupuesto = ?, modificado_por = ?, modificado_en = ?
           WHERE id = ?`,
       )
-      .run(ctx.usuarioId, momento, cotizacionId);
+      .run(numeroDeVuelta, ctx.usuarioId, momento, cotizacionId);
     ctx.db.prepare('DELETE FROM asignacion WHERE proyecto_id = ?').run(proyectoId);
     ctx.db.prepare('DELETE FROM proyecto WHERE id = ?').run(proyectoId);
   })();
@@ -3320,16 +3496,20 @@ export function revertirConversion(ctx: Contexto, cotizacionId: string): void {
     usuarioId: ctx.usuarioId,
     // El proyecto se llama igual que la cotizacion (mismo nombre desde la conversion):
     // el nombre ya lo identifica, no hace falta mostrar ids crudos.
-    detalle: `Revertida la conversion de la cotizacion "${cotizacion.nombre}"`,
+    detalle: `Revertida la conversión de la cotización "${cotizacion.nombre}"`,
   });
   registrarAuditoria(ctx.db, {
     entidad: 'cotizacion',
     entidadId: cotizacionId,
     accion: 'edicion',
     usuarioId: ctx.usuarioId,
-    detalle: `Revertida la conversion: volvio a Activo y se borro el proyecto "${cotizacion.nombre}"`,
+    detalle:
+      `Revertida la conversión: volvió a Activo y se borró el proyecto "${cotizacion.nombre}"` +
+      (numeroDeVuelta !== cotizacion.numero_presupuesto
+        ? `. N° de presupuesto: ${cotizacion.numero_presupuesto ?? '(vacío)'} → ${numeroDeVuelta ?? '(vacío)'}`
+        : ''),
   });
-  auditarBajasDeAsignaciones(ctx, asignacionesDelProyecto, cotizacion.nombre, 'Se revirtio la conversion de la cotizacion.');
+  auditarBajasDeAsignaciones(ctx, asignacionesDelProyecto, cotizacion.nombre, 'Se revirtió la conversión de la cotización.');
 }
 
 // ---------------------------------------------------------------------------
@@ -3372,7 +3552,7 @@ export function actualizarParametro(
   modificadoEnEsperado?: string | null,
 ): void {
   if (cambios.valor !== undefined && !Number.isFinite(cambios.valor)) {
-    throw new ErrorDeValidacion(['El valor tiene que ser un numero.']);
+    throw new ErrorDeValidacion(['El valor tiene que ser un número.']);
   }
   if (cambios.valor !== undefined) exigir(validarRangoDeParametro(clave, cambios.valor));
   const actual = ctx.db
@@ -3380,7 +3560,7 @@ export function actualizarParametro(
       'SELECT valor, descripcion FROM parametro WHERE clave = ?',
     )
     .get(clave);
-  if (actual === undefined) throw new ErrorDeValidacion([`El parametro "${clave}" no existe.`]);
+  if (actual === undefined) throw new ErrorDeValidacion([`El parámetro "${clave}" no existe.`]);
 
   const valor = cambios.valor ?? actual.valor;
   const descripcionTrim =
@@ -3397,7 +3577,7 @@ export function actualizarParametro(
     )
     .run(valor, descripcionTrim, ctx.usuarioId, ahora(), clave, ...parametrosVersion(modificadoEnEsperado));
   if (resultado.changes === 0) {
-    errorDeActualizacionFallida(ctx.db, 'parametro', clave, `El parametro "${clave}" no existe.`, 'clave');
+    errorDeActualizacionFallida(ctx.db, 'parametro', clave, `El parámetro "${clave}" no existe.`, 'clave');
   }
 
   registrarAuditoria(ctx.db, {
@@ -3407,7 +3587,7 @@ export function actualizarParametro(
     usuarioId: ctx.usuarioId,
     detalle: formatearCambios([
       { etiqueta: 'Valor', anterior: actual.valor, nuevo: valor },
-      { etiqueta: 'Descripcion', anterior: actual.descripcion, nuevo: descripcionTrim },
+      { etiqueta: 'Descripción', anterior: actual.descripcion, nuevo: descripcionTrim },
     ]),
   });
 }

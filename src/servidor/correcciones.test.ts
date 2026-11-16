@@ -4,11 +4,16 @@
  * cotizaciones con datos inconsistentes.
  */
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
   actualizarParametro,
   borrarCotizacion,
+  borrarProyecto,
   convertirCotizacion,
   crearAusencia,
   crearAsignacionesEnLote,
@@ -16,13 +21,17 @@ import {
   crearColaborador,
   crearCotizacion,
   crearProyecto,
+  crearUsuario,
   ErrorDeValidacion,
   guardarAsignacion,
   listarAsignaciones,
+  listarAuditoria,
   pausarProyecto,
   revertirConversion,
+  volverAVincularProyecto,
   type EntradaAsignacion,
 } from './crud';
+import { abrirBase, USUARIO_SISTEMA } from './db';
 import { cargarDatosModelo } from './repositorio';
 import { baseDePrueba, sembrarColaborador } from './testUtils';
 
@@ -117,17 +126,34 @@ describe('parametros: rangos validos', () => {
     acepta('objetivo_horas_trimestre', 11500);
   });
 
-  it('el horizonte es un numero entero de semanas mayor que 0', () => {
-    rechaza('horizonte_semanas', 10.5);
-    rechaza('horizonte_semanas', 0);
-    rechaza('horizonte_semanas', -3);
-    acepta('horizonte_semanas', 50);
+  it('el horizonte ya no es un parametro (D54): no existe para editar', () => {
+    rechaza('horizonte_semanas', 50);
   });
 
-  it('una base nueva ya trae eficiencia base y horizonte para poder editarlos', () => {
+  it('una base que todavia trae el parametro horizonte_semanas lo pierde al abrirse, sin tocar los demas (D54)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'capacidad-test-'));
+    const ruta = join(dir, 'prueba.db');
+    try {
+      const antes = abrirBase({ ruta });
+      antes
+        .prepare("INSERT INTO parametro (clave, valor, descripcion, creado_por, creado_en) VALUES ('horizonte_semanas', 52, 'x', ?, '2026-01-01')")
+        .run(USUARIO_SISTEMA);
+      antes.close();
+      const despues = abrirBase({ ruta });
+      const claves = despues.prepare<[], { clave: string }>('SELECT clave FROM parametro').all().map((p) => p.clave);
+      despues.close();
+      expect(claves).not.toContain('horizonte_semanas');
+      expect(claves).toEqual(expect.arrayContaining(['eficiencia_base', 'objetivo_horas_semana', 'jornada_estandar_semanal']));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('una base nueva ya trae la eficiencia base para poder editarla, y no trae horizonte', () => {
     const m = mundo();
     const claves = m.ctx.db.prepare<[], { clave: string }>('SELECT clave FROM parametro').all().map((p) => p.clave);
-    expect(claves).toEqual(expect.arrayContaining(['eficiencia_base', 'horizonte_semanas']));
+    expect(claves).toContain('eficiencia_base');
+    expect(claves).not.toContain('horizonte_semanas');
   });
 });
 
@@ -171,6 +197,29 @@ describe('nombres repetidos sin distinguir mayusculas ni tildes', () => {
     ).toThrow(/Ya existe un colaborador/);
     m.nuevoProyecto('MACA');
     expect(() => m.nuevoProyecto('maca')).toThrow(/Ya existe un proyecto/);
+  });
+});
+
+describe('nombres repetidos: criterio exacto (sin falsos positivos ni negativos)', () => {
+  const colaborador = (m: ReturnType<typeof mundo>, nombre: string) =>
+    crearColaborador(m.ctx, { nombre, areaId: m.areaId, subareaId: null, horasPorSemana: 45, fechaAlta: HOY, fechaBaja: null });
+
+  it('espacios de mas y otra capitalizacion cuentan como el mismo nombre', () => {
+    const m = mundo();
+    colaborador(m, 'Zeta Prueba');
+    expect(() => colaborador(m, 'Zeta  Prueba')).toThrow(/Ya existe un colaborador/);
+    expect(() => colaborador(m, '  zeta prueba  ')).toThrow(/Ya existe un colaborador/);
+    expect(() => colaborador(m, 'ZETA PRUEBA')).toThrow(/Ya existe un colaborador/);
+    expect(() => colaborador(m, 'Zéta Prueba')).toThrow(/Ya existe un colaborador/);
+  });
+
+  it('nombres distintos que solo se parecen NO se rechazan (Jose / Josse, Ross / Ros)', () => {
+    const m = mundo();
+    colaborador(m, 'Jose');
+    colaborador(m, 'Ross');
+    expect(() => colaborador(m, 'Josse')).not.toThrow();
+    expect(() => colaborador(m, 'Ros')).not.toThrow();
+    expect(() => colaborador(m, 'Sosa')).not.toThrow();
   });
 });
 
@@ -275,7 +324,7 @@ describe('rastro de auditoria de lo que se borra o se quita', () => {
     const bajas = m.auditoria().filter((a) => a.entidad === 'asignacion' && a.accion === 'baja');
     expect(bajas).toHaveLength(1);
     expect(bajas[0]!.detalle).toMatch(/Juan -> Cot/);
-    expect(m.auditoria().find((a) => a.entidad === 'cotizacion' && a.accion === 'baja')?.detalle).toMatch(/1 asignacion/);
+    expect(m.auditoria().find((a) => a.entidad === 'cotizacion' && a.accion === 'baja')?.detalle).toMatch(/1 asignación/);
   });
 
   it('revertir una conversion deja una baja por cada asignacion del proyecto borrado', () => {
@@ -292,5 +341,149 @@ describe('rastro de auditoria de lo que se borra o se quita', () => {
     const p = m.nuevoProyecto('P', { fechaDeadline: '2026-06-30' });
     pausarProyecto(m.ctx, p, '2026-02-02');
     expect(m.auditoria().find((a) => a.detalle?.includes('pausado'))?.detalle).toMatch(/era 2026-06-30/);
+  });
+});
+
+describe('fechas imposibles, usuarios repetidos y borrados con relacion (validacion completa, 2026-11-06)', () => {
+  it('una fecha que no existe en el calendario se rechaza con mensaje claro, sin error interno', () => {
+    const m = mundo();
+    expect(() => m.nuevoProyecto('Imposible', { fechaInicio: '2026-02-31' })).toThrow(/no es una fecha válida/);
+    expect(() => m.nuevoProyecto('Imposible', { fechaDeadline: '2026-13-01' })).toThrow(/no es una fecha válida/);
+    expect(() => m.asignar({ proyectoId: m.nuevoProyecto('P'), fechaHasta: '2026-04-31' })).toThrow(/no es una fecha válida/);
+  });
+
+  it('la fecha cotizada tambien se valida', () => {
+    const m = mundo();
+    expect(() =>
+      crearCotizacion(m.ctx, {
+        nombre: 'Q',
+        numeroPresupuesto: null,
+        clienteId: null,
+        areaId: m.areaId,
+        subareaId: m.subareaId,
+        horasTotales: 450,
+        fechaInicio: HOY,
+        fechaDeadline: null,
+        pesoPrioridad: null,
+        estado: 'Activo',
+        observaciones: null,
+        idHubspot: null,
+        fechaCotizada: '2026-02-30',
+      }),
+    ).toThrow(/Fecha cotizada no es una fecha válida/);
+  });
+
+  it('el mismo usuario con otra capitalizacion o espacios de mas es el mismo usuario', () => {
+    const m = mundo();
+    const a = crearUsuario(m.ctx.db, 'qa ui3').id;
+    expect(crearUsuario(m.ctx.db, 'QA UI3').id).toBe(a);
+    expect(crearUsuario(m.ctx.db, '  qa   ui3 ').id).toBe(a);
+    expect(crearUsuario(m.ctx.db, 'qa ui4').id).not.toBe(a);
+  });
+
+  it('un proyecto nacido de una cotizacion se puede borrar como cualquier otro: la cotizacion queda Inactiva y sin proyecto, y queda registro', () => {
+    const m = mundo();
+    const q = m.nuevaCotizacion('Cot');
+    convertirCotizacion(m.ctx, q, HOY);
+    const proyectoId = cargarDatosModelo(m.ctx.db).proyectos.find((p) => p.nombre === 'Cot')!.id;
+    const antes = listarAuditoria(m.ctx.db).length;
+
+    borrarProyecto(m.ctx, proyectoId);
+
+    const datos = cargarDatosModelo(m.ctx.db);
+    expect(datos.proyectos.find((p) => p.id === proyectoId)).toBeUndefined();
+    const cot = datos.cotizaciones.find((c) => c.id === q)!;
+    expect(cot.estado).toBe('Inactivo');
+    expect(cot.proyectoConvertidoId).toBeNull();
+
+    const nuevas = listarAuditoria(m.ctx.db).slice(0, listarAuditoria(m.ctx.db).length - antes);
+    const baja = nuevas.find((f) => f.entidad === 'proyecto' && f.accion === 'baja');
+    expect(baja?.detalle).toMatch(/Cot.*eliminado.*nació de la cotización "Cot"/);
+    const edicion = nuevas.find((f) => f.entidad === 'cotizacion' && f.accion === 'edicion');
+    expect(edicion?.detalle).toMatch(/Se eliminó el proyecto "Cot".*Inactiva y sin proyecto/);
+  });
+
+  it('borrar el proyecto de una conversion no toca ID HubSpot, fecha cotizada ni N° de presupuesto de la cotizacion; deshacer la vuelve a vincular', () => {
+    const m = mundo();
+    const q = m.nuevaCotizacion('Cot');
+    m.ctx.db
+      .prepare("UPDATE cotizacion SET id_hubspot = '555', fecha_cotizada = '2026-10-01', numero_presupuesto = 'P-77' WHERE id = ?")
+      .run(q);
+    convertirCotizacion(m.ctx, q, HOY);
+    const original = cargarDatosModelo(m.ctx.db).proyectos.find((p) => p.nombre === 'Cot')!;
+    expect(original.numeroPresupuesto).toBe('P-77');
+
+    const { cotizacionOrigenId } = borrarProyecto(m.ctx, original.id);
+    expect(cotizacionOrigenId).toBe(q);
+    const fila = () =>
+      m.ctx.db
+        .prepare<[string], Record<string, unknown>>(
+          'SELECT estado, proyecto_convertido_id, id_hubspot, fecha_cotizada, numero_presupuesto FROM cotizacion WHERE id = ?',
+        )
+        .get(q);
+    expect(fila()).toEqual({
+      estado: 'Inactivo',
+      proyecto_convertido_id: null,
+      id_hubspot: '555',
+      fecha_cotizada: '2026-10-01',
+      numero_presupuesto: 'P-77',
+    });
+
+    // "Deshacer": el proyecto vuelve (id nuevo, con su N° de presupuesto) y se vuelve a vincular.
+    const nuevoId = m.nuevoProyecto('Cot', { numeroPresupuesto: 'P-77' });
+    expect(nuevoId).not.toBe(original.id);
+    volverAVincularProyecto(m.ctx, nuevoId, q);
+    expect(fila()).toEqual({
+      estado: 'Proyecto en curso',
+      proyecto_convertido_id: nuevoId,
+      id_hubspot: '555',
+      fecha_cotizada: '2026-10-01',
+      numero_presupuesto: 'P-77',
+    });
+    // Y la conversion se puede revertir como cualquier otra.
+    expect(() => revertirConversion(m.ctx, q)).not.toThrow();
+    expect(fila()).toMatchObject({ estado: 'Activo', proyecto_convertido_id: null, id_hubspot: '555' });
+  });
+
+  it('volver a vincular se rechaza si la cotizacion ya cambio desde el borrado (no cambia nada)', () => {
+    const m = mundo();
+    const q = m.nuevaCotizacion('Cot');
+    convertirCotizacion(m.ctx, q, HOY);
+    const id = cargarDatosModelo(m.ctx.db).proyectos.find((p) => p.nombre === 'Cot')!.id;
+    borrarProyecto(m.ctx, id);
+    const nuevo = m.nuevoProyecto('Cot');
+    // Alguien la paso a Activo mientras tanto.
+    m.ctx.db.prepare("UPDATE cotizacion SET estado = 'Activo' WHERE id = ?").run(q);
+    expect(() => volverAVincularProyecto(m.ctx, nuevo, q)).toThrow(/ya no está como quedó/);
+    expect(() => volverAVincularProyecto(m.ctx, 'no-existe', q)).toThrow(/proyecto no existe/);
+    expect(() => volverAVincularProyecto(m.ctx, nuevo, 'no-existe')).toThrow(/cotización no existe/);
+    const cot = cargarDatosModelo(m.ctx.db).cotizaciones.find((c) => c.id === q)!;
+    expect(cot.proyectoConvertidoId).toBeNull();
+    expect(cot.estado).toBe('Activo');
+  });
+
+  it('un proyecto nacido de una cotizacion con asignaciones cargadas se rechaza igual que cualquier otro (primero las asignaciones)', () => {
+    const m = mundo();
+    const q = m.nuevaCotizacion('Cot');
+    m.asignar({ cotizacionId: q });
+    convertirCotizacion(m.ctx, q, HOY);
+    const proyectoId = cargarDatosModelo(m.ctx.db).proyectos.find((p) => p.nombre === 'Cot')!.id;
+    expect(() => borrarProyecto(m.ctx, proyectoId)).toThrow(/asignación/);
+    // Nada cambio: la cotizacion sigue convertida.
+    const cot = cargarDatosModelo(m.ctx.db).cotizaciones.find((c) => c.id === q)!;
+    expect(cot.proyectoConvertidoId).toBe(proyectoId);
+  });
+
+  it('no se puede asignar gente a una cotizacion inactiva ni a una ya convertida', () => {
+    const m = mundo();
+    const q = m.nuevaCotizacion('Cot');
+    convertirCotizacion(m.ctx, q, HOY);
+    expect(() => m.asignar({ cotizacionId: q })).toThrow(/ya se convirtió en proyecto/);
+    const inactiva = m.nuevaCotizacion('Perdida');
+    const datos = cargarDatosModelo(m.ctx.db);
+    const cot = datos.cotizaciones.find((c) => c.id === inactiva)!;
+    expect(cot.estado).toBe('Activo');
+    m.ctx.db.prepare("UPDATE cotizacion SET estado = 'Inactivo' WHERE id = ?").run(inactiva);
+    expect(() => m.asignar({ cotizacionId: inactiva })).toThrow(/está inactivo/);
   });
 });

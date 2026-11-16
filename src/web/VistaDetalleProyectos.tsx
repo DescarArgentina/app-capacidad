@@ -5,8 +5,8 @@
  *  - tabla por proyecto: área/subárea, horas ocupadas, semanas de atraso, fecha
  *    límite, fecha estimada de fin, indicador de si cumple la fecha límite, horas
  *    extra necesarias para cumplir y estado del proyecto;
- *  - tabla del factor estacional calculado, por área/subárea y período, con la base
- *    histórica usada, visible para poder auditarlo (sección 9);
+ *  - (la tabla de base histórica del factor estacional se quitó a pedido del usuario);
+ *  - botón "Columnas" para mostrar u ocultar columnas (a pedido del usuario);
  *  - los mismos filtros que 20.1, más filtro por proyecto individual (ya incluido en
  *    el selector de Proyecto).
  *
@@ -27,8 +27,14 @@ import {
 import { actualizarSeguimientoProyecto, traerVistaProyectos, type Contexto, type RespuestaProyectos } from './api';
 import { cerrarProyecto, pausarProyecto, reanudarProyecto } from './datos/api';
 import { Confirmacion, useOrden, type PedidoConfirmacion } from './datos/primitivos';
-import { useRegistrarDeshacer } from './deshacer';
-import { etiquetaArea, formatearFecha, formatearFechaOSino } from './formato';
+import { useIdsRecreados, useRegistrarDeshacer } from './deshacer';
+import {
+  etiquetaArea,
+  fechaSugeridaDeReanudacion,
+  formatearFecha,
+  formatearFechaOSino,
+  formatearPorcentaje,
+} from './formato';
 import {
   clientesFiltrados,
   FILTRO_PROYECTO_VACIO,
@@ -38,9 +44,17 @@ import {
   subareasFiltradas,
   type FiltroProyecto,
 } from './opcionesFiltradas';
+import {
+  cantidadVisibles,
+  COLUMNAS_DETALLE,
+  guardarColumnasOcultas,
+  leerColumnasOcultas,
+  type ClaveColumna,
+} from './columnasDetalle';
+import { rangoFechasPorOmision } from './rangoFechas';
+import { SelectorColumnas } from './SelectorColumnas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { SelectorVista, type VistaTablero } from './SelectorVista';
-import { TablaFactorEstacional } from './TablaFactorEstacional';
 import { useAutoRefresh } from './useAutoRefresh';
 
 // "Cotizacion" no se ofrece acá (a pedido del usuario): esta vista siempre pide el
@@ -62,20 +76,22 @@ const ETIQUETA_ESTADO_GANTT: Record<EstadoGantt, string> = {
 };
 
 const horas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
-const horasFinas = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
+/** Hs Extra se muestra siempre con 2 decimales (a pedido del usuario): 0,23 no puede verse como "0". */
+const horasExtra = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function sumarSemanas(semana: string, cantidad: number): string {
-  const d = new Date(`${semana}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + cantidad * 7);
-  return d.toISOString().slice(0, 10);
-}
+/**
+ * Columnas que muestran algo distinto del campo crudo: ordenan por lo que se ve (a pedido del
+ * usuario). Fecha Estimada Fin muestra la fecha real si el proyecto ya cerró y "—" si está
+ * pausado; Estado Proyecto, el nombre del estado; Area, todas las áreas con su subárea.
+ */
+const VALORES_DE_ORDEN: Partial<Record<string, (p: FilaDetalleProyecto) => string | number | null>> = {
+  fechaFinEstimada: (p) => p.fechaFinReal ?? (p.pausaActiva !== null ? null : p.fechaFinEstimada),
+  estado: (p) => `${ETIQUETA_ESTADO_GANTT[estadoGantt(p)]}${p.pausaActiva !== null ? ' Pausado' : ''}`,
+  area: (p) => p.areas.map((a) => etiquetaArea(a.area, a.subarea)).join(' | '),
+};
 
 function formatearHoras(valor: number | null): string {
   return valor === null ? '—' : horas.format(valor);
-}
-
-function formatearPorcentaje(valor: number | null): string {
-  return valor === null ? '—' : `${horasFinas.format(valor)} %`;
 }
 
 /**
@@ -166,7 +182,7 @@ function CeldaEditableDobleClick<T extends number | string>({
     } else {
       const numerico = limpio === '' ? null : Number(limpio);
       if (numerico !== null && Number.isNaN(numerico)) {
-        setError('Numero invalido');
+        setError('Número inválido');
         return;
       }
       nuevo = numerico as T | null;
@@ -178,7 +194,7 @@ function CeldaEditableDobleClick<T extends number | string>({
     if (advertencia !== undefined && pedirConfirmacion !== undefined) {
       esperandoConfirmacion.current = true;
       pedirConfirmacion({
-        titulo: 'Estas editando el proyecto entero',
+        titulo: 'Estás editando el proyecto entero',
         mensaje: advertencia,
         textoConfirmar: 'Guardar igual',
         alConfirmar: async () => {
@@ -274,8 +290,11 @@ function FilaTablaProyecto({
   onReanudar,
   onEditar,
   pedirConfirmacion,
+  ocultas,
 }: {
   pedirConfirmacion: (pedido: PedidoConfirmacion) => void;
+  /** Columnas que el usuario ocultó (a pedido del usuario): su celda no se dibuja. */
+  ocultas: ReadonlySet<ClaveColumna>;
   p: FilaDetalleProyecto;
   /** Para "cambio esta semana" en la columna Facturacion (lunes a lunes). */
   hoy: string;
@@ -289,13 +308,15 @@ function FilaTablaProyecto({
   onReanudar: (p: FilaDetalleProyecto) => void;
   onEditar: (p: FilaDetalleProyecto) => void;
 }) {
+  const ids = useIdsRecreados();
+  const ver = (clave: ClaveColumna): boolean => !ocultas.has(clave);
   const estado = estadoGantt(p);
   // Proyecto con varias areas y sin un area filtrada: lo que se edita es el proyecto entero.
   const edicionDelProyectoEntero = p.esMultiarea && p.tramoId === null;
   const avisoProyectoEntero = edicionDelProyectoEntero
-    ? `Este proyecto tiene ${p.cantidadAreas} areas (${p.areas.map((a) => a.area).join(', ')}) y no hay una area filtrada: el cambio es sobre el proyecto entero. ` +
-      'El % de avance se aplica igual a todas las areas, las horas consumidas se reparten segun el presupuesto de cada una y las horas presupuestadas se escalan en proporcion. ' +
-      'Para cargar los datos de una sola area, filtra por esa area.'
+    ? `Este proyecto tiene ${p.cantidadAreas} áreas (${p.areas.map((a) => a.area).join(', ')}) y no hay una área filtrada: el cambio es sobre el proyecto entero. ` +
+      'El % de avance se aplica igual a todas las áreas, las horas consumidas se reparten según el presupuesto de cada una y las horas presupuestadas se escalan en proporción. ' +
+      'Para cargar los datos de una sola área, filtrá por esa área.'
     : undefined;
   const opcionesEdicion = {
     advertencia: avisoProyectoEntero,
@@ -315,57 +336,66 @@ function FilaTablaProyecto({
 
   return (
     <tr className={clases || undefined} onClick={() => onSeleccionar(p.id)}>
-      <td style={{ textAlign: 'left' }}>{p.numeroPresupuesto ?? '—'}</td>
+      {ver('numeroPresupuesto') && <td style={{ textAlign: 'left' }}>{p.numeroPresupuesto ?? '—'}</td>}
       <td className="columna-proyecto" style={{ textAlign: 'left' }}>
         <div className="texto-proyecto" title={p.nombre}>
           {p.nombre}
         </div>
       </td>
-      <td style={{ textAlign: 'left' }}>{p.cliente ?? '—'}</td>
-      <CeldaEditableDobleClick
-        valor={p.horasPresupuestadas}
-        formatear={formatearHoras}
-        minimo={0}
-        requerido
-        descripcion={`horas presupuestadas de "${p.nombre}"`}
-        {...opcionesEdicion}
-        onGuardar={async (nuevo) => {
-          await actualizarSeguimientoProyecto(p.id, { horasPresupuestadas: nuevo!, ...deEstaArea });
-          onCambiado();
-        }}
-      />
-      <CeldaEditableDobleClick
-        valor={p.horasConsumidas}
-        formatear={formatearHoras}
-        minimo={0}
-        descripcion={`horas consumidas de "${p.nombre}"`}
-        {...opcionesEdicion}
-        onGuardar={async (nuevo) => {
-          await actualizarSeguimientoProyecto(p.id, { horasConsumidas: nuevo, ...deEstaArea });
-          onCambiado();
-        }}
-      />
-      <CeldaEditableDobleClick
-        valor={p.porcentajeAvance}
-        formatear={formatearPorcentaje}
-        minimo={0}
-        maximo={100}
-        descripcion={`% avance de "${p.nombre}"`}
-        {...opcionesEdicion}
-        onGuardar={async (nuevo) => {
-          await actualizarSeguimientoProyecto(p.id, { porcentajeAvance: nuevo, ...deEstaArea });
-          onCambiado();
-        }}
-      />
-      <td>{formatearPorcentaje(p.eficiencia)}</td>
-      <td>{formatearHoras(p.horasFinalesEstimadas)}</td>
-      <td className={p.semanasAtraso === null ? undefined : atrasado ? 'fondo-alerta' : 'fondo-ok'}>
-        {p.semanasAtraso ?? '—'}
-      </td>
+      {ver('cliente') && <td style={{ textAlign: 'left' }}>{p.cliente ?? '—'}</td>}
+      {ver('horasPresupuestadas') && (
+        <CeldaEditableDobleClick
+          valor={p.horasPresupuestadas}
+          formatear={formatearHoras}
+          minimo={0}
+          requerido
+          descripcion={`horas presupuestadas de "${p.nombre}"`}
+          {...opcionesEdicion}
+          onGuardar={async (nuevo) => {
+            await actualizarSeguimientoProyecto(ids.actual(p.id), { horasPresupuestadas: nuevo!, ...deEstaArea });
+            onCambiado();
+          }}
+        />
+      )}
+      {ver('horasConsumidas') && (
+        <CeldaEditableDobleClick
+          valor={p.horasConsumidas}
+          formatear={formatearHoras}
+          minimo={0}
+          descripcion={`horas consumidas de "${p.nombre}"`}
+          {...opcionesEdicion}
+          onGuardar={async (nuevo) => {
+            await actualizarSeguimientoProyecto(ids.actual(p.id), { horasConsumidas: nuevo, ...deEstaArea });
+            onCambiado();
+          }}
+        />
+      )}
+      {ver('porcentajeAvance') && (
+        <CeldaEditableDobleClick
+          valor={p.porcentajeAvance}
+          formatear={formatearPorcentaje}
+          minimo={0}
+          maximo={100}
+          descripcion={`% avance de "${p.nombre}"`}
+          {...opcionesEdicion}
+          onGuardar={async (nuevo) => {
+            await actualizarSeguimientoProyecto(ids.actual(p.id), { porcentajeAvance: nuevo, ...deEstaArea });
+            onCambiado();
+          }}
+        />
+      )}
+      {ver('eficiencia') && <td>{formatearPorcentaje(p.eficiencia)}</td>}
+      {ver('horasFinalesEstimadas') && <td>{formatearHoras(p.horasFinalesEstimadas)}</td>}
+      {ver('semanasAtraso') && (
+        <td className={p.semanasAtraso === null ? undefined : atrasado ? 'fondo-alerta' : 'fondo-ok'}>
+          {p.semanasAtraso ?? '—'}
+        </td>
+      )}
+      {ver('fechaFinEstimada') && (
       <td>
         {p.fechaFinReal === null && p.pausaActiva !== null ? (
           // Pausado: no se sigue proyectando capacidad hacia adelante, asi que
-          // cualquier fecha (o "no llega en el horizonte") queda enganosa. Se
+          // cualquier fecha (o "no llega a terminar") queda enganosa. Se
           // deja vacio hasta que se reanude.
           '—'
         ) : (
@@ -378,85 +408,102 @@ function FilaTablaProyecto({
             ) : p.fechaFinEstimada !== null ? (
               formatearFecha(p.fechaFinEstimada)
             ) : (
-              <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignación.">
-                no llega en el horizonte
+              <span title="No se agotan las horas totales al ritmo actual de asignación (el cálculo mira hasta 5 años hacia adelante).">
+                no llega a terminar
               </span>
             )}
           </span>
         )}
       </td>
-      <CeldaEditableDobleClick
-        valor={p.porcentajeFacturacion}
-        formatear={formatearPorcentaje}
-        minimo={0}
-        maximo={100}
-        descripcion={`facturacion de "${p.nombre}"`}
-        claseCelda={claseFacturacion(p, hoy)}
-        onGuardar={async (nuevo) => {
-          await actualizarSeguimientoProyecto(p.id, { porcentajeFacturacion: nuevo });
-          onCambiado();
-        }}
-      />
-      <CeldaEditableDobleClick
-        valor={p.fechaDeadline}
-        formatear={formatearFechaOSino}
-        tipo="fecha"
-        descripcion={`fecha limite de "${p.nombre}"`}
-        onGuardar={async (nuevo) => {
-          await actualizarSeguimientoProyecto(p.id, { fechaDeadline: nuevo });
-          onCambiado();
-        }}
-      />
-      <td>
-        {p.cumpleDeadline === null ? (
-          '—'
-        ) : p.cumpleDeadline ? (
-          <span className="icono-cumple si" title="Cumple la fecha limite">
-            ✓
-          </span>
-        ) : (
-          <span className="icono-cumple no" title="No cumple la fecha limite">
-            ✗
-          </span>
-        )}
-      </td>
-      <td className={conExtra ? 'fondo-alerta' : 'fondo-ok'}>
-        {conExtra ? horas.format(p.horasFaltantesParaDeadline) : 0}
-      </td>
-      <td style={{ textAlign: 'left' }}>
-        <span className={`marca-estado-gantt ${estado.replace(/ /g, '-')}`}>{ETIQUETA_ESTADO_GANTT[estado]}</span>
-        {p.pausaActiva !== null && (
-          <span className="marca-pausado" title={`Pausado desde el ${formatearFecha(p.pausaActiva.desde)}`}>
-            {' '}
-            Pausado
-          </span>
-        )}
-      </td>
-      <td className="celda-areas">
-        {p.areas.map((a, i) => (
-          <div key={i}>{etiquetaArea(a.area, a.subarea)}</div>
-        ))}
-      </td>
-      <td style={{ textAlign: 'left' }}>
-        <button type="button" className="boton-fila" onClick={() => onEditar(p)}>
-          Editar
-        </button>
-        {p.fechaFinReal === null && p.pausaActiva === null && (
-          <button type="button" className="boton-fila" onClick={() => onPausar(p)}>
-            Pausar
+      )}
+      {ver('porcentajeFacturacion') && (
+        <CeldaEditableDobleClick
+          valor={p.porcentajeFacturacion}
+          formatear={formatearPorcentaje}
+          minimo={0}
+          maximo={100}
+          descripcion={`facturación de "${p.nombre}"`}
+          claseCelda={claseFacturacion(p, hoy)}
+          onGuardar={async (nuevo) => {
+            await actualizarSeguimientoProyecto(ids.actual(p.id), { porcentajeFacturacion: nuevo });
+            onCambiado();
+          }}
+        />
+      )}
+      {ver('fechaDeadline') && (
+        <CeldaEditableDobleClick
+          valor={p.fechaDeadline}
+          formatear={formatearFechaOSino}
+          tipo="fecha"
+          descripcion={`fecha límite de "${p.nombre}"`}
+          onGuardar={async (nuevo) => {
+            await actualizarSeguimientoProyecto(ids.actual(p.id), { fechaDeadline: nuevo });
+            onCambiado();
+          }}
+        />
+      )}
+      {ver('cumpleDeadline') && (
+        <td>
+          {p.cumpleDeadline === null ? (
+            '—'
+          ) : p.cumpleDeadline ? (
+            <span className="icono-cumple si" title="Cumple la fecha límite">
+              ✓
+            </span>
+          ) : (
+            <span className="icono-cumple no" title="No cumple la fecha límite">
+              ✗
+            </span>
+          )}
+        </td>
+      )}
+      {ver('horasFaltantesParaDeadline') && (
+        // Sin fecha límite no hay con qué medir si faltan horas: la celda va sin color (antes
+        // figuraba en verde, como si cumpliera).
+        <td className={p.fechaDeadline === null ? undefined : conExtra ? 'fondo-alerta' : 'fondo-ok'}>
+          {horasExtra.format(conExtra ? p.horasFaltantesParaDeadline : 0)}
+        </td>
+      )}
+      {ver('estado') && (
+        <td style={{ textAlign: 'left' }}>
+          <span className={`marca-estado-gantt ${estado.replace(/ /g, '-')}`}>{ETIQUETA_ESTADO_GANTT[estado]}</span>
+          {p.pausaActiva !== null && (
+            <span className="marca-pausado" title={`Pausado desde el ${formatearFecha(p.pausaActiva.desde)}`}>
+              {' '}
+              Pausado
+            </span>
+          )}
+        </td>
+      )}
+      {ver('area') && (
+        <td className="celda-areas">
+          {p.areas.map((a, i) => (
+            <div key={i}>{etiquetaArea(a.area, a.subarea)}</div>
+          ))}
+        </td>
+      )}
+      {ver('acciones') && (
+        <td style={{ textAlign: 'left' }}>
+          <button type="button" className="boton-fila" onClick={() => onEditar(p)}>
+            Editar
           </button>
-        )}
-        {p.fechaFinReal === null && p.pausaActiva !== null && (
-          <button type="button" className="boton-fila" onClick={() => onReanudar(p)}>
-            Reanudar
-          </button>
-        )}
-        {p.fechaFinReal === null && (
-          <button type="button" className="boton-fila" onClick={() => onCerrar(p)}>
-            Cerrar
-          </button>
-        )}
-      </td>
+          {p.fechaFinReal === null && p.pausaActiva === null && (
+            <button type="button" className="boton-fila" onClick={() => onPausar(p)}>
+              Pausar
+            </button>
+          )}
+          {p.fechaFinReal === null && p.pausaActiva !== null && (
+            <button type="button" className="boton-fila" onClick={() => onReanudar(p)}>
+              Reanudar
+            </button>
+          )}
+          {p.fechaFinReal === null && (
+            <button type="button" className="boton-fila" onClick={() => onCerrar(p)}>
+              Cerrar
+            </button>
+          )}
+        </td>
+      )}
     </tr>
   );
 }
@@ -507,6 +554,14 @@ export function VistaDetalleProyectos({
     }
   }, [filtro, contexto.hoy]);
 
+  // Columnas ocultas por el usuario (a pedido del usuario); se recuerdan en el navegador.
+  const [ocultas, setOcultas] = useState<ReadonlySet<ClaveColumna>>(() => leerColumnasOcultas());
+  const cambiarOcultas = useCallback((nuevas: Set<ClaveColumna>) => {
+    setOcultas(nuevas);
+    guardarColumnasOcultas(nuevas);
+  }, []);
+  const ver = (clave: ClaveColumna): boolean => !ocultas.has(clave);
+
   const [confirmacion, setConfirmacion] = useState<PedidoConfirmacion | null>(null);
   // Fila marcada por el usuario (a pedido del usuario: para ubicarla despues de
   // desplazarse horizontalmente por la tabla, que es bastante ancha). Un click mas la
@@ -519,7 +574,7 @@ export function VistaDetalleProyectos({
   const pedirCierre = (p: FilaDetalleProyecto): void => {
     setConfirmacion({
       titulo: `Cerrar "${p.nombre}"`,
-      mensaje: 'Despues de la fecha de fin real, el proyecto no consume mas capacidad.',
+      mensaje: 'Después de la fecha de fin real, el proyecto no consume más capacidad.',
       textoConfirmar: 'Cerrar proyecto',
       campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: contexto.hoy },
       // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
@@ -534,9 +589,9 @@ export function VistaDetalleProyectos({
     setConfirmacion({
       titulo: `Pausar "${p.nombre}"`,
       mensaje:
-        'Mientras este pausado, el proyecto no consume capacidad ni cuenta atraso de fecha limite ' +
-        '(si tenia una cargada, se borra: no se puede seguir midiendo el cumplimiento sin saber ' +
-        'cuando se reanuda). Al reanudarlo, retoma exactamente con las horas que le quedaban.',
+        'Mientras esté pausado, el proyecto no consume capacidad ni cuenta atraso de fecha límite ' +
+        '(si tenía una cargada, se borra: no se puede seguir midiendo el cumplimiento sin saber ' +
+        'cuándo se reanuda). Al reanudarlo, retoma exactamente con las horas que le quedaban.',
       textoConfirmar: 'Pausar proyecto',
       campoFecha: { etiqueta: 'Fecha de pausa', valorInicial: contexto.hoy },
       alConfirmar: async (fechaDesde) => {
@@ -551,7 +606,8 @@ export function VistaDetalleProyectos({
       titulo: `Reanudar "${p.nombre}"`,
       mensaje: 'El proyecto vuelve a consumir capacidad desde esta fecha, con las horas que le quedaban pendientes.',
       textoConfirmar: 'Reanudar proyecto',
-      campoFecha: { etiqueta: 'Fecha de reanudacion', valorInicial: contexto.hoy },
+      // Hoy, salvo que la pausa empiece despues (pausa futura): no se puede reanudar antes de que empiece.
+      campoFecha: { etiqueta: 'Fecha de reanudación', valorInicial: fechaSugeridaDeReanudacion(contexto.hoy, p.pausaActiva?.desde) },
       alConfirmar: async (fechaHasta) => {
         await reanudarProyecto(p.id, fechaHasta!);
         await recargar();
@@ -623,7 +679,12 @@ export function VistaDetalleProyectos({
     if (!igual) onCambiarFiltro((f) => ({ ...f, itemIds: nuevos }));
   }, [contexto.opciones, filtro.areas, filtro.subareas, filtro.estados, filtroProyecto]);
 
-  const { ordenadas, encabezado } = useOrden<FilaDetalleProyecto>(datos?.proyectos ?? [], 'fechaInicio');
+  const { ordenadas, encabezado } = useOrden<FilaDetalleProyecto>(
+    datos?.proyectos ?? [],
+    'fechaInicio',
+    true,
+    VALORES_DE_ORDEN,
+  );
 
   return (
     <>
@@ -633,13 +694,13 @@ export function VistaDetalleProyectos({
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
           <SelectorMultiple
-            etiqueta="Area"
+            etiqueta="Área"
             opciones={contexto.opciones.areas}
             seleccion={filtro.areas}
             onCambio={(areas) => onCambiarFiltro((f) => ({ ...f, areas }))}
           />
           <SelectorMultiple
-            etiqueta="Subarea"
+            etiqueta="Subárea"
             opciones={subareasDisponibles}
             seleccion={filtro.subareas}
             onCambio={(subareas) => onCambiarFiltro((f) => ({ ...f, subareas }))}
@@ -705,8 +766,7 @@ export function VistaDetalleProyectos({
                 subareas: [],
                 itemIds: [],
                 estados: [],
-                desde: sumarSemanas(contexto.semanaActual, -26),
-                hasta: sumarSemanas(contexto.semanaActual, 52),
+                ...rangoFechasPorOmision(contexto.semanaActual),
               }));
               onCambiarFiltroProyecto(() => FILTRO_PROYECTO_VACIO);
             }}
@@ -722,54 +782,68 @@ export function VistaDetalleProyectos({
         <>
           <section className="panel">
             <h2>Detalle por proyecto ({datos.proyectos.length})</h2>
+            <div className="barra-tabla">
+              <SelectorColumnas ocultas={ocultas} onCambio={cambiarOcultas} />
+            </div>
             <div className="tabla-envoltorio" style={{ maxHeight: 560 }}>
               <table className="datos tabla-proyectos">
                 <thead>
                   <tr>
-                    {encabezado('numeroPresupuesto', 'N° Presupuesto', { className: 'alinear-izquierda' })}
+                    {ver('numeroPresupuesto') &&
+                      encabezado('numeroPresupuesto', 'N° Presupuesto', { className: 'alinear-izquierda' })}
                     {encabezado('nombre', 'Proyecto', { className: 'alinear-izquierda columna-proyecto' })}
-                    {encabezado('cliente', 'Cliente', { className: 'alinear-izquierda' })}
-                    {encabezado('horasPresupuestadas', 'Hs Presupuestadas', {
-                      className: 'encabezado-angosto',
-                      titulo: 'Doble click en la celda para editar',
-                    })}
-                    {encabezado('horasConsumidas', 'Hs Consumidas', {
-                      className: 'encabezado-angosto',
-                      titulo:
-                        'Horas totales logueadas hasta el momento en el proyecto. ' +
-                        'Doble click en la celda para editar',
-                    })}
-                    {encabezado('porcentajeAvance', '% Avance', {
-                      titulo: '% de avance estimado del proyecto. Doble click en la celda para editar',
-                    })}
-                    {encabezado('eficiencia', 'Eficiencia', {
-                      // Formula real (confirmada en motor/vistas.ts::eficienciaProyecto):
-                      // Hs Presupuestadas / Hs Finales Estimadas x 100 - al reves de como se
-                      // suele nombrar la relacion, ya que compara contra lo presupuestado.
-                      titulo: 'Eficiencia = Hs Presupuestadas / Hs Finales Estimadas x 100',
-                    })}
-                    {encabezado('horasFinalesEstimadas', 'Hs Finales Estimadas', {
-                      className: 'encabezado-angosto',
-                      titulo: 'Hs Finales Estimadas = Hs Consumidas x 100 / % Avance',
-                    })}
-                    {encabezado('semanasAtraso', 'Semanas Atraso', { className: 'encabezado-angosto' })}
-                    {encabezado('fechaFinEstimada', 'Fecha Estimada Fin', {
-                      titulo:
-                        'Se calcula proyectando las Hs Finales Estimadas (o Hs Presupuestadas, si todavia ' +
-                        'no hay avance cargado) sobre la capacidad disponible (asignación directa + pool).',
-                    })}
-                    {encabezado('porcentajeFacturacion', 'Facturacion', {
-                      className: 'encabezado-angosto',
-                      titulo: 'Hs a facturar solicitadas por áreas de servicio. Doble click en la celda para editar',
-                    })}
-                    {encabezado('fechaDeadline', 'Fecha Limite', {
-                      titulo: 'Fecha de entrega. Doble click en la celda para editar',
-                    })}
-                    {encabezado('cumpleDeadline', 'Cumple Fecha Limite', { className: 'encabezado-angosto' })}
-                    {encabezado('horasFaltantesParaDeadline', 'Hs Extra')}
-                    {encabezado('estado', 'Estado Proyecto', { className: 'alinear-izquierda' })}
-                    {encabezado('area', 'Area', { className: 'alinear-izquierda' })}
-                    <th>Acciones</th>
+                    {ver('cliente') && encabezado('cliente', 'Cliente', { className: 'alinear-izquierda' })}
+                    {ver('horasPresupuestadas') &&
+                      encabezado('horasPresupuestadas', 'Hs Presupuestadas', {
+                        className: 'encabezado-angosto',
+                        titulo: 'Doble click en la celda para editar',
+                      })}
+                    {ver('horasConsumidas') &&
+                      encabezado('horasConsumidas', 'Hs Consumidas', {
+                        className: 'encabezado-angosto',
+                        titulo:
+                          'Horas totales logueadas hasta el momento en el proyecto. ' +
+                          'Doble click en la celda para editar',
+                      })}
+                    {ver('porcentajeAvance') &&
+                      encabezado('porcentajeAvance', '% Avance', {
+                        titulo: '% de avance estimado del proyecto. Doble click en la celda para editar',
+                      })}
+                    {ver('eficiencia') &&
+                      encabezado('eficiencia', 'Eficiencia', {
+                        // Formula real (confirmada en motor/vistas.ts::eficienciaProyecto):
+                        // Hs Presupuestadas / Hs Finales Estimadas x 100 - al reves de como se
+                        // suele nombrar la relacion, ya que compara contra lo presupuestado.
+                        titulo: 'Eficiencia = Hs Presupuestadas / Hs Finales Estimadas x 100',
+                      })}
+                    {ver('horasFinalesEstimadas') &&
+                      encabezado('horasFinalesEstimadas', 'Hs Finales Estimadas', {
+                        className: 'encabezado-angosto',
+                        titulo: 'Hs Finales Estimadas = Hs Consumidas x 100 / % Avance',
+                      })}
+                    {ver('semanasAtraso') &&
+                      encabezado('semanasAtraso', 'Semanas Atraso', { className: 'encabezado-angosto' })}
+                    {ver('fechaFinEstimada') &&
+                      encabezado('fechaFinEstimada', 'Fecha Estimada Fin', {
+                        titulo:
+                          'Se calcula proyectando las Hs Finales Estimadas (o Hs Presupuestadas, si todavía ' +
+                          'no hay avance cargado) sobre la capacidad disponible (asignación directa + pool).',
+                      })}
+                    {ver('porcentajeFacturacion') &&
+                      encabezado('porcentajeFacturacion', 'Facturación', {
+                        className: 'encabezado-angosto',
+                        titulo: 'Hs a facturar solicitadas por áreas de servicio. Doble click en la celda para editar',
+                      })}
+                    {ver('fechaDeadline') &&
+                      encabezado('fechaDeadline', 'Fecha Límite', {
+                        titulo: 'Fecha de entrega. Doble click en la celda para editar',
+                      })}
+                    {ver('cumpleDeadline') &&
+                      encabezado('cumpleDeadline', 'Cumple Fecha Límite', { className: 'encabezado-angosto' })}
+                    {ver('horasFaltantesParaDeadline') && encabezado('horasFaltantesParaDeadline', 'Hs Extra')}
+                    {ver('estado') && encabezado('estado', 'Estado Proyecto', { className: 'alinear-izquierda' })}
+                    {ver('area') && encabezado('area', 'Área', { className: 'alinear-izquierda' })}
+                    {ver('acciones') && <th>Acciones</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -786,12 +860,13 @@ export function VistaDetalleProyectos({
                       onReanudar={pedirReanudacion}
                       onEditar={(item) => onEditarProyecto(item.id)}
                       pedirConfirmacion={setConfirmacion}
+                      ocultas={ocultas}
                     />
                   ))}
                   {datos.proyectos.length === 0 && (
                     <tr>
-                      <td colSpan={17} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                        {cargando ? 'Calculando...' : 'El filtro no deja ningun proyecto.'}
+                      <td colSpan={cantidadVisibles(ocultas)} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
+                        {cargando ? 'Calculando...' : 'El filtro no deja ningún proyecto.'}
                       </td>
                     </tr>
                   )}
@@ -799,47 +874,51 @@ export function VistaDetalleProyectos({
                 {datos.proyectos.length > 0 && (
                   <tfoot>
                     <tr className="fila-total">
-                      <td style={{ textAlign: 'left' }}>
-                        Total (
-                        {datos.proyectos.length === datos.totalProyectosSinFiltrar
-                          ? `${datos.proyectos.length} proyectos`
-                          : `${datos.proyectos.length} de ${datos.totalProyectosSinFiltrar} proyectos`}
-                        )
-                      </td>
-                      <td />
-                      <td />
-                      <td>
-                        {horas.format(
-                          datos.proyectos.reduce((acc, p) => acc + (p.horasPresupuestadas ?? 0), 0),
-                        )}
-                      </td>
-                      <td>
-                        {horas.format(datos.proyectos.reduce((acc, p) => acc + (p.horasConsumidas ?? 0), 0))}
-                      </td>
-                      <td />
-                      <td />
-                      <td />
-                      <td />
-                      <td />
-                      <td />
-                      <td />
-                      <td />
-                      <td>
-                        {horas.format(
-                          datos.proyectos.reduce((acc, p) => acc + p.horasFaltantesParaDeadline, 0),
-                        )}
-                      </td>
-                      <td />
-                      <td />
-                      <td />
+                      {COLUMNAS_DETALLE.filter((c) => ver(c.clave)).map((c, i) => {
+                        // "Proyecto" siempre se ve y viene antes que cualquier columna con
+                        // total, asi que la primera columna visible puede llevar la leyenda.
+                        if (i === 0) {
+                          return (
+                            <td key={c.clave} style={{ textAlign: 'left' }}>
+                              Total (
+                              {datos.proyectos.length === datos.totalProyectosSinFiltrar
+                                ? `${datos.proyectos.length} proyectos`
+                                : `${datos.proyectos.length} de ${datos.totalProyectosSinFiltrar} proyectos`}
+                              )
+                            </td>
+                          );
+                        }
+                        if (c.clave === 'horasPresupuestadas') {
+                          return (
+                            <td key={c.clave}>
+                              {horas.format(datos.proyectos.reduce((acc, p) => acc + (p.horasPresupuestadas ?? 0), 0))}
+                            </td>
+                          );
+                        }
+                        if (c.clave === 'horasConsumidas') {
+                          return (
+                            <td key={c.clave}>
+                              {horas.format(datos.proyectos.reduce((acc, p) => acc + (p.horasConsumidas ?? 0), 0))}
+                            </td>
+                          );
+                        }
+                        if (c.clave === 'horasFaltantesParaDeadline') {
+                          return (
+                            <td key={c.clave}>
+                              {horasExtra.format(
+                                datos.proyectos.reduce((acc, p) => acc + p.horasFaltantesParaDeadline, 0),
+                              )}
+                            </td>
+                          );
+                        }
+                        return <td key={c.clave} />;
+                      })}
                     </tr>
                   </tfoot>
                 )}
               </table>
             </div>
           </section>
-
-          <TablaFactorEstacional filas={datos.factoresEstacionales} />
         </>
       )}
 

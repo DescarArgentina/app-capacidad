@@ -193,7 +193,10 @@ describe('S22 - mapeo de hojas y columnas, vista previa y resumen', () => {
     expect(plan.asignaciones[0]).toMatchObject({ nombrePersona: 'Beto', nombreProyecto: 'P1 Proc', fechaDesde: '2026-01-05', fechaHasta: null, pesoDedicacion: 0.5 });
     // Parametros: se traducen las claves del Excel a las internas.
     const claves = Object.fromEntries(plan.parametros.map((p) => [p.clave, p.valor]));
-    expect(claves).toMatchObject({ objetivo_horas_semana: 680, eficiencia_base: 0.8, horizonte_semanas: 50 });
+    expect(claves).toMatchObject({ objetivo_horas_semana: 680, eficiencia_base: 0.8 });
+    // El horizonte ya no es un parametro (D54): un Excel viejo que lo traiga se ignora.
+    expect(claves).not.toHaveProperty('horizonte_semanas');
+    expect(avisos(plan).some((a) => /horizonte/i.test(a.mensaje) && /D54/.test(a.mensaje))).toBe(true);
   });
 
   it('22-02: la cantidad de columnas de tipo de ausencia puede variar (una columna Horas_* nueva se acepta como tipo nuevo)', async () => {
@@ -295,17 +298,18 @@ describe('S22 - validaciones: lista de filas con problemas', () => {
     // Dario tiene baja el 2026-03-02.
     const abierta = await analizar((p) => { p.asignaciones.push(['Dario', 'P1 Proc', f('2026-02-02'), null, 0.1]); });
     const e = errores(abierta).find((x) => x.hoja === 'Asignaciones_Proyecto' && x.campo === 'Fecha_Hasta');
-    expect(e?.mensaje).toMatch(/fecha de baja 2026-03-02.*terminar ese dia o antes/);
+    expect(e?.mensaje).toMatch(/fecha de baja 2026-03-02.*terminar ese día o antes/);
     const pasada = await analizar((p) => { p.asignaciones.push(['Dario', 'P1 Proc', f('2026-02-02'), f('2026-03-09'), 0.1]); });
     expect(errores(pasada).some((x) => x.campo === 'Fecha_Hasta')).toBe(true);
     const justa = await analizar((p) => { p.asignaciones.push(['Dario', 'P1 Proc', f('2026-02-02'), f('2026-03-02'), 0.1]); });
     expect(errores(justa)).toEqual([]);
     // El mismo error no aparece repetido en la lista.
-    expect(errores(abierta).filter((x) => x.fila === e?.fila && /terminar ese dia/.test(x.mensaje))).toHaveLength(1);
+    expect(errores(abierta).filter((x) => x.fila === e?.fila && /terminar ese día/.test(x.mensaje))).toHaveLength(1);
   });
 
   it('22-07: 0,7 + 0,7 de la misma persona en la misma semana => error de sobreasignacion confirmada (7.1); 0,5 + 0,5 es valido', async () => {
-    const mala = await analizar((p) => { p.asignaciones[0]![4] = 0.7; p.asignaciones[1]![4] = 0.7; });
+    // P1 tiene que seguir en marcha cuando empieza P2: una asignacion abierta dura hasta el fin estimado de su proyecto (N-1).
+    const mala = await analizar((p) => { p.proyectos[0]![2] = 5000; p.asignaciones[0]![4] = 0.7; p.asignaciones[1]![4] = 0.7; });
     const e = errores(mala).find((x) => /Sobreasignacion confirmada/.test(x.mensaje));
     expect(e).toBeDefined();
     expect(e?.mensaje).toMatch(/140 %/);
@@ -534,7 +538,7 @@ describe('S23 - trazabilidad de lo que escribe la importacion', () => {
     const valor = (clave: string) => (db.prepare('SELECT valor FROM parametro WHERE clave = ?').get(clave) as { valor: number }).valor;
     expect(valor('objetivo_horas_semana')).toBe(700); // editado: no se pisa (el Excel dice 680)
     expect(valor('eficiencia_base')).toBe(0.8); // de fabrica (1): toma el del Excel
-    expect(valor('horizonte_semanas')).toBe(50);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM parametro WHERE clave = 'horizonte_semanas'").get()).toEqual({ n: 0 }); // se ignora (D54)
     // Una segunda reimportacion sigue tomando los valores del Excel que antes vinieron del Excel.
     const plan2 = await analizar((p) => { p.parametros[1] = ['eficiencia_inicial', 0.9, 'Eficiencia']; });
     aplicarImportacion(db, plan2, { modo: 'reemplazar' });
@@ -722,7 +726,8 @@ describe('24.6 - lo que el panel rechazaria no debe poder entrar por la importac
     const { id: beto } = crearColaborador(ctx, { nombre: 'Beto', areaId, subareaId, horasPorSemana: 45, fechaAlta: '2025-01-06', fechaBaja: null });
     const proyecto = (nombre: string, fechaDeadline: string | null) =>
       crearProyecto(ctx, {
-        nombre, numeroPresupuesto: null, clienteId: null, areaId, subareaId, horasPresupuestadas: 100,
+        // Horas de sobra: una asignacion abierta dura hasta el fin estimado de su proyecto (N-1), que tiene que ser posterior a marzo.
+        nombre, numeroPresupuesto: null, clienteId: null, areaId, subareaId, horasPresupuestadas: 5000,
         fechaInicio: '2026-01-05', fechaDeadline, fechaFinReal: null, pesoPrioridad: null, observaciones: null,
       }).id;
     const p1 = proyecto('P1', '2026-01-30');

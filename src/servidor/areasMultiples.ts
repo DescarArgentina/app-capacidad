@@ -48,28 +48,28 @@ export function validarAreas(
     const n = i + 1;
     const area = db.prepare<[string], { nombre: string }>('SELECT nombre FROM area WHERE id = ?').get(a.areaId);
     if (area === undefined) {
-      errores.push(`El area ${n} no existe en el maestro.`);
+      errores.push(`El área ${n} no existe en el maestro.`);
       return;
     }
     if (a.subareaId !== null) {
       const sub = db
         .prepare<[string], { area_id: string }>('SELECT area_id FROM subarea WHERE id = ?')
         .get(a.subareaId);
-      if (sub === undefined) errores.push(`La subarea del area ${n} (${area.nombre}) no existe en el maestro.`);
-      else if (sub.area_id !== a.areaId) errores.push(`La subarea del area ${n} no pertenece a ${area.nombre}.`);
+      if (sub === undefined) errores.push(`La subárea del área ${n} (${area.nombre}) no existe en el maestro.`);
+      else if (sub.area_id !== a.areaId) errores.push(`La subárea del área ${n} no pertenece a ${area.nombre}.`);
     }
     if (!Number.isFinite(a.horas) || a.horas <= 0) {
       errores.push(`Las horas de ${area.nombre} tienen que ser mayores que cero.`);
     }
     const clave = claveDe(a.areaId, a.subareaId);
-    if (vistas.has(clave)) errores.push(`${area.nombre} esta repetida: cada area o subarea va una sola vez.`);
+    if (vistas.has(clave)) errores.push(`${area.nombre} está repetida: cada área o subárea va una sola vez.`);
     vistas.add(clave);
   });
 
   const suma = areas.reduce((s, a) => s + (Number.isFinite(a.horas) ? a.horas : 0), 0);
   if (Math.abs(suma - horasTotales) > TOLERANCIA_HORAS) {
     errores.push(
-      `Las horas de las areas suman ${redondear(suma)} h y tienen que sumar exactamente las ${etiquetaDelTotal} (${redondear(horasTotales)} h).`,
+      `Las horas de las áreas suman ${redondear(suma)} h y tienen que sumar exactamente las ${etiquetaDelTotal} (${redondear(horasTotales)} h).`,
     );
   }
   return errores;
@@ -131,7 +131,7 @@ export function areasConAsignacionesQueNoSePuedenSacar(
   const areasNuevas = new Set(nuevas.map((a) => a.areaId));
   return filas
     .filter((f) => !areasNuevas.has(f.area_id))
-    .map((f) => `${f.colaborador} esta asignado representando a ${f.area}: cambiale el area antes de sacarla del proyecto.`);
+    .map((f) => `${f.colaborador} está asignado representando a ${f.area}: cambiale el área antes de sacarla del proyecto.`);
 }
 
 /**
@@ -247,5 +247,5 @@ export function areasDeCotizacionConAsignacionesQueNoSePuedenSacar(
   const areasNuevas = new Set(nuevas.map((a) => a.areaId));
   return filas
     .filter((f) => !areasNuevas.has(f.area_id))
-    .map((f) => `${f.colaborador} esta asignado representando a ${f.area}: cambiale el area antes de sacarla de la cotizacion.`);
+    .map((f) => `${f.colaborador} está asignado representando a ${f.area}: cambiale el área antes de sacarla de la cotización.`);
 }

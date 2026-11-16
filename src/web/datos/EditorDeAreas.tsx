@@ -42,7 +42,7 @@ export function validarFilasDeAreas(
 ): string[] {
   const errores: string[] = [];
   if (filas.length === 0 || filas.some((f) => f.areaId === null)) {
-    errores.push(filas.length >= 2 ? 'Todas las areas tienen que tener un area elegida.' : 'Hay que elegir un area.');
+    errores.push(filas.length >= 2 ? 'Todas las áreas tienen que tener un área elegida.' : 'Hay que elegir un área.');
     return errores;
   }
   if (filas.length < 2) return errores;
@@ -51,7 +51,7 @@ export function validarFilasDeAreas(
   const vistas = new Set<string>();
   for (const f of filas) {
     const clave = `${f.areaId}|${f.subareaId ?? ''}`;
-    if (vistas.has(clave)) errores.push(`${nombre(f.areaId)} esta repetida: cada area o subarea va una sola vez.`);
+    if (vistas.has(clave)) errores.push(`${nombre(f.areaId)} está repetida: cada área o subárea va una sola vez.`);
     vistas.add(clave);
     if (f.horas === null || f.horas <= 0) errores.push(`Las horas de ${nombre(f.areaId)} tienen que ser mayores que cero.`);
   }
@@ -59,7 +59,7 @@ export function validarFilasDeAreas(
     const suma = filas.reduce((s, f) => s + (f.horas ?? 0), 0);
     if (Math.abs(suma - horasTotales) > TOLERANCIA) {
       errores.push(
-        `Las horas de las areas suman ${formatearNumero(suma, 2)} h y tienen que sumar exactamente las ${formatearNumero(horasTotales, 2)} h del total.`,
+        `Las horas de las áreas suman ${formatearNumero(suma, 2)} h y tienen que sumar exactamente las ${formatearNumero(horasTotales, 2)} h del total.`,
       );
     }
   }
@@ -105,20 +105,20 @@ export function EditorDeAreas({ catalogo, filas, onCambio, horasTotales, etiquet
         {filas.map((f, i) => (
           <div className={varias ? 'editor-areas-fila con-horas' : 'editor-areas-fila'} key={i}>
             <SelectorUnico
-              etiqueta="Area"
+              etiqueta="Área"
               requerido
               anchoMinimo={120}
               valor={f.areaId}
               opciones={opcionesArea}
-              textoVacio="Elegir area..."
+              textoVacio="Elegir área..."
               onCambio={(areaId) => cambiar(i, { areaId, subareaId: null })}
             />
             <SelectorUnico
-              etiqueta="Subarea"
+              etiqueta="Subárea"
               anchoMinimo={120}
               valor={f.subareaId}
               opciones={subareasDe(f.areaId)}
-              textoVacio="Sin subarea"
+              textoVacio="Sin subárea"
               onCambio={(subareaId) => cambiar(i, { subareaId })}
             />
             {varias && (
@@ -154,7 +154,7 @@ export function EditorDeAreas({ catalogo, filas, onCambio, horasTotales, etiquet
       </div>
       <div className="editor-areas-pie">
         <button type="button" className="boton-secundario" onClick={agregar}>
-          + Agregar otra area
+          + Agregar otra área
         </button>
         {varias && horasTotales !== null && (
           <span
@@ -171,8 +171,8 @@ export function EditorDeAreas({ catalogo, filas, onCambio, horasTotales, etiquet
       </div>
       <span className="ayuda-campo">
         {varias
-          ? `Cada area cubre su parte con la capacidad de su propia area. Las horas de todas tienen que sumar las ${etiquetaTotal}.`
-          : 'Si el trabajo lo hacen varias areas, agregalas y repartí las horas entre ellas.'}
+          ? `Cada área cubre su parte con la capacidad de su propia área. Las horas de todas tienen que sumar las ${etiquetaTotal}.`
+          : 'Si el trabajo lo hacen varias áreas, agregalas y repartí las horas entre ellas.'}
       </span>
     </div>
   );

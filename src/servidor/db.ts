@@ -40,8 +40,8 @@ export function nuevoId(): string {
 }
 
 /**
- * Estados mínimos de cotización (sección 15). Viven en una tabla, así que la lista
- * se puede ampliar desde la aplicación sin tocar código.
+ * Estados de cotización (D37): son tres fijos. Viven en una tabla, pero `migrarEstadosDeCotizacion`
+ * borra los demás en cada apertura, así que agregar uno requiere tocar esta lista.
  */
 export { ESTADO_COTIZACION_ACTIVO, ESTADO_COTIZACION_INACTIVO, ESTADO_COTIZACION_PROYECTO_EN_CURSO };
 
@@ -238,6 +238,8 @@ function sembrarCatalogos(db: BaseDatos): void {
   for (const p of PARAMETROS_POR_OMISION) {
     insertarParametro.run(p.clave, p.valor, p.descripcion, USUARIO_SISTEMA, momento);
   }
+  // El horizonte de proyeccion dejo de ser un parametro (D54): el motor lo calcula solo. Se quita de las bases que lo traian.
+  db.prepare("DELETE FROM parametro WHERE clave = 'horizonte_semanas'").run();
 }
 
 /** Valores por omisión de los parámetros del modelo. */
@@ -262,17 +264,12 @@ const PARAMETROS_POR_OMISION: ReadonlyArray<{ clave: string; valor: number; desc
     valor: 45,
     descripcion: 'Jornada semanal estandar (lunes a viernes, 9 h por dia). Escala las horas de feriado por jornada.',
   },
-  // Los dos siguientes ya los usaba el motor con estos mismos valores aunque no existieran en la tabla:
-  // ahora figuran, asi se pueden ver y editar desde el panel de Parametros en una base nueva.
+  // Ya lo usaba el motor con este mismo valor aunque no existiera en la tabla: ahora figura, asi se puede ver y
+  // editar desde el panel de Parametros en una base nueva.
   {
     clave: 'eficiencia_base',
     valor: 1,
     descripcion: 'Porcentaje de disponibilidad esperada (0 a 100 %) para semanas sin historial de ausencias. 80 % = 36 h efectivas de 45 h.',
-  },
-  {
-    clave: 'horizonte_semanas',
-    valor: 52,
-    descripcion: 'Semanas futuras que proyecta el modelo desde hoy.',
   },
 ];
 

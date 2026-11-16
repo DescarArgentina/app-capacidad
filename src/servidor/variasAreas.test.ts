@@ -199,7 +199,7 @@ describe('proyectos con varias areas: edicion', () => {
     asignar(m, entradaAsignacion(m, m.gus, id, { areaRepresentadaId: m.sim, subareaRepresentadaId: m.procesos }));
     expect(() =>
       actualizarProyecto(m.ctx, id, entradaProyecto(m, { areas: [{ areaId: m.dis, subareaId: null, horas: 600 }, { areaId: m.ges, subareaId: null, horas: 400 }] })),
-    ).toThrow(/Gus esta asignado representando a Simulacion/);
+    ).toThrow(/Gus está asignado representando a Simulacion/);
   });
 
   it('borrar el proyecto borra tambien sus areas', () => {
@@ -267,7 +267,7 @@ describe('seguimiento por area y del proyecto entero', () => {
 
     const { areas: _a, ...simple } = entradaProyecto(m, { nombre: 'Simple' });
     const { id: idSimple } = crearProyecto(m.ctx, simple);
-    expect(() => actualizarSeguimientoProyecto(m.ctx, idSimple, { tramoId: 'x', porcentajeAvance: 10 })).toThrow(/una sola area/);
+    expect(() => actualizarSeguimientoProyecto(m.ctx, idSimple, { tramoId: 'x', porcentajeAvance: 10 })).toThrow(/una sola área/);
   });
 
   it('todo el cambio es atomico: si algo falla no queda a medias', () => {
@@ -281,7 +281,7 @@ describe('asignaciones en proyectos con varias areas', () => {
   it('una persona de otra area tiene que elegir a cual representa', () => {
     const m = mundo();
     const { id } = crearProyecto(m.ctx, entradaProyecto(m));
-    expect(() => asignar(m, entradaAsignacion(m, m.gus, id))).toThrow(/Gus es de Gestion.*elegi cual representa/);
+    expect(() => asignar(m, entradaAsignacion(m, m.gus, id))).toThrow(/Gus es de Gestion.*elegí cuál representa/);
   });
 
   it('con un area valida queda guardada y se lista con el area que representa', () => {
@@ -296,7 +296,7 @@ describe('asignaciones en proyectos con varias areas', () => {
   it('rechaza representar un area que el proyecto no tiene', () => {
     const m = mundo();
     const { id } = crearProyecto(m.ctx, entradaProyecto(m));
-    expect(() => asignar(m, entradaAsignacion(m, m.ana, id, { areaRepresentadaId: m.ges }))).toThrow(/no es una de las areas/);
+    expect(() => asignar(m, entradaAsignacion(m, m.ana, id, { areaRepresentadaId: m.ges }))).toThrow(/no es una de las áreas/);
   });
 
   it('una persona cuya area esta en el proyecto no necesita elegir nada', () => {
@@ -352,7 +352,7 @@ describe('porcentaje del proyecto y topes de horas', () => {
     const { id } = crearProyecto(m.ctx, entradaProyecto(m)); // 1000 h
     asignar(m, entradaAsignacion(m, m.ana, id, { pesoDedicacion: 0.6, porcentajeSobre: 'proyecto' }));
     expect(() => asignar(m, entradaAsignacion(m, m.juan, id, { pesoDedicacion: 0.5, porcentajeSobre: 'proyecto' }))).toThrow(
-      /sumarian 1100\.0 h, el 110 %/,
+      /sumarían 1100\.0 h, el 110 %/,
     );
     // Justo el 100 % si entra.
     expect(() => asignar(m, entradaAsignacion(m, m.juan, id, { pesoDedicacion: 0.4, porcentajeSobre: 'proyecto' }))).not.toThrow();
@@ -474,6 +474,67 @@ describe('el motor ve lo que se guardo', () => {
   });
 });
 
+describe('Detalle por proyecto: avance y horas consumidas ponderados por area (de punta a punta)', () => {
+  // Proyecto de 100 h repartido 50 % / 50 %: lo que se carga por area llega ponderado al total.
+  const detalleDe = async (m: ReturnType<typeof mundo>, id: string, areas: string[] = []) => {
+    const { calcularModoReal } = await import('../motor/motor');
+    const { detalleProyectos, FILTRO_VACIO } = await import('../motor/vistas');
+    const r = calcularModoReal(cargarDatosModelo(m.ctx.db), { hoy: HOY, horizonteSemanas: 10 });
+    return detalleProyectos(r, { ...FILTRO_VACIO, areas }).filter((f) => f.id === id);
+  };
+  const proyectoCien = (m: ReturnType<typeof mundo>) =>
+    crearProyecto(m.ctx, entradaProyecto(m, { horasPresupuestadas: 100, areas: [
+      { areaId: m.dis, subareaId: null, horas: 50 },
+      { areaId: m.sim, subareaId: m.procesos, horas: 50 },
+    ] })).id;
+
+  it('10 % en un area que es la mitad del proyecto = 5 % del total; filtrando el area se ve su 10 %', async () => {
+    const m = mundo();
+    const id = proyectoCien(m);
+    const dis = listarProyectos(m.ctx.db).find((x) => x.id === id)!.areas.find((a) => a.area === 'Diseño')!;
+    actualizarSeguimientoProyecto(m.ctx, id, { tramoId: dis.tramoId!, porcentajeAvance: 10, horasConsumidas: 5 });
+
+    const [total] = await detalleDe(m, id);
+    expect(total!.porcentajeAvance).toBeCloseTo(5, 9);
+    expect(total!.horasConsumidas).toBe(5);
+    expect(total!.horasPresupuestadas).toBe(100);
+
+    const [soloDiseño] = await detalleDe(m, id, ['Diseño']);
+    expect(soloDiseño!.porcentajeAvance).toBe(10);
+    expect(soloDiseño!.horasConsumidas).toBe(5);
+    expect(soloDiseño!.horasPresupuestadas).toBe(50);
+
+    // La otra area todavia no cargo nada: no hay avance ni horas propias.
+    const [soloSimulacion] = await detalleDe(m, id, ['Simulacion']);
+    expect(soloSimulacion!.porcentajeAvance).toBeNull();
+    expect(soloSimulacion!.horasConsumidas).toBeNull();
+  });
+
+  it('cuando las dos areas cargan avance, el total es el promedio ponderado por su parte del presupuesto', async () => {
+    const m = mundo();
+    const id = proyectoCien(m);
+    const areas = listarProyectos(m.ctx.db).find((x) => x.id === id)!.areas;
+    actualizarSeguimientoProyecto(m.ctx, id, { tramoId: areas.find((a) => a.area === 'Diseño')!.tramoId!, porcentajeAvance: 10, horasConsumidas: 5 });
+    actualizarSeguimientoProyecto(m.ctx, id, { tramoId: areas.find((a) => a.area === 'Simulacion')!.tramoId!, porcentajeAvance: 40, horasConsumidas: 20 });
+
+    const [total] = await detalleDe(m, id);
+    expect(total!.porcentajeAvance).toBeCloseTo(25, 9); // 10 % de 50 h + 40 % de 50 h = 25 de 100
+    expect(total!.horasConsumidas).toBe(25);
+  });
+
+  it('con partes desiguales (30 / 70) cada area pesa lo que le toca del presupuesto', async () => {
+    const m = mundo();
+    const id = crearProyecto(m.ctx, entradaProyecto(m, { horasPresupuestadas: 100, areas: [
+      { areaId: m.dis, subareaId: null, horas: 30 },
+      { areaId: m.sim, subareaId: m.procesos, horas: 70 },
+    ] })).id;
+    const areas = listarProyectos(m.ctx.db).find((x) => x.id === id)!.areas;
+    actualizarSeguimientoProyecto(m.ctx, id, { tramoId: areas.find((a) => a.area === 'Diseño')!.tramoId!, porcentajeAvance: 100 });
+    const [total] = await detalleDe(m, id);
+    expect(total!.porcentajeAvance).toBeCloseTo(30, 9); // el area chica terminada = 30 % del proyecto
+  });
+});
+
 describe('volver de varias areas a una sola (casos que se vieron probando en pantalla)', () => {
   it('con la lista vacia (como la manda la pantalla) el area que queda conserva su avance y sus horas consumidas', () => {
     const m = mundo();
@@ -495,7 +556,7 @@ describe('volver de varias areas a una sola (casos que se vieron probando en pan
 
     expect(() =>
       actualizarProyecto(m.ctx, id, entradaProyecto(m, { areaId: m.dis, subareaId: null, horasPresupuestadas: 1000, areas: [] })),
-    ).toThrow(/Gus esta asignado representando a Simulacion/);
+    ).toThrow(/Gus está asignado representando a Simulacion/);
     expect(listarProyectos(m.ctx.db).find((x) => x.id === id)!.areas).toHaveLength(2);
   });
 
@@ -524,7 +585,7 @@ describe('volver de varias areas a una sola (casos que se vieron probando en pan
         nombre: 'Cot', numeroPresupuesto: null, clienteId: null, areaId: m.dis, subareaId: null, horasTotales: 500,
         fechaInicio: HOY, fechaDeadline: null, pesoPrioridad: null, estado: 'Activo', observaciones: null, areas: [],
       }),
-    ).toThrow(/Gus esta asignado representando a Simulacion/);
+    ).toThrow(/Gus está asignado representando a Simulacion/);
   });
 
   it('la auditoria cuenta de verdad que paso con las areas (no "(vacio)")', () => {
@@ -534,7 +595,7 @@ describe('volver de varias areas a una sola (casos que se vieron probando en pan
     const detalle = (m.ctx.db
       .prepare("SELECT detalle FROM auditoria WHERE entidad = 'proyecto' AND entidad_id = ? AND accion = 'edicion' ORDER BY fecha DESC")
       .get(id) as { detalle: string }).detalle;
-    expect(detalle).toContain('Areas: Diseño (600 h) + Simulacion / Procesos (400 h) -> Diseño');
+    expect(detalle).toContain('Áreas: Diseño (600 h) + Simulacion / Procesos (400 h) -> Diseño');
     expect(detalle).not.toContain('vacio');
   });
 

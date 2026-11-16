@@ -10,11 +10,11 @@ import cors from 'cors';
 import express from 'express';
 import { z } from 'zod';
 
+import { esFechaReal } from '../motor/calendario';
 import { calcularConCotizaciones, type ResultadoMotor } from '../motor/motor';
 import { ESTADO_COTIZACION_ACTIVO, type DatosModelo } from '../motor/tipos';
 import {
   alertasPorColaborador,
-  auditoriaFactorEstacional,
   avisosNuevos,
   deficitDeCotizaciones,
   detalleProyectos,
@@ -47,7 +47,7 @@ const PUERTO = Number(process.env['PUERTO'] ?? 3001);
 const db: BaseDatos = abrirBase();
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
 // ---------------------------------------------------------------------------
 // Cache del cálculo
@@ -93,19 +93,22 @@ function hoyPorOmision(): string {
 // Validación de entrada
 // ---------------------------------------------------------------------------
 
+/** Fecha `AAAA-MM-DD` que existe en el calendario (rechaza 2026-02-31). */
+const fechaISO = z.string().refine(esFechaReal, { message: 'no es una fecha válida (AAAA-MM-DD)' });
+
 const esquemaFiltro = z.object({
   areas: z.array(z.string()).default([]),
   subareas: z.array(z.string()).default([]),
   itemIds: z.array(z.string()).default([]),
   estados: z.array(z.enum(['en curso', 'pausado', 'terminado', 'cotizacion'])).default([]),
-  desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
-  hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
+  desde: fechaISO.nullable().default(null),
+  hasta: fechaISO.nullable().default(null),
 });
 
 const esquemaVistaSemanal = z.object({
   filtro: esquemaFiltro.optional(),
   cotizacionesIncluidas: z.array(z.string()).default([]),
-  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hoy: fechaISO.optional(),
   /**
    * Objetivo a usar solo para esta consulta, sin guardarlo. Permite que la pantalla
    * muestre el efecto de un valor mientras se tipea, calculado siempre por el
@@ -120,7 +123,12 @@ const esquemaVistaSemanal = z.object({
 
 /** Contexto inicial: parámetros, opciones de filtro y cotizaciones disponibles. */
 app.get('/api/contexto', (req, res) => {
-  const hoy = typeof req.query['hoy'] === 'string' ? req.query['hoy'] : hoyPorOmision();
+  const hoyPedido = typeof req.query['hoy'] === 'string' ? req.query['hoy'] : null;
+  if (hoyPedido !== null && !esFechaReal(hoyPedido)) {
+    res.status(400).json({ error: 'La fecha de hoy no es válida (AAAA-MM-DD).' });
+    return;
+  }
+  const hoy = hoyPedido ?? hoyPorOmision();
   const datos = datosVigentes();
   const r = resultado(hoy, []);
 
@@ -130,9 +138,15 @@ app.get('/api/contexto', (req, res) => {
     semanas: r.semanas,
     parametros: datos.parametros,
     opciones: opcionesDeFiltro(r),
+    // Los activos, más quien tiene fecha de baja pero todavía tiene barras en el Gantt (asignaciones
+    // a proyectos): si no, sus barras se ven pero no se lo puede elegir en el filtro Colaborador.
     colaboradores: datos.colaboradores
-      .filter((c) => c.fechaBaja === null)
-      .map((c) => ({ id: c.id, nombre: c.nombre, area: c.area, subarea: c.subarea }))
+      .filter(
+        (c) =>
+          c.fechaBaja === null ||
+          datos.asignaciones.some((a) => a.colaboradorId === c.id && a.proyectoId !== null),
+      )
+      .map((c) => ({ id: c.id, nombre: c.nombre, area: c.area, subarea: c.subarea, fechaBaja: c.fechaBaja }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
     cotizaciones: datos.cotizaciones.map((c) => ({
       id: c.id,
@@ -156,7 +170,7 @@ app.get('/api/contexto', (req, res) => {
 app.post('/api/vista/semanal', (req, res) => {
   const parseado = esquemaVistaSemanal.safeParse(req.body);
   if (!parseado.success) {
-    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    res.status(400).json({ error: 'Petición inválida', detalle: parseado.error.issues });
     return;
   }
   const { cotizacionesIncluidas } = parseado.data;
@@ -178,14 +192,14 @@ app.post('/api/vista/semanal', (req, res) => {
 const esquemaVistaProyectos = z.object({
   filtro: esquemaFiltro.optional(),
   cotizacionesIncluidas: z.array(z.string()).default([]),
-  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hoy: fechaISO.optional(),
 });
 
 /** Vista 20.2: detalle por proyecto. */
 app.post('/api/vista/proyectos', (req, res) => {
   const parseado = esquemaVistaProyectos.safeParse(req.body);
   if (!parseado.success) {
-    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    res.status(400).json({ error: 'Petición inválida', detalle: parseado.error.issues });
     return;
   }
   const { cotizacionesIncluidas } = parseado.data;
@@ -198,15 +212,13 @@ app.post('/api/vista/proyectos', (req, res) => {
     proyectos: detalleProyectos(r, filtro),
     // Cuenta proyectos, no areas: uno de varias areas son varios items del motor.
     totalProyectosSinFiltrar: new Set(r.items.map((i) => i.proyectoId)).size,
-    // Factor estacional con su base historica, para poder auditarlo (secciones 9 y 20.2).
-    factoresEstacionales: auditoriaFactorEstacional(r, filtro),
   });
 });
 
 const esquemaVistaTrimestral = z.object({
   filtro: esquemaFiltro.optional(),
   cotizacionesIncluidas: z.array(z.string()).default([]),
-  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hoy: fechaISO.optional(),
   /** Objetivo trimestral a usar para esta consulta (mismo criterio que el semanal). */
   objetivoHorasTrimestre: z.number().min(0).max(10_000_000).optional(),
 });
@@ -215,7 +227,7 @@ const esquemaVistaTrimestral = z.object({
 app.post('/api/vista/trimestral', (req, res) => {
   const parseado = esquemaVistaTrimestral.safeParse(req.body);
   if (!parseado.success) {
-    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    res.status(400).json({ error: 'Petición inválida', detalle: parseado.error.issues });
     return;
   }
   const { cotizacionesIncluidas } = parseado.data;
@@ -227,7 +239,6 @@ app.post('/api/vista/trimestral', (req, res) => {
   res.json({
     ...resumenTrimestral(r, filtro, objetivo),
     factorEstacionalPorArea: pivotFactorEstacionalPorArea(r),
-    factoresEstacionales: auditoriaFactorEstacional(r, filtro),
   });
 });
 
@@ -239,14 +250,14 @@ const esquemaFiltroGantt = z.object({
 
 const esquemaVistaGantt = z.object({
   filtro: esquemaFiltroGantt.optional(),
-  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hoy: fechaISO.optional(),
 });
 
 /** Vista 20.4: linea de tiempo (Gantt) por colaborador. */
 app.post('/api/vista/gantt', (req, res) => {
   const parseado = esquemaVistaGantt.safeParse(req.body);
   if (!parseado.success) {
-    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    res.status(400).json({ error: 'Petición inválida', detalle: parseado.error.issues });
     return;
   }
   const hoy = parseado.data.hoy ?? hoyPorOmision();
@@ -264,7 +275,7 @@ app.post('/api/vista/gantt', (req, res) => {
 const esquemaVistaCotizaciones = z.object({
   filtro: esquemaFiltro.optional(),
   cotizacionesSeleccionadas: z.array(z.string()).default([]),
-  hoy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hoy: fechaISO.optional(),
 });
 
 /**
@@ -277,7 +288,7 @@ const esquemaVistaCotizaciones = z.object({
 app.post('/api/vista/cotizaciones', (req, res) => {
   const parseado = esquemaVistaCotizaciones.safeParse(req.body);
   if (!parseado.success) {
-    res.status(400).json({ error: 'Peticion invalida', detalle: parseado.error.issues });
+    res.status(400).json({ error: 'Petición inválida', detalle: parseado.error.issues });
     return;
   }
   const hoy = parseado.data.hoy ?? hoyPorOmision();
@@ -358,7 +369,7 @@ function leer<T>(res: express.Response, accion: () => T): void {
   }
 }
 
-const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const fecha = fechaISO;
 const fechaOpcional = fecha.nullable().default(null);
 const textoOpcional = z.string().trim().min(1).nullable().default(null);
 /**
@@ -540,7 +551,7 @@ app.post(
   async (req, res) => {
     try {
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
-        res.status(422).json({ error: 'No llego ningun archivo.', errores: ['No llego ningun archivo.'] });
+        res.status(422).json({ error: 'No llego ningún archivo.', errores: ['No llego ningún archivo.'] });
         return;
       }
       res.json(await analizarAusencias(db, req.body));
@@ -659,6 +670,12 @@ app.delete('/api/datos/proyectos/:id', (req, res) => {
   escribir(res, () => crud.borrarProyecto(ctx(req), req.params.id));
 });
 
+/** Deshacer el borrado de un proyecto nacido de una cotizacion: vuelve a vincularlos. */
+app.post('/api/datos/proyectos/:id/volver-a-vincular', (req, res) => {
+  const cuerpo = z.object({ cotizacionId: z.string().min(1) }).parse(req.body);
+  escribir(res, () => crud.volverAVincularProyecto(ctx(req), req.params.id, cuerpo.cotizacionId));
+});
+
 // ------------------------------------------------------------ asignaciones
 const esquemaAsignacion = z.object({
   colaboradorId: z.string(),
@@ -761,7 +778,7 @@ app.post('/api/datos/cotizaciones/:id/convertir', (req, res) => {
   escribir(res, () => crud.convertirCotizacion(ctx(req), req.params.id, hoyPorOmision()));
 });
 
-/** Deshace una conversion: borra el proyecto creado y vuelve la cotizacion a Borrador. */
+/** Deshace una conversion: borra el proyecto creado y vuelve la cotizacion a Activo (el N° de presupuesto del proyecto vuelve con ella). */
 app.post('/api/datos/cotizaciones/:id/revertir-conversion', (req, res) => {
   escribir(res, () => crud.revertirConversion(ctx(req), req.params.id));
 });
@@ -782,6 +799,15 @@ app.put('/api/datos/parametros/:clave', (req, res) => {
 
 // Traduce los errores de validacion de entrada de zod en respuestas legibles.
 app.use((error: unknown, _req: express.Request, res: express.Response, siguiente: express.NextFunction) => {
+  const tipo = (error as { type?: string } | null)?.type;
+  if (tipo === 'entity.parse.failed') {
+    res.status(400).json({ error: 'El cuerpo de la petición no es un JSON válido.' });
+    return;
+  }
+  if (tipo === 'entity.too.large') {
+    res.status(413).json({ error: 'La petición es demasiado grande.' });
+    return;
+  }
   if (error instanceof z.ZodError) {
     res.status(400).json({
       error: 'Datos invalidos: ' + error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; '),
@@ -803,7 +829,7 @@ app.use((error: unknown, _req: express.Request, res: express.Response, siguiente
 app.get('/api/informe/exportar', async (req, res) => {
   const formato = String(req.query['formato'] ?? '');
   if (!(FORMATOS_INFORME as readonly string[]).includes(formato)) {
-    res.status(400).json({ error: 'Formato invalido: tiene que ser pdf o xlsx.' });
+    res.status(400).json({ error: 'Formato inválido: tiene que ser pdf o xlsx.' });
     return;
   }
   try {

@@ -34,15 +34,10 @@ import { borrarCotizacion } from './datos/api';
 import { Confirmacion, type PedidoConfirmacion, useOrden } from './datos/primitivos';
 import { etiquetaArea, formatearFecha, formatearFechaOSino, formatearHoras } from './formato';
 import { Globo, Tarjeta } from './graficoSemanal';
-import type { RangoFechas } from './rangoFechas';
+import { subareasFiltradas } from './opcionesFiltradas';
+import { rangoFechasPorOmision, type RangoFechas } from './rangoFechas';
 import { SelectorMultiple } from './SelectorMultiple';
 import { useAutoRefresh } from './useAutoRefresh';
-
-function sumarSemanas(semana: string, cantidad: number): string {
-  const d = new Date(`${semana}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + cantidad * 7);
-  return d.toISOString().slice(0, 10);
-}
 
 type FiltroBase = Omit<FiltroVista, 'desde' | 'hasta'>;
 
@@ -123,6 +118,19 @@ export function VistaCotizaciones({
   }, [recargar]);
   useAutoRefresh(recargar);
 
+  // Subárea se acota por el Área elegida, igual que en el Tablero (a pedido del usuario); si al
+  // cambiar el Área alguna subárea elegida deja de corresponder, se descarta.
+  const subareasDisponibles = useMemo(
+    () => subareasFiltradas(contexto.opciones, filtroBase),
+    [contexto.opciones, filtroBase.areas],
+  );
+  useEffect(() => {
+    const validas = new Set(subareasDisponibles.map((s) => s.valor));
+    if (filtroBase.subareas.some((s) => !validas.has(s))) {
+      setFiltroBase((f) => ({ ...f, subareas: f.subareas.filter((s) => validas.has(s)) }));
+    }
+  }, [subareasDisponibles]);
+
   const alternar = (id: string): void => {
     setAviso(null);
     setSeleccionadas((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -134,7 +142,7 @@ export function VistaCotizaciones({
       titulo: `Convertir "${nombre}" en proyecto`,
       mensaje:
         'Se crea un proyecto confirmado con estos mismos datos y se copian las asignaciones de colaboradores que ya tenía cargadas, como asignaciones confirmadas sobre el proyecto nuevo.',
-      detalle: 'La cotización original se conserva, marcada como convertida (sección 13).',
+      detalle: 'La cotización original se conserva, marcada como convertida.',
       textoConfirmar: 'Convertir',
       alConfirmar: async () => {
         setConvirtiendoId(id);
@@ -184,8 +192,13 @@ export function VistaCotizaciones({
     if (p.fechaFinEstimadaSinCotizaciones === null && p.fechaFinEstimadaConCotizaciones === null) return false;
     return true;
   });
-  const ordenCotizaciones = useOrden(filas, 'fechaInicio');
-  const ordenImpacto = useOrden(impactoProyectos, 'nombre');
+  // Area ordena por lo que se ve (todas las áreas con su subárea), no solo por el área principal.
+  const ordenCotizaciones = useOrden(filas, 'fechaInicio', true, {
+    area: (c) => c.areas.map((a) => etiquetaArea(a.area, a.subarea)).join(' | '),
+  });
+  const ordenImpacto = useOrden(impactoProyectos, 'nombre', true, {
+    area: (p) => etiquetaArea(p.area, p.subarea),
+  });
 
   return (
     <>
@@ -195,20 +208,20 @@ export function VistaCotizaciones({
         <h2>Filtros</h2>
         <div className="cuerpo filtros">
           <SelectorMultiple
-            etiqueta="Area"
+            etiqueta="Área"
             opciones={contexto.opciones.areas}
             seleccion={filtro.areas}
             onCambio={(areas) => setFiltroBase((f) => ({ ...f, areas }))}
           />
           <SelectorMultiple
-            etiqueta="Subarea"
-            opciones={contexto.opciones.subareas}
+            etiqueta="Subárea"
+            opciones={subareasDisponibles}
             seleccion={filtro.subareas}
             onCambio={(subareas) => setFiltroBase((f) => ({ ...f, subareas }))}
             anchoMinimo={230}
           />
           <div className="campo" style={{ minWidth: 145 }}>
-            <label htmlFor="desde-cot">Periodo desde</label>
+            <label htmlFor="desde-cot">Período desde</label>
             <input
               id="desde-cot"
               type="date"
@@ -217,7 +230,7 @@ export function VistaCotizaciones({
             />
           </div>
           <div className="campo" style={{ minWidth: 145 }}>
-            <label htmlFor="hasta-cot">Periodo hasta</label>
+            <label htmlFor="hasta-cot">Período hasta</label>
             <input
               id="hasta-cot"
               type="date"
@@ -230,10 +243,8 @@ export function VistaCotizaciones({
             className="enlace-tenue"
             onClick={() => {
               setFiltroBase(FILTRO_BASE_VACIO);
-              onCambiarRangoFechas({
-                desde: sumarSemanas(contexto.semanaActual, -8),
-                hasta: sumarSemanas(contexto.semanaActual, 52),
-              });
+              // El mismo rango que restablece el Tablero: es compartido entre las dos pantallas.
+              onCambiarRangoFechas(rangoFechasPorOmision(contexto.semanaActual));
             }}
           >
             Restablecer filtros
@@ -260,7 +271,7 @@ export function VistaCotizaciones({
                     <th></th>
                     {ordenCotizaciones.encabezado('nombre', 'Cotización', { className: 'alinear-izquierda' })}
                     {ordenCotizaciones.encabezado('idHubspot', 'ID HubSpot')}
-                    {ordenCotizaciones.encabezado('area', 'Area', { className: 'alinear-izquierda' })}
+                    {ordenCotizaciones.encabezado('area', 'Área', { className: 'alinear-izquierda' })}
                     {ordenCotizaciones.encabezado('horasTotales', 'Horas potenciales')}
                     {ordenCotizaciones.encabezado('fechaCotizada', 'Fecha cotizada', {
                       titulo: 'Solo de registro: no interviene en ningún cálculo',
@@ -288,6 +299,14 @@ export function VistaCotizaciones({
                         {c.cliente !== null && (
                           <div style={{ color: 'var(--texto-tenue)', fontSize: 14.5 }}>{c.cliente}</div>
                         )}
+                        {c.fueraDelFiltro && (
+                          <div
+                            style={{ color: 'var(--texto-tenue)', fontSize: 14.5 }}
+                            title="Está tildada, por eso sigue en el listado aunque no cumpla el Área, la Subárea o el período elegidos."
+                          >
+                            Tildada, fuera del filtro actual
+                          </div>
+                        )}
                       </td>
                       <td>{c.idHubspot ?? '—'}</td>
                       <td className="celda-areas" style={{ textAlign: 'left' }}>
@@ -305,8 +324,8 @@ export function VistaCotizaciones({
                         ) : c.fechaFinEstimada !== null ? (
                           formatearFecha(c.fechaFinEstimada)
                         ) : (
-                          <span title="No se agotan las horas totales dentro del horizonte calculado, al ritmo actual de asignación.">
-                            no llega en el horizonte
+                          <span title="No se agotan las horas totales al ritmo actual de asignación (el cálculo mira hasta 5 años hacia adelante).">
+                            no llega a terminar
                           </span>
                         )}
                       </td>
@@ -455,7 +474,7 @@ export function VistaCotizaciones({
                 <thead>
                   <tr>
                     {ordenImpacto.encabezado('nombre', 'Proyecto', { className: 'alinear-izquierda' })}
-                    {ordenImpacto.encabezado('area', 'Area', { className: 'alinear-izquierda' })}
+                    {ordenImpacto.encabezado('area', 'Área', { className: 'alinear-izquierda' })}
                     {ordenImpacto.encabezado('fechaFinEstimadaSinCotizaciones', 'Fin sin cotizaciones')}
                     {ordenImpacto.encabezado('fechaFinEstimadaConCotizaciones', 'Fin con cotizaciones')}
                     {ordenImpacto.encabezado('diasDeDiferencia', 'Diferencia')}
@@ -469,12 +488,12 @@ export function VistaCotizaciones({
                       <td>
                         {p.fechaFinEstimadaSinCotizaciones !== null
                           ? formatearFecha(p.fechaFinEstimadaSinCotizaciones)
-                          : 'no llega en el horizonte'}
+                          : 'no llega a terminar'}
                       </td>
                       <td>
                         {p.fechaFinEstimadaConCotizaciones !== null
                           ? formatearFecha(p.fechaFinEstimadaConCotizaciones)
-                          : 'no llega en el horizonte'}
+                          : 'no llega a terminar'}
                       </td>
                       <td className={p.diasDeDiferencia !== null && p.diasDeDiferencia > 0 ? 'bajo' : undefined}>
                         {p.diasDeDiferencia === null

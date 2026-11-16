@@ -153,7 +153,11 @@ export const pausarProyecto = (id: string, fechaDesde: string) =>
   enviar<unknown>(`/api/datos/proyectos/${id}/pausar`, 'POST', { fechaDesde });
 export const reanudarProyecto = (id: string, fechaHasta: string) =>
   enviar<unknown>(`/api/datos/proyectos/${id}/reanudar`, 'POST', { fechaHasta });
-export const borrarProyecto = (id: string) => enviar<unknown>(`/api/datos/proyectos/${id}`, 'DELETE');
+export const borrarProyecto = (id: string) =>
+  enviar<{ cotizacionOrigenId?: string | null }>(`/api/datos/proyectos/${id}`, 'DELETE');
+/** Deshacer el borrado de un proyecto nacido de una cotizacion: la vuelve a vincular. */
+export const volverAVincularProyecto = (id: string, cotizacionId: string) =>
+  enviar<unknown>(`/api/datos/proyectos/${id}/volver-a-vincular`, 'POST', { cotizacionId });
 
 // ------------------------------------------------------------ asignaciones
 /** Los avisos que devuelve el servidor al guardar una asignacion, ya en formato de pantalla. */

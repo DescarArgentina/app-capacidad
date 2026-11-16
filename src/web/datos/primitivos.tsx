@@ -295,15 +295,26 @@ export function Buscador({
 }
 
 /** Ordena una lista por una columna, con soporte de texto y número. */
-export function useOrden<T>(filas: readonly T[], inicial: keyof T & string, ascendenteInicial = true) {
+export function useOrden<T>(
+  filas: readonly T[],
+  inicial: keyof T & string,
+  ascendenteInicial = true,
+  /**
+   * Valor por el que se ordena una columna cuando lo que se ve en pantalla no es el campo crudo
+   * (p. ej. "(real)" en lugar de la fecha estimada, o el nombre del estado en lugar de su clave):
+   * la columna tiene que ordenar por lo que muestra. `null` queda siempre al final.
+   */
+  valoresDeOrden: Partial<Record<string, (fila: T) => string | number | null>> = {},
+) {
   const [columna, setColumna] = useState<string>(inicial);
   const [ascendente, setAscendente] = useState(ascendenteInicial);
 
   const ordenadas = useMemo(() => {
     const copia = [...filas];
     copia.sort((a, b) => {
-      const va = (a as Record<string, unknown>)[columna];
-      const vb = (b as Record<string, unknown>)[columna];
+      const derivado = valoresDeOrden[columna];
+      const va = derivado !== undefined ? derivado(a) : (a as Record<string, unknown>)[columna];
+      const vb = derivado !== undefined ? derivado(b) : (b as Record<string, unknown>)[columna];
       if (va === vb) return 0;
       if (va === null || va === undefined) return 1;
       if (vb === null || vb === undefined) return -1;

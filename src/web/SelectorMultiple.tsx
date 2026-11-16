@@ -4,7 +4,7 @@
  * se tipea.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 export interface OpcionSelector {
   valor: string;
@@ -38,6 +38,8 @@ export function SelectorMultiple({
   const [busqueda, setBusqueda] = useState('');
   const contenedor = useRef<HTMLDivElement>(null);
   const inputBusqueda = useRef<HTMLInputElement>(null);
+  const idEtiqueta = useId();
+  const idBoton = useId();
 
   useEffect(() => {
     if (!abierto) return;
@@ -88,12 +90,15 @@ export function SelectorMultiple({
 
   return (
     <div className="campo" style={{ minWidth: anchoMinimo, maxWidth: anchoMaximo }}>
-      <label>{etiqueta}</label>
+      <label id={idEtiqueta}>{etiqueta}</label>
       <div className="selector" ref={contenedor}>
         <button
+          id={idBoton}
           type="button"
           className="selector-boton"
           aria-expanded={abierto}
+          aria-haspopup="true"
+          aria-labelledby={`${idEtiqueta} ${idBoton}`}
           onClick={() => setAbierto(!abierto)}
         >
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: 1 }}>{resumen}</span>
@@ -121,7 +126,7 @@ export function SelectorMultiple({
               disabled={seleccion.length === 0}
               onClick={() => onCambio([])}
             >
-              Limpiar seleccion
+              Limpiar selección
             </button>
             <div className="separador" />
             {opciones.length === 0 && (
@@ -191,6 +196,8 @@ export function SelectorUnico({
   const [busqueda, setBusqueda] = useState('');
   const contenedor = useRef<HTMLDivElement>(null);
   const inputBusqueda = useRef<HTMLInputElement>(null);
+  const idEtiqueta = useId();
+  const idBoton = useId();
 
   useEffect(() => {
     if (!abierto) return;
@@ -232,15 +239,18 @@ export function SelectorUnico({
 
   return (
     <div className={anchoTotal === true ? 'campo ancho-total' : 'campo'} style={{ minWidth: anchoMinimo, maxWidth: anchoMaximo }}>
-      <label>
+      <label id={idEtiqueta}>
         {etiqueta}
         {requerido === true && <span style={{ color: 'var(--alerta)' }}> *</span>}
       </label>
       <div className="selector" ref={contenedor}>
         <button
+          id={idBoton}
           type="button"
           className="selector-boton"
           aria-expanded={abierto}
+          aria-haspopup="true"
+          aria-labelledby={`${idEtiqueta} ${idBoton}`}
           onClick={() => setAbierto(!abierto)}
         >
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flex: 1 }}>{resumen}</span>

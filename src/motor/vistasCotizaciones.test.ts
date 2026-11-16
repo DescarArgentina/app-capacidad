@@ -141,9 +141,9 @@ describe('impactoPorColaborador (sección 12): exacto por persona', () => {
     expect(juan.semanaPico).toBe(semana(2));
   });
 
-  it('no cuenta lo que cambia después de que la cotización terminó (otro proyecto absorbe su parte, D18)', () => {
-    // Q (45 h) termina en la segunda semana. Con Q concluida, el 50 % real de Juan pasa a llevarse toda
-    // su capacidad (regla D18): el motor da otra demanda en esas semanas, pero ya no es de la cotización.
+  it('cuando la cotización termina, el proyecto real vuelve a lo que tenía sin ella: la cotización es un modelo paralelo y nunca lo adelanta (N-3)', () => {
+    // Q (45 h) termina en la segunda semana. Con Q concluida, el 50 % real de Juan NO pasa a llevarse su parte (D18 vale solo
+    // entre asignaciones de proyectos): queda en 0,5 como sin cotización, y el proyecto A nunca termina antes que sin ella.
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [proyecto('A', { horasPresupuestadas: 1000 })],
@@ -154,8 +154,10 @@ describe('impactoPorColaborador (sección 12): exacto por persona', () => {
     const { real, con } = ambos(d, ['Q']);
     const ultimaCon = con.colaboradores.find((c) => c.id === 'juan')!.porSemana.at(-1)!;
     const ultimaReal = real.colaboradores.find((c) => c.id === 'juan')!.porSemana.at(-1)!;
-    expect(ultimaCon.demanda).toBeCloseTo(1, 6);
+    expect(ultimaCon.demanda).toBeCloseTo(0.5, 6);
     expect(ultimaReal.demanda).toBeCloseTo(0.5, 6);
+    const finA = (r: typeof real): string | null => r.items.find((i) => i.id === 'A')!.fechaFinEstimada;
+    expect(finA(con) === null || finA(real) === null || finA(con)! >= finA(real)!).toBe(true);
 
     const fin = con.items.find((i) => i.id === 'Q')!.fechaFinEstimada!;
     const juan = impactoPorColaborador(real, con).find((f) => f.colaboradorId === 'juan')!;

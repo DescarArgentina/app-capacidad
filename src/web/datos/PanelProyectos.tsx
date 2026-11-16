@@ -11,10 +11,11 @@ import {
   ErrorServidor,
   pausarProyecto,
   reanudarProyecto,
+  volverAVincularProyecto,
   type ProyectoListado,
   type TodoLosDatos,
 } from './api';
-import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
+import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from '../deshacer';
 import {
   datosDeAreasParaEnviar,
   EditorDeAreas,
@@ -22,7 +23,14 @@ import {
   validarFilasDeAreas,
   type FilaDeArea,
 } from './EditorDeAreas';
-import { colaboradorVigente, formatearFecha, formatearFechaOSino, formatearNumero } from '../formato';
+import {
+  cantidadConNombre,
+  colaboradorVigente,
+  fechaSugeridaDeReanudacion,
+  formatearFecha,
+  formatearFechaOSino,
+  formatearNumero,
+} from '../formato';
 import { SelectorMultiple, SelectorUnico } from '../SelectorMultiple';
 import {
   Buscador,
@@ -89,6 +97,12 @@ function vacio(hoy: string): Borrador {
   };
 }
 
+/** Las columnas del origen ordenan por lo que muestran (el dato crudo es un objeto). */
+const VALORES_DE_ORDEN: Partial<Record<string, (p: ProyectoListado) => string | number | null>> = {
+  idHubspot: (p) => p.cotizacionOrigen?.idHubspot ?? null,
+  cotizacionOrigen: (p) => p.cotizacionOrigen?.nombre ?? null,
+};
+
 /** Las areas de un proyecto listado, como las pide el servidor (vacio si tiene una sola). */
 function areasParaEnviar(p: ProyectoListado): Array<{ areaId: string; subareaId: string | null; horas: number }> {
   return p.areas.length >= 2 ? p.areas.map((a) => ({ areaId: a.areaId, subareaId: a.subareaId, horas: a.horas })) : [];
@@ -96,6 +110,7 @@ function areasParaEnviar(p: ProyectoListado): Array<{ areaId: string; subareaId:
 
 export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdicion, onPedidoConsumido }: Props) {
   const registrarDeshacer = useRegistrarDeshacer();
+  const ids = useIdsRecreados();
   const [borrador, setBorrador] = useState<Borrador>(() => vacio(hoy));
   const [busqueda, setBusqueda] = useState('');
   const [filtroArea, setFiltroArea] = useState<string | null>(null);
@@ -108,6 +123,12 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
     setAvisos([]);
     setErrores([]);
   });
+
+  const cancelarEdicion = (): void => {
+    setBorrador(vacio(hoy));
+    setErrores([]);
+    setAvisos([]);
+  };
 
   const opcionesArea: Opcion[] = datos.areas.map((a) => ({ valor: a.id, etiqueta: a.nombre }));
   const opcionesCliente: Opcion[] = datos.clientes
@@ -131,11 +152,13 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
     const texto = busqueda.trim().toLowerCase();
     return datos.proyectos.filter((p) => {
       if (filtroArea !== null && !p.areas.some((a) => a.areaId === filtroArea)) return false;
-      if (filtroEstado === 'curso' && p.fechaFinReal !== null) return false;
+      // Los mismos tres estados que usa el resto de la app: terminado, pausado (pausa abierta) y en curso.
+      if (filtroEstado === 'curso' && (p.fechaFinReal !== null || p.pausaActiva !== null)) return false;
+      if (filtroEstado === 'pausado' && (p.fechaFinReal !== null || p.pausaActiva === null)) return false;
       if (filtroEstado === 'terminado' && p.fechaFinReal === null) return false;
       if (
         texto !== '' &&
-        !`${p.numeroPresupuesto ?? ''} ${p.nombre} ${p.cliente ?? ''} ${p.areas.map((a) => `${a.area} ${a.subarea ?? ''}`).join(' ')}`
+        !`${p.numeroPresupuesto ?? ''} ${p.cotizacionOrigen?.idHubspot ?? ''} ${p.cotizacionOrigen?.nombre ?? ''} ${p.nombre} ${p.cliente ?? ''} ${p.areas.map((a) => `${a.area} ${a.subarea ?? ''}`).join(' ')}`
           .toLowerCase()
           .includes(texto)
       ) {
@@ -145,7 +168,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
     });
   }, [datos.proyectos, busqueda, filtroArea, filtroEstado]);
 
-  const { ordenadas, encabezado } = useOrden<ProyectoListado>(visibles, 'fechaInicio');
+  const { ordenadas, encabezado } = useOrden<ProyectoListado>(visibles, 'fechaInicio', true, VALORES_DE_ORDEN);
 
   const editar = (p: ProyectoListado): void => {
     setBorrador({
@@ -196,7 +219,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       borrador.fechaDeadline !== null &&
       borrador.fechaDeadline < borrador.fechaInicio
     ) {
-      locales.push('La fecha limite no puede ser anterior a la fecha de inicio.');
+      locales.push('La fecha límite no puede ser anterior a la fecha de inicio.');
     }
     if (
       borrador.fechaInicio !== null &&
@@ -206,6 +229,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       locales.push('La fecha de fin real no puede ser anterior a la fecha de inicio.');
     }
     if (locales.length > 0) {
+      setAvisos([]);
       setErrores(locales);
       return;
     }
@@ -238,7 +262,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
           });
           if (resultado.creadas > 0) {
             avisos.push(
-              `${resultado.creadas} asignación(es) creada(s), con dedicación vacía (exclusiva) cada una.`,
+              `${cantidadConNombre(resultado.creadas, 'asignación creada', 'asignaciones creadas')}, con dedicación vacía (exclusiva) cada una.`,
             );
           }
           if (resultado.omitidas.length > 0) {
@@ -253,7 +277,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
           registrarDeshacer({
             descripcion: `alta de proyecto "${entrada.nombre}"`,
             deshacer: async () => {
-              await borrarProyecto(id);
+              await borrarProyecto(ids.actual(id));
               await onRecargar();
             },
           });
@@ -267,7 +291,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
           registrarDeshacer({
             descripcion: `edición de proyecto "${antes.nombre}"`,
             deshacer: async () => {
-              await actualizarProyecto(idEditado, {
+              await actualizarProyecto(ids.actual(idEditado), {
                 nombre: antes.nombre,
                 numeroPresupuesto: antes.numeroPresupuesto,
                 clienteId: antes.clienteId,
@@ -301,7 +325,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
   const pedirCierre = (p: ProyectoListado): void => {
     onConfirmar({
       titulo: `Cerrar "${p.nombre}"`,
-      mensaje: 'Despues de la fecha de fin real, el proyecto no consume mas capacidad.',
+      mensaje: 'Después de la fecha de fin real, el proyecto no consume más capacidad.',
       textoConfirmar: 'Cerrar proyecto',
       campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: hoy },
       alConfirmar: async (fechaFinReal) => {
@@ -312,7 +336,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
         registrarDeshacer({
           descripcion: `cierre de "${p.nombre}"`,
           deshacer: async () => {
-            await actualizarProyecto(p.id, {
+            await actualizarProyecto(ids.actual(p.id), {
               nombre: p.nombre,
               numeroPresupuesto: p.numeroPresupuesto,
               clienteId: p.clienteId,
@@ -337,9 +361,9 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
     onConfirmar({
       titulo: `Pausar "${p.nombre}"`,
       mensaje:
-        'Mientras este pausado, el proyecto no consume capacidad ni cuenta atraso de fecha limite ' +
-        '(si tenia una cargada, se borra: no se puede seguir midiendo el cumplimiento sin saber ' +
-        'cuando se reanuda). Al reanudarlo, retoma exactamente con las horas que le quedaban.',
+        'Mientras esté pausado, el proyecto no consume capacidad ni cuenta atraso de fecha límite ' +
+        '(si tenía una cargada, se borra: no se puede seguir midiendo el cumplimiento sin saber ' +
+        'cuándo se reanuda). Al reanudarlo, retoma exactamente con las horas que le quedaban.',
       textoConfirmar: 'Pausar proyecto',
       campoFecha: { etiqueta: 'Fecha de pausa', valorInicial: hoy },
       alConfirmar: async (fechaDesde) => {
@@ -350,11 +374,11 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
         registrarDeshacer({
           descripcion: `pausa de "${p.nombre}"`,
           deshacer: async () => {
-            await reanudarProyecto(p.id, fechaDesde!);
+            await reanudarProyecto(ids.actual(p.id), fechaDesde!);
             // Pausar borra la fecha limite (D32): se restaura la que tenia antes,
             // ademas de reanudar, para que el deshacer sea completo.
             if (p.fechaDeadline !== null) {
-              await actualizarProyecto(p.id, {
+              await actualizarProyecto(ids.actual(p.id), {
                 nombre: p.nombre,
                 numeroPresupuesto: p.numeroPresupuesto,
                 clienteId: p.clienteId,
@@ -381,7 +405,8 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       titulo: `Reanudar "${p.nombre}"`,
       mensaje: 'El proyecto vuelve a consumir capacidad desde esta fecha, con las horas que le quedaban pendientes.',
       textoConfirmar: 'Reanudar proyecto',
-      campoFecha: { etiqueta: 'Fecha de reanudacion', valorInicial: hoy },
+      // Hoy, salvo que la pausa empiece despues (pausa futura): no se puede reanudar antes de que empiece.
+      campoFecha: { etiqueta: 'Fecha de reanudación', valorInicial: fechaSugeridaDeReanudacion(hoy, p.pausaActiva?.desde) },
       alConfirmar: async (fechaHasta) => {
         await reanudarProyecto(p.id, fechaHasta!);
         setErrores([]);
@@ -390,9 +415,9 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
         if (p.pausaActiva !== null) {
           const pausaDesde = p.pausaActiva.desde;
           registrarDeshacer({
-            descripcion: `reanudacion de "${p.nombre}"`,
+            descripcion: `reanudación de "${p.nombre}"`,
             deshacer: async () => {
-              await pausarProyecto(p.id, pausaDesde);
+              await pausarProyecto(ids.actual(p.id), pausaDesde);
               await onRecargar();
             },
           });
@@ -406,7 +431,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
     if (p.asignaciones > 0) {
       onConfirmar({
         titulo: `No se puede borrar "${p.nombre}"`,
-        mensaje: `Este proyecto tiene ${p.asignaciones} asignación(es) cargadas. No se puede borrar hasta que las borres primero, o cerralo en vez de eliminarlo.`,
+        mensaje: `Este proyecto tiene ${cantidadConNombre(p.asignaciones, 'asignación cargada', 'asignaciones cargadas')}. No se puede borrar hasta que las borres primero, o cerralo en vez de eliminarlo.`,
         textoConfirmar: 'Entendido',
         soloAviso: true,
         alConfirmar: () => {},
@@ -418,14 +443,19 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       mensaje: 'Si tuvo pausas, ese historial no se recupera al deshacer.',
       textoConfirmar: 'Borrar',
       alConfirmar: async () => {
-        await borrarProyecto(p.id);
+        const { cotizacionOrigenId } = await borrarProyecto(p.id);
         setErrores([]);
         await onRecargar();
-        setAvisos([`"${p.nombre}" borrado.`]);
+        setAvisos([
+          cotizacionOrigenId
+            ? `"${p.nombre}" borrado. Su cotización quedó Inactiva y sin proyecto.`
+            : `"${p.nombre}" borrado.`,
+        ]);
         registrarDeshacer({
           descripcion: `borrado de proyecto "${p.nombre}"`,
           deshacer: async () => {
-            await crearProyecto({
+            // Vuelve con un id nuevo: lo que se haya anotado para deshacer con el id viejo apunta al nuevo.
+            const { id: idNuevo } = await crearProyecto({
               nombre: p.nombre,
               numeroPresupuesto: p.numeroPresupuesto,
               clienteId: p.clienteId,
@@ -439,6 +469,18 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               observaciones: p.observaciones,
               areas: areasParaEnviar(p),
             });
+            ids.reemplazar(p.id, idNuevo);
+            // Si nacio de una cotizacion, vuelve a quedar vinculado como estaba. Si la cotizacion
+            // ya cambio, el proyecto igual vuelve y se avisa (no se deshace a medias en silencio).
+            if (cotizacionOrigenId) {
+              try {
+                await volverAVincularProyecto(idNuevo, cotizacionOrigenId);
+              } catch (e) {
+                setAvisos([
+                  `"${p.nombre}" volvió, pero no se pudo volver a vincular con su cotización: ${(e as Error).message}`,
+                ]);
+              }
+            }
             await onRecargar();
           },
         });
@@ -466,10 +508,10 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               onCambio={(nombre) => setBorrador((b) => ({ ...b, nombre }))}
             />
             <CampoTexto
-              etiqueta="Numero de presupuesto"
+              etiqueta="Número de presupuesto"
               valor={borrador.numeroPresupuesto}
               onCambio={(numeroPresupuesto) => setBorrador((b) => ({ ...b, numeroPresupuesto }))}
-              ayuda="Opcional: puede completarse mas adelante sin que deje de ser el mismo proyecto."
+              ayuda="Opcional: puede completarse más adelante sin que deje de ser el mismo proyecto."
             />
             <SelectorUnico
               etiqueta="Cliente"
@@ -484,7 +526,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               minimo={0}
               valor={borrador.horasPresupuestadas}
               onCambio={(horasPresupuestadas) => setBorrador((b) => ({ ...b, horasPresupuestadas }))}
-              ayuda={borrador.areas.length >= 2 ? 'Total del proyecto: se reparte entre las areas.' : undefined}
+              ayuda={borrador.areas.length >= 2 ? 'Total del proyecto: se reparte entre las áreas.' : undefined}
             />
             <EditorDeAreas
               catalogo={datos.areas}
@@ -507,7 +549,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               onCambio={(fechaInicio) => setBorrador((b) => ({ ...b, fechaInicio }))}
             />
             <CampoFecha
-              etiqueta="Fecha limite"
+              etiqueta="Fecha límite"
               valor={borrador.fechaDeadline}
               minimo={borrador.fechaInicio}
               onCambio={(fechaDeadline) => setBorrador((b) => ({ ...b, fechaDeadline }))}
@@ -543,8 +585,8 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               {guardando ? 'Guardando...' : borrador.id === null ? 'Dar de alta' : 'Guardar cambios'}
             </button>
             {borrador.id !== null && (
-              <button type="button" className="boton-secundario" onClick={() => setBorrador(vacio(hoy))}>
-                Cancelar edicion
+              <button type="button" className="boton-secundario" onClick={cancelarEdicion}>
+                Cancelar edición
               </button>
             )}
           </div>
@@ -554,9 +596,9 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       <section className="panel">
         <h2>Proyectos ({visibles.length} de {datos.proyectos.length})</h2>
         <div className="cuerpo filtros" style={{ paddingBottom: 12 }}>
-          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Numero, nombre, cliente o area" />
+          <Buscador valor={busqueda} onCambio={setBusqueda} marcador="Número, ID HubSpot, nombre, cliente o área" />
           <SelectorUnico
-            etiqueta="Area"
+            etiqueta="Área"
             valor={filtroArea}
             opciones={opcionesArea}
             textoVacio="Todas"
@@ -567,6 +609,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
             valor={filtroEstado}
             opciones={[
               { valor: 'curso', etiqueta: 'En curso' },
+              { valor: 'pausado', etiqueta: 'Pausado' },
               { valor: 'terminado', etiqueta: 'Terminado' },
             ]}
             textoVacio="Todos"
@@ -578,12 +621,14 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
             <thead>
               <tr>
                 {encabezado('numeroPresupuesto', 'N° presupuesto')}
+                {encabezado('idHubspot', 'ID HubSpot', { titulo: 'ID HubSpot de la cotización de la que nació el proyecto' })}
+                {encabezado('cotizacionOrigen', 'Cotización de origen', { className: 'alinear-izquierda' })}
                 {encabezado('nombre', 'Nombre', { className: 'alinear-izquierda' })}
                 {encabezado('cliente', 'Cliente', { className: 'alinear-izquierda' })}
-                {encabezado('area', 'Area')}
+                {encabezado('area', 'Área')}
                 {encabezado('horasPresupuestadas', 'Horas')}
                 {encabezado('fechaInicio', 'Inicio')}
-                {encabezado('fechaDeadline', 'Limite')}
+                {encabezado('fechaDeadline', 'Límite')}
                 {encabezado('fechaFinReal', 'Fin real')}
                 {encabezado('asignaciones', 'Asign.')}
                 <th>Acciones</th>
@@ -593,6 +638,17 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               {ordenadas.map((p) => (
                 <tr key={p.id}>
                   <td style={{ textAlign: 'left' }}>{p.numeroPresupuesto ?? '—'}</td>
+                  <td>{p.cotizacionOrigen?.idHubspot ?? '—'}</td>
+                  <td
+                    style={{ textAlign: 'left' }}
+                    title={
+                      p.cotizacionOrigen === null
+                        ? 'Este proyecto no nació de una cotización'
+                        : `Cotización convertida: ${p.cotizacionOrigen.nombre}${p.cotizacionOrigen.numeroPresupuesto !== null ? ` (N° de presupuesto ${p.cotizacionOrigen.numeroPresupuesto})` : ''}`
+                    }
+                  >
+                    {p.cotizacionOrigen?.nombre ?? '—'}
+                  </td>
                   <td style={{ textAlign: 'left' }}>
                     {p.nombre}
                     {p.pausaActiva !== null && (
@@ -648,7 +704,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               {ordenadas.length === 0 && (
                 <tr>
                   <td colSpan={10} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                    Ningun proyecto coincide con el filtro.
+                    Ningún proyecto coincide con el filtro.
                   </td>
                 </tr>
               )}

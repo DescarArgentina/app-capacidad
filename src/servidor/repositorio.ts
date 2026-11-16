@@ -372,7 +372,6 @@ export function cargarParametros(db: BaseDatos): Parametros {
     jornadaEstandarSemanal: leer('jornada_estandar_semanal', PARAMETROS_INICIALES.jornadaEstandarSemanal),
     objetivoHorasSemana: leer('objetivo_horas_semana', PARAMETROS_INICIALES.objetivoHorasSemana),
     objetivoHorasTrimestre: leer('objetivo_horas_trimestre', PARAMETROS_INICIALES.objetivoHorasTrimestre),
-    horizonteSemanas: leer('horizonte_semanas', PARAMETROS_INICIALES.horizonteSemanas),
   };
 }
 

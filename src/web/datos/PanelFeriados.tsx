@@ -10,7 +10,7 @@ import {
   type ExcepcionListada,
   type TodoLosDatos,
 } from './api';
-import { useAlDeshacer, useRegistrarDeshacer } from '../deshacer';
+import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from '../deshacer';
 import { formatearFecha, formatearNumero } from '../formato';
 import { CampoFecha, CampoNumero, CampoTexto, Mensajes, useOrden, type PedidoConfirmacion } from './primitivos';
 
@@ -32,6 +32,7 @@ const VACIO: Borrador = { id: null, fecha: null, motivo: '', horasADescontar: 9,
 
 export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
   const registrarDeshacer = useRegistrarDeshacer();
+  const ids = useIdsRecreados();
   const [borrador, setBorrador] = useState<Borrador>(VACIO);
   const [errores, setErrores] = useState<string[]>([]);
   const [avisos, setAvisos] = useState<string[]>([]);
@@ -49,6 +50,12 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
     const actual = datos.excepciones.find((e) => e.id === borrador.id);
     return actual !== undefined && actual.modificadoEn !== borrador.modificadoEn;
   }, [datos.excepciones, borrador.id, borrador.modificadoEn]);
+
+  const cancelarEdicion = (): void => {
+    setBorrador(VACIO);
+    setErrores([]);
+    setAvisos([]);
+  };
 
   const editar = (e: ExcepcionListada): void => {
     setBorrador({
@@ -71,6 +78,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
       locales.push('Las horas a descontar tienen que ser mayores que cero.');
     }
     if (locales.length > 0) {
+      setAvisos([]);
       setErrores(locales);
       return;
     }
@@ -90,7 +98,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
         registrarDeshacer({
           descripcion: `alta de feriado "${entrada.motivo}"`,
           deshacer: async () => {
-            await borrarExcepcion(id);
+            await borrarExcepcion(ids.actual(id));
             await onRecargar();
           },
         });
@@ -103,7 +111,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
           registrarDeshacer({
             descripcion: `edición de feriado "${antes.motivo}"`,
             deshacer: async () => {
-              await actualizarExcepcion(idEditado, {
+              await actualizarExcepcion(ids.actual(idEditado), {
                 fecha: antes.semana,
                 motivo: antes.motivo,
                 horasADescontar: antes.horasADescontar,
@@ -137,7 +145,13 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
         registrarDeshacer({
           descripcion: `borrado de feriado "${e.motivo}"`,
           deshacer: async () => {
-            await crearExcepcion({ fecha: e.semana, motivo: e.motivo, horasADescontar: e.horasADescontar });
+            // Vuelve con un id nuevo: lo que se haya anotado para deshacer con el id viejo apunta al nuevo.
+            const { id: idNuevo } = await crearExcepcion({
+              fecha: e.semana,
+              motivo: e.motivo,
+              horasADescontar: e.horasADescontar,
+            });
+            ids.reemplazar(e.id, idNuevo);
             await onRecargar();
           },
         });
@@ -148,7 +162,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
   return (
     <>
       <section className="panel">
-        <h2>{borrador.id === null ? 'Nuevo feriado / excepcion semanal' : 'Editando feriado'}</h2>
+        <h2>{borrador.id === null ? 'Nuevo feriado / excepción semanal' : 'Editando feriado'}</h2>
         <div className="cuerpo">
           {conflicto && (
             <div className="mensaje advertencia" style={{ marginBottom: 12 }}>
@@ -163,7 +177,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
               requerido
               valor={borrador.fecha}
               onCambio={(fecha) => setBorrador((b) => ({ ...b, fecha }))}
-              ayuda="Cualquier dia de esa semana afectada."
+              ayuda="Cualquier día de esa semana afectada."
             />
             <CampoTexto
               etiqueta="Motivo"
@@ -178,7 +192,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
               minimo={0}
               valor={borrador.horasADescontar}
               onCambio={(horasADescontar) => setBorrador((b) => ({ ...b, horasADescontar }))}
-              ayuda="En la jornada estandar. Se escala por la jornada de cada persona."
+              ayuda="En la jornada estándar. Se escala por la jornada de cada persona."
             />
           </div>
           <div className="acciones">
@@ -186,8 +200,8 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
               {guardando ? 'Guardando...' : borrador.id === null ? 'Cargar feriado' : 'Guardar cambios'}
             </button>
             {borrador.id !== null && (
-              <button type="button" className="boton-secundario" onClick={() => setBorrador(VACIO)}>
-                Cancelar edicion
+              <button type="button" className="boton-secundario" onClick={cancelarEdicion}>
+                Cancelar edición
               </button>
             )}
           </div>
@@ -225,7 +239,7 @@ export function PanelFeriados({ datos, onRecargar, onConfirmar }: Props) {
               {ordenadas.length === 0 && (
                 <tr>
                   <td colSpan={4} style={{ textAlign: 'center', color: 'var(--texto-tenue)' }}>
-                    Ningun feriado cargado.
+                    Ningún feriado cargado.
                   </td>
                 </tr>
               )}

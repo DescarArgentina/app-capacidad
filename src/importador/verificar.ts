@@ -175,7 +175,6 @@ try {
   const parametros = cargarParametros(db);
   const esperadoPorClave = new Map(plan.parametros.map((p) => [p.clave, p.valor]));
   compararNumero('Parametro eficiencia_base', esperadoPorClave.get('eficiencia_base') ?? -1, parametros.eficienciaBase);
-  compararNumero('Parametro horizonte_semanas', esperadoPorClave.get('horizonte_semanas') ?? -1, parametros.horizonteSemanas);
   compararNumero(
     'Parametro objetivo_horas_semana',
     esperadoPorClave.get('objetivo_horas_semana') ?? -1,
@@ -200,7 +199,6 @@ try {
   console.log('');
   console.log(`  eficiencia base           ${parametros.eficienciaBase}`);
   console.log(`  objetivo                  ${parametros.objetivoHorasSemana} h/semana`);
-  console.log(`  horizonte                 ${parametros.horizonteSemanas} semanas`);
   console.log(`  jornada estandar          ${parametros.jornadaEstandarSemanal} h/semana`);
   console.log('');
 

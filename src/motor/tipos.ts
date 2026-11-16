@@ -201,7 +201,11 @@ export interface Asignacion {
   modo: ModoDedicacion;
   /** Si `modo === 'porcentaje'`: peso de dedicacion (0..100+). */
   pesoDedicacion: number | null;
-  /** Si `modo === 'horas'`: horas totales asignadas para todo el rango de vigencia. */
+  /**
+   * Si `modo === 'horas'`: horas totales asignadas para todo el rango de vigencia. Con fecha "hasta" se convierten a
+   * porcentaje con la capacidad de la persona en ese período; SIN fecha "hasta" la asignación queda sin peso (reparte
+   * como una dedicación exclusiva) y termina al consumir esas horas (D53).
+   */
   horasAsignadas: number | null;
   /**
    * Solo con `modo === 'porcentaje'`. `'persona'` (lo de siempre): el porcentaje es de
@@ -251,8 +255,6 @@ export interface Parametros {
    * semanal, pero calculado a nivel trimestre.
    */
   objetivoHorasTrimestre: number;
-  /** Cantidad de semanas hacia adelante que proyecta el motor. */
-  horizonteSemanas: number;
 }
 
 /**
@@ -264,7 +266,6 @@ export const PARAMETROS_INICIALES: Parametros = {
   jornadaEstandarSemanal: 45,
   objetivoHorasSemana: 680,
   objetivoHorasTrimestre: 8840,
-  horizonteSemanas: 52,
 };
 
 // ---------------------------------------------------------------------------

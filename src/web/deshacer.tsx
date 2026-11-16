@@ -8,10 +8,14 @@
  *
  * Al deshacer un borrado, el registro se vuelve a crear pero con un id interno nuevo
  * (no hay forma de restaurar el id exacto sin cambiar a borrado logico): el resto de
- * los campos queda identico, confirmado como aceptable por el usuario.
+ * los campos queda identico, confirmado como aceptable por el usuario. Para que deshacer
+ * en cadena no use el id viejo, quien recrea un registro lo anota en `useIdsRecreados()`
+ * y las acciones de deshacer piden el id vigente justo antes de ejecutarse.
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+import { RegistroDeIdsRecreados } from './idsRecreados';
 
 export interface AccionDeshacer {
   /** Se muestra en el aviso despues de deshacer, p. ej. "alta de Proyecto \"X\"". */
@@ -23,6 +27,7 @@ interface ContextoDeshacer {
   registrar: (accion: AccionDeshacer) => void;
   /** Avisa cada vez que se termina de deshacer algo; devuelve la funcion para dejar de avisar. */
   suscribir: (alDeshacer: () => void) => () => void;
+  ids: RegistroDeIdsRecreados;
 }
 
 const Contexto = createContext<ContextoDeshacer | null>(null);
@@ -42,6 +47,7 @@ export function ProveedorDeshacer({ children }: { children: ReactNode }) {
   const [deshaciendo, setDeshaciendo] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const oyentesRef = useRef(new Set<() => void>());
+  const idsRef = useRef(new RegistroDeIdsRecreados());
 
   const registrar = useCallback((accion: AccionDeshacer) => {
     pilaRef.current = [...pilaRef.current, accion].slice(-MAX_ACCIONES);
@@ -53,7 +59,7 @@ export function ProveedorDeshacer({ children }: { children: ReactNode }) {
       oyentesRef.current.delete(alDeshacer);
     };
   }, []);
-  const valor = useMemo(() => ({ registrar, suscribir }), [registrar, suscribir]);
+  const valor = useMemo(() => ({ registrar, suscribir, ids: idsRef.current }), [registrar, suscribir]);
 
   useEffect(() => {
     const alPresionarTecla = (e: KeyboardEvent): void => {
@@ -101,6 +107,13 @@ export function useRegistrarDeshacer(): (accion: AccionDeshacer) => void {
   const ctx = useContext(Contexto);
   if (ctx === null) throw new Error('useRegistrarDeshacer debe usarse dentro de ProveedorDeshacer.');
   return ctx.registrar;
+}
+
+/** Para anotar (`reemplazar`) y consultar (`actual`) los ids de los registros recreados al deshacer un borrado. */
+export function useIdsRecreados(): RegistroDeIdsRecreados {
+  const ctx = useContext(Contexto);
+  if (ctx === null) throw new Error('useIdsRecreados debe usarse dentro de ProveedorDeshacer.');
+  return ctx.ids;
 }
 
 /**
