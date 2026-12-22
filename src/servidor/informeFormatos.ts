@@ -3,8 +3,10 @@
  * aca no se calcula nada, solo se dibuja.
  */
 
-import ExcelJS from 'exceljs';
-import PDFDocument from 'pdfkit';
+// ExcelJS y PDFKit se cargan recien al generar un informe (import dinamico mas abajo): leerlas del disco de red
+// al arrancar costaba decenas de segundos y solo se usan al exportar.
+import type ExcelJS from 'exceljs';
+import type PDFDocument from 'pdfkit';
 
 import { graficoAPng, type GraficoInforme } from './informeGraficos';
 import type { Celda, Informe, TablaInforme } from './informeSemanal';
@@ -38,6 +40,7 @@ function nombreHoja(titulo: string): string {
 }
 
 async function generarExcel(informe: Informe): Promise<Buffer> {
+  const { default: ExcelJS } = await import('exceljs');
   const libro = new ExcelJS.Workbook();
   libro.creator = 'Analisis de Capacidad';
   libro.created = new Date();
@@ -169,7 +172,8 @@ function dibujarGraficosPdf(doc: PDFKit.PDFDocument, graficos: readonly GraficoI
   }
 }
 
-function generarPdf(informe: Informe): Promise<Buffer> {
+async function generarPdf(informe: Informe): Promise<Buffer> {
+  const { default: PDFDocument } = await import('pdfkit');
   return new Promise((resolver, rechazar) => {
     const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28, info: { Title: informe.titulo } });
     const trozos: Buffer[] = [];

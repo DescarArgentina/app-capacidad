@@ -7,7 +7,8 @@
  * fila de encabezados se **detecta**, no se asume.
  */
 
-import ExcelJS from 'exceljs';
+// Solo tipos: la libreria se carga recien en `leerPlanilla` (import dinamico), asi el servidor no la lee al arrancar.
+import type ExcelJS from 'exceljs';
 
 import { aFecha, aISO } from '../motor/calendario';
 import type { ISODate } from '../motor/tipos';
@@ -171,6 +172,7 @@ export function leerHoja(ws: ExcelJS.Worksheet): HojaPlanilla {
 export type Planilla = ReadonlyMap<string, HojaPlanilla>;
 
 export async function leerPlanilla(ruta: string): Promise<Planilla> {
+  const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(ruta);
   const hojas = new Map<string, HojaPlanilla>();

@@ -914,6 +914,29 @@ Pedido del usuario: "validá y verificá todos los valores y cálculos posibles,
 - **Datos reales que el auditor de coherencia marca (no se tocaron, son datos del usuario):** (1) una asignación de Alejandro Carreras en "Shapecorp Endeavor Roll Forms" termina el 25/08/2026, antes de que el proyecto empiece (07/09/2026), así que nunca aporta horas; (2) el proyecto de prueba "prueba pausa" tiene pausas superpuestas el mismo día (24/09/2026); (3) el cliente "Rigo" está dado de alta dos veces (Rigo, de baja, y RIGO, vigente). Además hay avisos esperables (26 asignaciones en el formato anterior, 5 con fecha derivada, 6 proyectos sin asignaciones que cubre el pool, 2 con horas finales estimadas muy por encima del presupuesto, personas con baja cargada).
 - **Dato para tener en cuenta:** el proyecto "proy" (300 h, área sin personas) no tiene capacidad: figura "no tiene capacidad suficiente" en las pantallas; es un proyecto de prueba de la base real.
 
+## D57 — Arranque más rápido, sin cambiar ningún resultado (2026-11-17)
+
+Pedido del usuario: "¿por qué demora en abrirse? optimizalo sin modificar los resultados". **Causa medida:** `node_modules` está en el disco de red (NAS) y leer las librerías al arrancar tarda mucho: `exceljs` 8–28 s, `pdfkit` 3–4 s, `express` 4–7 s, `zod` 1–11 s (según el estado del caché del NAS). El cálculo en sí no es el problema (datos 0,35 s, primer cálculo 1,6 s) y la pantalla carga en menos de 1 s con Vite en caliente. Además, el lanzador abría el navegador a los 8 s fijos, antes de que la aplicación estuviera lista.
+
+- **`exceljs` y `pdfkit` se cargan recién al usarlos** (import dinámico en `informeFormatos.ts`, `importarAusencias.ts` y `importador/planilla.ts`; en el resto quedan solo como tipos). El servidor ya no las lee al arrancar: la carga de módulos bajó de ~17 s a ~6 s con el NAS en caliente (en frío la diferencia es mayor). El **primer** informe o importación de ausencias de cada ejecución tarda unos 10 s más porque ahí se cargan (la segunda vez, 2,7 s el Excel y 3,4 s el PDF).
+- **`0-Abrir aplicacion.bat` espera a que respondan** el servidor (3001) y la pantalla (5173) antes de abrir el navegador, en vez de 8 s fijos (si en 5 minutos no responden, lo abre igual).
+- **Verificado:** 41 archivos, 1.597 pruebas en verde, `tsc` limpio; en el servidor real, informe Excel y PDF (firmas válidas), plantilla de ausencias y su análisis (plantilla vacía y archivo inválido) responden bien. Ningún resultado de cálculo cambia: solo cambia cuándo se leen las librerías.
+- **No se hizo (decisión del usuario, cambian cómo se instala/lanza):** pasar `node_modules` al disco local de cada PC y empaquetar el servidor en un solo archivo. Son las dos mejoras que más quedan por ganar.
+
+---
+
+## D58 — Aviso al cargar una asignación con fechas que no corresponden con el proyecto (pedido del usuario, 2026-11-19)
+
+**Pedido:** "que cuando vaya a cargar una asignación con fecha que no corresponda con el proyecto, me avise". Surgió de que el Gantt mostraba 3 barras que empezaban antes del proyecto (hallazgo H-GANTT): las fechas de esas asignaciones estaban mal cargadas.
+
+**Decidido por el usuario (consultado):** se avisa cuando (1) la fecha **desde** es anterior al inicio del proyecto, (2) la fecha **hasta** es anterior al inicio del proyecto y (3) la asignación se pasa de la **fecha límite** del proyecto. El aviso **deja continuar** ("Guardar igual" o "Cancelar"), no bloquea. No eligió avisar por el fin real del proyecto (cerrado).
+
+**Implementación:** `avisosDeFechasDeAsignacion` (`src/web/datos/avisosDeFechas.ts`, función pura) llamada desde `guardar` en `PanelAsignaciones.tsx`. Solo vale para asignaciones a **proyectos** (no a cotizaciones: supuesto mío, a confirmar, porque el pedido hablaba de proyectos). Con la fecha desde vacía no avisa (vale el inicio del proyecto). Una asignación abierta (sin hasta) no avisa por la fecha límite. Si además corresponde el cartel de "Dedicación menor al 100 %", ambos van juntos en un solo cartel (un cartel no puede abrir otro al confirmarse). Solo cambia la pantalla de carga: **no toca el motor, el servidor ni los datos**; el motor ya recortaba lo que cae fuera de la ventana del proyecto (comprobado sobre la base real: 0 horas antes del inicio en los 40 proyectos y cotizaciones).
+
+**Verificado:** 7 pruebas nuevas (`avisosDeFechas.test.ts`), `tsc` limpio, y en pantalla sobre una copia aislada de la base (borrada después): fecha desde 10/08 con inicio 26/08 muestra el cartel combinado con la dedicación; Cancelar no guarda (31 asignaciones); Guardar igual guarda (32); sin fechas fuera de rango sale solo el cartel de dedicación de siempre. Datos reales intactos (31 asignaciones, sin usuario de prueba).
+
+**No se hizo:** el Gantt sigue dibujando la barra desde la fecha cargada (H-GANTT abierto, a la espera de decisión) y los datos dudosos de la base real no se corrigieron (son de quien carga).
+
 ---
 
 ## Pendientes de definir (NO decidir por cuenta propia)

@@ -30,6 +30,7 @@ import {
 import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from '../deshacer';
 import type { RegistroDeIdsRecreados } from '../idsRecreados';
 import { colaboradorVigente, formatearFecha, formatearFechaOSino, formatearNumero } from '../formato';
+import { avisosDeFechasDeAsignacion } from './avisosDeFechas';
 import { SelectorUnico } from '../SelectorMultiple';
 import {
   Buscador,
@@ -842,18 +843,43 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     // Cobertura por debajo del 100% del destino (a pedido del usuario): no bloquea,
     // pero confirma antes de guardar para que quede claro que el resto de las horas
     // las va a cubrir el pool del area/subarea, no otra persona asignada directamente.
+    // Fechas que no corresponden con las del proyecto (a pedido del usuario, 2026-11-19): tampoco
+    // bloquea, avisa y se puede guardar igual. Va en el mismo cartel que el de cobertura (si ambos
+    // aplican) porque un cartel no puede abrir otro al confirmarse.
+    const proyectoElegido = borrador.tipoDestino === 'proyecto' ? datos.proyectos.find((p) => p.id === borrador.destinoId) : undefined;
+    const avisosFecha =
+      proyectoElegido === undefined
+        ? []
+        : avisosDeFechasDeAsignacion({
+            desde: borrador.fechaDesde,
+            hasta: borrador.fechaHasta,
+            inicioProyecto: proyectoElegido.fechaInicio,
+            limiteProyecto: proyectoElegido.fechaDeadline,
+          });
+    const textoFecha = avisosFecha.length === 0 ? null : avisosFecha.join(' ');
+
+    let textoCobertura: string | null = null;
     if (coberturaDestino !== null && !coberturaDestino.hayExclusiva && coberturaDestino.suma < 1 - 1e-9) {
       const colaborador = datos.colaboradores.find((c) => c.id === borrador.colaboradorId);
       const propio = formatearNumero((equivalenteBorrador ?? 0) * 100);
       const cubierto = formatearNumero(coberturaDestino.suma * 100);
       const restante = formatearNumero((1 - coberturaDestino.suma) * 100);
+      textoCobertura =
+        `Vas a guardar a ${colaborador?.nombre ?? 'esta persona'} al ${propio} % en ` +
+        `"${nombreDestino ?? etiquetaGenerica}". Entre todas las personas asignadas directamente, ` +
+        `queda cubierto en el ${cubierto} % — el ${restante} % restante se va a cubrir ` +
+        `con el pool del área${areaDestino !== undefined ? ` ${areaDestino}` : ''}, no con otra persona asignada directamente.`;
+    }
+    if (textoFecha !== null || textoCobertura !== null) {
       onConfirmar({
-        titulo: 'Dedicación menor al 100 %',
-        mensaje:
-          `Vas a guardar a ${colaborador?.nombre ?? 'esta persona'} al ${propio} % en ` +
-          `"${nombreDestino ?? etiquetaGenerica}". Entre todas las personas asignadas directamente, ` +
-          `queda cubierto en el ${cubierto} % — el ${restante} % restante se va a cubrir ` +
-          `con el pool del área${areaDestino !== undefined ? ` ${areaDestino}` : ''}, no con otra persona asignada directamente.`,
+        titulo:
+          textoFecha !== null && textoCobertura !== null
+            ? 'Fechas fuera del proyecto y dedicación menor al 100 %'
+            : textoFecha !== null
+              ? 'Las fechas no corresponden con el proyecto'
+              : 'Dedicación menor al 100 %',
+        mensaje: (textoFecha ?? textoCobertura)!,
+        detalle: textoFecha !== null && textoCobertura !== null ? textoCobertura : undefined,
         textoConfirmar: 'Guardar igual',
         alConfirmar: () => ejecutarGuardado(),
       });

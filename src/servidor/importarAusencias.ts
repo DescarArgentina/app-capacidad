@@ -13,8 +13,7 @@
  * El analisis NO escribe nada; la confirmacion vuelve a validar todo del lado del servidor.
  */
 
-import ExcelJS from 'exceljs';
-
+// ExcelJS se carga recien al usarlo (import dinamico en cada funcion): leerlo del disco de red al arrancar tardaba mucho.
 import { celdaVacia, fechaDeCelda, leerHoja, numeroDeCelda, textoDeCelda } from '../importador/planilla';
 import { lunesDe } from '../motor/calendario';
 import type { ISODate } from '../motor/tipos';
@@ -96,6 +95,7 @@ export async function generarPlantillaAusencias(db: BaseDatos): Promise<Buffer> 
     'Horas_Extra_Semana',
   ];
 
+  const { default: ExcelJS } = await import('exceljs');
   const libro = new ExcelJS.Workbook();
   libro.creator = 'Analisis de Capacidad';
   const hoja = libro.addWorksheet('Ausencias');
@@ -164,6 +164,7 @@ function ausenciaExistente(db: BaseDatos, colaboradorId: string, semana: ISODate
 }
 
 export async function analizarAusencias(db: BaseDatos, archivo: Buffer): Promise<AnalisisAusencias> {
+  const { default: ExcelJS } = await import('exceljs');
   const libro = new ExcelJS.Workbook();
   try {
     await libro.xlsx.load(archivo as unknown as ArrayBuffer);
