@@ -241,7 +241,10 @@ function dibujarTabla(doc: PDFKit.PDFDocument, t: TablaInforme, yInicial: number
   return y;
 }
 
-const AZUL = '#0B3A6B';
+// Colores de los estilos de la plantilla de Word: Título 1F4F70, Título 1 365F91, Subtítulo y Título 2 4F81BD.
+const AZUL_TITULO = '#1F4F70';
+const AZUL = '#365F91';
+const AZUL_CLARO = '#4F81BD';
 const GRIS = '#5B6675';
 const ANCHO_A4 = 595.28;
 const ALTO_A4 = 841.89;
@@ -255,7 +258,7 @@ type Fondo = 'portada' | 'indice' | 'contenido';
 function dibujarGraficosPdf(doc: PDFKit.PDFDocument, graficos: readonly GraficoInforme[], alAgregarPagina: () => void): void {
   const anchoUtil = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   alAgregarPagina();
-  doc.font('Helvetica-Bold').fontSize(12).fillColor('#000000').text('Graficos del Tablero');
+  doc.font('Helvetica-Bold').fontSize(16).fillColor(AZUL).text('Graficos del Tablero').fillColor('#000000');
   doc.moveDown(0.5);
   for (const g of graficos) {
     const ancho = Math.min(anchoUtil, g.ancho);
@@ -302,13 +305,15 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
       doc.y = fondoActual === 'indice' ? 110 : MARGEN_SUPERIOR;
     });
 
-    // Página 1: portada.
+    // Página 1: portada, como la de la plantilla de Word: título grande centrado, subtítulos en cursiva y los datos abajo.
     doc.addPage();
-    doc.font('Helvetica-Bold').fontSize(26).fillColor(AZUL).text('ANÁLISIS DE CAPACIDAD', MARGEN_LATERAL, 250, { width: 480 });
-    doc.font('Helvetica').fontSize(15).fillColor(GRIS).text(CLIENTE_DEL_INFORME, { width: 480 });
-    doc.moveDown(0.3).fontSize(13).text('Informe semanal de capacidad y cotizaciones', { width: 480 });
-    doc.moveDown(2).fontSize(12).fillColor('#000000');
-    doc.font('Helvetica-Bold').text('Fecha: ', { continued: true }).font('Helvetica').text(fechaLegible(informe.hoy));
+    const anchoUtilPortada = ANCHO_A4 - 2 * MARGEN_LATERAL;
+    doc.font('Helvetica').fontSize(40).fillColor(AZUL_TITULO).text('ANÁLISIS DE CAPACIDAD', MARGEN_LATERAL, 250, { width: anchoUtilPortada, align: 'center' });
+    doc.font('Helvetica-Oblique').fontSize(20).fillColor(AZUL_CLARO);
+    doc.text(`(${CLIENTE_DEL_INFORME})`, MARGEN_LATERAL, 400, { width: anchoUtilPortada, align: 'center' });
+    doc.text('(Informe semanal de capacidad y cotizaciones)', { width: anchoUtilPortada, align: 'center' });
+    doc.fillColor('#000000').fontSize(11);
+    doc.font('Helvetica-Bold').text('Fecha: ', MARGEN_LATERAL, 500, { continued: true }).font('Helvetica').text(fechaLegible(informe.hoy));
     doc.font('Helvetica-Bold').text('Responsable: ', { continued: true }).font('Helvetica').text(documento.responsable);
     doc.font('Helvetica-Bold').text('Revisión: ', { continued: true }).font('Helvetica').text(String(documento.revision));
 
@@ -335,8 +340,8 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
       if (doc.y > doc.page.height - doc.page.margins.bottom - 90) doc.addPage();
       if (indice > 0) doc.moveDown(0.8);
       registrar(t.titulo);
-      doc.font('Helvetica-Bold').fontSize(12).fillColor(AZUL).text(t.titulo).fillColor('#000000');
-      if (t.nota !== undefined) doc.font('Helvetica-Oblique').fontSize(8).text(t.nota);
+      doc.font('Helvetica-Bold').fontSize(16).fillColor(AZUL).text(t.titulo).fillColor('#000000');
+      if (t.nota !== undefined) doc.font('Helvetica-Oblique').fontSize(8).fillColor(AZUL_CLARO).text(t.nota).fillColor('#000000');
       doc.moveDown(0.3);
       if (t.filas.length === 0) {
         doc.font('Helvetica').fontSize(8).text('Sin filas.');
@@ -349,7 +354,7 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
 
     // Índice y pie de página (número de página y sitio) ahora que se conoce el total.
     doc.switchToPage(paginaDelIndice);
-    doc.font('Helvetica-Bold').fontSize(20).fillColor(AZUL).text('Índice', MARGEN_LATERAL, 110);
+    doc.font('Helvetica-Bold').fontSize(16).fillColor(AZUL).text('Índice', MARGEN_LATERAL, 110);
     doc.moveDown(0.8).fillColor('#000000');
     for (const s of paginasDeSecciones) {
       const y = doc.y;
