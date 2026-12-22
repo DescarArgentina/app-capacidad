@@ -12,6 +12,7 @@ import {
   esFechaReal,
   lunesDe,
   rangoTocaSemana,
+  restarIntervalos,
   semanasEntre,
   sumarDias,
   type Rango,
@@ -304,6 +305,34 @@ function rangoEfectivo(a: Asignacion | AsignacionPropuesta, datos: DatosModelo):
   return base;
 }
 
+/**
+ * Tramos en los que el destino de la asignación consume capacidad, igual que el motor (`ventanasActivas`): desde el inicio
+ * del proyecto o cotización, hasta su fin real, menos las pausas (D20, D32). Sin esto, la conversión de horas a porcentaje
+ * contaba días anteriores al inicio o pausados, que el motor descarta (H-HORAS-VENTANA).
+ */
+function ventanasDelDestino(a: Asignacion | AsignacionPropuesta, datos: DatosModelo): Rango[] {
+  if (a.proyectoId !== null) {
+    const p = datos.proyectos.find((x) => x.id === a.proyectoId);
+    if (p === undefined) return [{ desde: null, hasta: null }];
+    return restarIntervalos(
+      { desde: p.fechaInicio, hasta: p.fechaFinReal ?? null },
+      p.pausas.map((x) => ({ desde: x.desde, hasta: x.hasta })),
+    );
+  }
+  const c = datos.cotizaciones.find((x) => x.id === a.cotizacionId);
+  return [{ desde: c?.fechaInicio ?? null, hasta: null }];
+}
+
+/** Intersección de dos rangos (`null` = sin límite); `null` si no se tocan. */
+function interseccionDeRangos(a: Rango, b: Rango): Rango | null {
+  const desde =
+    a.desde === null ? b.desde : b.desde === null ? a.desde : diferenciaEnDias(a.desde, b.desde) > 0 ? b.desde : a.desde;
+  const hasta =
+    a.hasta === null ? b.hasta : b.hasta === null ? a.hasta : diferenciaEnDias(a.hasta, b.hasta) < 0 ? b.hasta : a.hasta;
+  if (desde !== null && hasta !== null && diferenciaEnDias(desde, hasta) < 0) return null;
+  return { desde, hasta };
+}
+
 function nombreDelDestino(a: Asignacion | AsignacionPropuesta, datos: DatosModelo): string {
   if (a.proyectoId !== null) {
     return datos.proyectos.find((p) => p.id === a.proyectoId)?.nombre ?? 'proyecto';
@@ -410,11 +439,16 @@ export function validarSobreasignacion(
     // Con fecha "hasta" la ventana está siempre cerrada: la declarada, o antes si el proyecto cerró (base.hasta no es null).
     const rango: Rango = { desde: base.desde, hasta: base.hasta };
     if (diferenciaEnDias(a.fechaDesde, rango.hasta!) < 0) return null;
+    // Igual que el motor: solo cuentan los días en que el destino está activo (desde su inicio, sin pausas).
+    const rangos = ventanasDelDestino(a, datos)
+      .map((v) => interseccionDeRangos(rango, v))
+      .filter((r): r is Rango => r !== null);
     let disponible = 0;
     for (const s of semanasEntre(lunesDe(a.fechaDesde), rango.hasta!)) {
       const { porDia, diasActivos } = capacidadDe(s);
       // Solo cuentan los días en que la persona está vigente (alta / baja): los demás no suman capacidad (N-2).
-      const dias = diasHabilesDeSemanaEn(s, rango).filter((d) => diasActivos.includes(d)).length;
+      let dias = 0;
+      for (const r of rangos) dias += diasHabilesDeSemanaEn(s, r).filter((d) => diasActivos.includes(d)).length;
       if (dias === 0) continue;
       disponible += porDia * dias;
     }

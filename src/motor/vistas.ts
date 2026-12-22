@@ -965,8 +965,12 @@ export function filasGantt(
     if (colaborador === undefined || item === undefined) continue;
     if (!pasaColaborador(colaborador.id, colaborador.area, colaborador.subarea)) continue;
 
+    // La barra arranca lo más tarde entre el inicio de la asignación y el del proyecto (H-GANTT): el motor no cuenta
+    // nada antes de que el proyecto empiece. Una asignación que termina antes de que el proyecto arranque nunca aporta
+    // horas y no se dibuja (el aviso de D58 la señala al cargarla).
     const fechaInicio =
-      diferenciaEnDias(asignacion.fechaDesde, item.fechaInicio) > 0 ? asignacion.fechaDesde : item.fechaInicio;
+      diferenciaEnDias(asignacion.fechaDesde, item.fechaInicio) > 0 ? item.fechaInicio : asignacion.fechaDesde;
+    if (asignacion.fechaHasta !== null && diferenciaEnDias(fechaInicio, asignacion.fechaHasta) < 0) continue;
     const fechaFin =
       // La fecha de corte de ESTA asignación (cuando está cargada) es el dato mas
       // especifico: una persona puede tener varias asignaciones al mismo proyecto en

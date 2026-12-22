@@ -511,7 +511,12 @@ export function invVistas(datos: DatosModelo, r: ResultadoMotor, objetivoOcupaci
 
   // Gantt: una barra por asignacion confirmada, bien formada y con el estado del item.
   const filas = filasGantt(datos, r, FILTRO_GANTT_VACIO);
-  if (filas.length !== datos.asignaciones.length) v.push(`gantt: ${filas.length} barras para ${datos.asignaciones.length} asignaciones confirmadas`);
+  // Una asignacion que termina antes de que arranque su proyecto nunca aporta horas y no se dibuja (H-GANTT).
+  const dibujables = datos.asignaciones.filter((a) => {
+    const inicio = datos.proyectos.find((p) => p.id === a.proyectoId)?.fechaInicio ?? null;
+    return !(inicio !== null && a.fechaHasta !== null && a.fechaHasta < inicio);
+  });
+  if (filas.length !== dibujables.length) v.push(`gantt: ${filas.length} barras para ${dibujables.length} asignaciones confirmadas dibujables`);
   for (const f of filas) {
     if (!esFechaIso(f.fechaInicio) || !esFechaIso(f.fechaFin)) v.push(`gantt: fecha invalida en ${f.itemId}`);
   }
@@ -2216,7 +2221,7 @@ describe('HALLAZGOS: validacion de guardado vs motor, y fecha de fin con varios 
   // Requisito (7.1 y seccion 6): una dedicacion en horas se convierte a % con la capacidad REAL de la persona en el periodo de vigencia
   // (el motor la recorta por la ventana del proyecto: inicio, fin real y pausas, motor.ts ~875-884). `validarSobreasignacion`
   // (reglas.ts ~326-337) mide la capacidad de toda la fecha desde..hasta de la asignacion, aunque el proyecto arranque despues.
-  it.fails('HALLAZGO H-HORAS-VENTANA: 76 h entre el lunes 05/01 y el viernes 16/01 en un proyecto que arranca el miercoles 07/01: el panel acepta (95 %) y el motor marca 118,8 %', () => {
+  it('HALLAZGO H-HORAS-VENTANA (CORREGIDO): 76 h entre el lunes 05/01 y el viernes 16/01 en un proyecto que arranca el miercoles 07/01: el panel ya no la acepta al 95 %: mide la capacidad desde el inicio del proyecto, como el motor (118,8 %)', () => {
     const base = mundoH({
       colaboradores: [unaPersona({ horasPorSemana: 40 })],
       proyectos: [unProyecto('p1', { horasPresupuestadas: 400, fechaInicio: '2026-01-07' })],
@@ -2231,12 +2236,13 @@ describe('HALLAZGOS: validacion de guardado vs motor, y fecha de fin con varios 
       pesoDedicacion: null,
       horasAsignadas: 76,
     };
-    expect(validarAsignacion(base, propuesta, '2026-01-05').valido).toBe(true);
+    // El motor la ve al 118,8 % (solo cuenta desde el miercoles 07/01): el panel tiene que coincidir y rechazarla.
     const r = calcularModoReal(
       { ...base, asignaciones: [unaAsignacion('a1', 'p1', { fechaDesde: '2026-01-05', fechaHasta: '2026-01-16', modo: 'horas', horasAsignadas: 76 })] },
       OPC_H,
     );
-    expect(r.alertasSobreasignacion).toEqual([]);
+    expect(r.alertasSobreasignacion.length).toBeGreaterThan(0);
+    expect(validarAsignacion(base, propuesta, '2026-01-05').valido).toBe(false);
   });
 
   // Requisito (seccion 10 y 8): la fecha de fin sale de lo que el item recibe de la capacidad; que otro proyecto compita por el mismo
@@ -2313,7 +2319,7 @@ describe('HALLAZGO: Gantt de colaboradores (vistas.ts filasGantt)', () => {
   // Requisito: el comentario de `FilaGantt.fechaInicio` dice "lo mas tarde entre el inicio de la asignacion y el del proyecto" y el
   // motor recorta la asignacion por la ventana del proyecto. vistas.ts ~984-985 hace lo contrario: elige la fecha MAS TEMPRANA
   // (`diferenciaEnDias(desde, item.fechaInicio) > 0 ? desde : item.fechaInicio`).
-  it.fails('HALLAZGO H-GANTT-1: la barra no empieza antes de que arranque el proyecto', () => {
+  it('HALLAZGO H-GANTT-1 (CORREGIDO): la barra no empieza antes de que arranque el proyecto', () => {
     const d = mundoH({
       proyectos: [unProyecto('p1', { horasPresupuestadas: 100, fechaInicio: '2026-01-19' })],
       asignaciones: [unaAsignacion('a1', 'p1', { fechaDesde: '2026-01-05', pesoDedicacion: 0.5 })],
@@ -2323,14 +2329,13 @@ describe('HALLAZGO: Gantt de colaboradores (vistas.ts filasGantt)', () => {
     expect(barra.fechaInicio).toBe('2026-01-19');
   });
 
-  it.fails('HALLAZGO H-GANTT-2: una asignacion que termina antes de que arranque el proyecto no dibuja una barra anterior al proyecto', () => {
+  it('HALLAZGO H-GANTT-2 (CORREGIDO): una asignacion que termina antes de que arranque el proyecto no dibuja ninguna barra', () => {
     const d = mundoH({
       proyectos: [unProyecto('p1', { horasPresupuestadas: 100, fechaInicio: '2026-01-19' })],
       asignaciones: [unaAsignacion('a1', 'p1', { fechaDesde: '2026-01-05', fechaHasta: '2026-01-09', pesoDedicacion: 0.01 })],
     });
     const r = calcularModoReal(d, OPC_H);
-    const barra = filasGantt(d, r, FILTRO_GANTT_VACIO)[0]!;
-    expect(barra.fechaInicio >= '2026-01-19').toBe(true);
+    expect(filasGantt(d, r, FILTRO_GANTT_VACIO)).toEqual([]);
   });
 });
 

@@ -858,7 +858,7 @@ La revisión independiente del motor (22,6 millones de comparaciones contra un c
 
 Pruebas: `src/motor/decisionesN.test.ts` (11 pruebas) y las de `vistas.test.ts` actualizadas a fecha exacta. Se ajustaron 5 pruebas viejas que suponían que una asignación abierta dura hasta la fecha límite (los proyectos de sus fixtures tenían pocas horas y terminaban antes del choque que querían probar): se les subieron las horas para que el proyecto siga en marcha. Con la base real: las 31 asignaciones cargadas siguen siendo válidas y el motor real no marca sobreasignaciones.
 
-**Sigue abierto, sin tocar:** H-HORAS-VENTANA (la validación mide la capacidad desde la fecha de la asignación aunque el proyecto arranque después), H-REDONDEO y H-GANTT.
+**Sigue abierto, sin tocar:** H-REDONDEO. (H-HORAS-VENTANA y H-GANTT se corrigieron en D59.)
 
 ## D53 — Dedicación en horas sin fecha "hasta": consume las primeras horas disponibles de la persona (2026-11-16)
 
@@ -935,7 +935,19 @@ Pedido del usuario: "¿por qué demora en abrirse? optimizalo sin modificar los 
 
 **Verificado:** 7 pruebas nuevas (`avisosDeFechas.test.ts`), `tsc` limpio, y en pantalla sobre una copia aislada de la base (borrada después): fecha desde 10/08 con inicio 26/08 muestra el cartel combinado con la dedicación; Cancelar no guarda (31 asignaciones); Guardar igual guarda (32); sin fechas fuera de rango sale solo el cartel de dedicación de siempre. Datos reales intactos (31 asignaciones, sin usuario de prueba).
 
-**No se hizo:** el Gantt sigue dibujando la barra desde la fecha cargada (H-GANTT abierto, a la espera de decisión) y los datos dudosos de la base real no se corrigieron (son de quien carga).
+**No se hizo:** el Gantt seguía dibujando la barra desde la fecha cargada (corregido después, D59) y los datos dudosos de la base real no se corrigieron (son de quien carga).
+
+---
+
+## D59 — H-HORAS-VENTANA y H-GANTT corregidos; tags de despliegue renombrados (pedido del usuario, 2026-12-22)
+
+**Pedido del usuario:** "corregí horas ventana y h gantt" y "editá los nombres de los tags sin perder la trazabilidad".
+
+- **H-HORAS-VENTANA (validación 7.1, `reglas.ts`):** la conversión de una carga en horas (o % del proyecto) con fecha "hasta" a porcentaje ahora cuenta la capacidad **solo en los días en que el destino está activo**, igual que el motor: desde el inicio del proyecto (o de la cotización), hasta su fin real y sin las pausas (`ventanasDelDestino`, mismo cálculo que `ventanasActivas` de `motor.ts`). Antes contaba desde la fecha desde de la asignación aunque el proyecto arrancara después y el panel aceptaba lo que el motor veía sobreasignado (ejemplo: 76 h entre el lunes 05/01 y el viernes 16/01 en un proyecto que arranca el miércoles 07/01: el panel decía 95 % y el motor 118,8 %; ahora el panel la rechaza). Es más estricto: una carga en horas que antes pasaba puede rechazarse. Sobre la base real: las 31 asignaciones dan el mismo resultado que antes.
+- **H-GANTT (`filasGantt`, `vistas.ts`):** la barra empieza **lo más tarde** entre el inicio de la asignación y el del proyecto (el código elegía la más temprana, al revés de lo que dice el comentario de `FilaGantt`). **Supuesto mío, a confirmar:** una asignación que termina **antes** de que arranque su proyecto nunca aporta horas y **ya no se dibuja** (antes dibujaba una barra anterior al proyecto). Solo cambia el dibujo del Gantt: el motor no se tocó.
+- **Comparación antes/después sobre una copia de la base real:** fechas de fin y horas de los ítems, alertas de sobreasignación y validación de las 31 asignaciones, idénticas. Solo cambian 5 barras del Gantt: la de Shapecorp (Alejandro Carreras, 22/06–25/08, anterior al proyecto) desaparece y la otra pasa a empezar el 07/09; Fabricio Arenas (GARAGE DOOR e Implementación+Capacitación) y Tiziana Zezular (Facilidades Celda KP1) empiezan ahora cuando arranca su proyecto.
+- **Pruebas:** H-HORAS-VENTANA y H-GANTT-1/2 pasan de `it.fails` a pruebas normales; se actualizó la prueba de `vistas.test.ts` que fijaba la regla de "la más temprana" y la invariante del Gantt de `propiedades.test.ts` (cuenta las barras dibujables).
+- **Tags de despliegue:** renombrados de `lista-para-deploy-*` a `listo-para-deploy-*` (lo que pide `CLAUDE.md`), **cada uno sobre el mismo commit**: `-2026-09-25` → 9296733, `-2026-09-29` → b3b035c, `-2026-11-17` → 6a58f3d (Version 6), `-2026-11-17b` → 5e76a1d (favicon). No se tocó ningún commit. No hay repositorio remoto, así que no hay nada más que actualizar.
 
 ---
 

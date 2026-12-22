@@ -1054,14 +1054,14 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
     expect(fila.estado).toBe('terminado');
   });
 
-  it('la fecha de inicio de la barra es la mas temprana entre la asignacion y el proyecto', () => {
+  it('la fecha de inicio de la barra es la mas tardia entre la asignacion y el proyecto (H-GANTT)', () => {
     const proyectoArrancaDespues = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [proyecto('p1', { fechaInicio: '2026-01-19' })],
       asignaciones: [asignacion('a1', 'juan', 'p1', null)], // fechaDesde: W1 = '2026-01-05'
     });
     const r1 = filasGantt(proyectoArrancaDespues, calcularModoReal(proyectoArrancaDespues, OPCIONES), FILTRO_GANTT_VACIO);
-    expect(r1[0]!.fechaInicio).toBe(W1);
+    expect(r1[0]!.fechaInicio).toBe('2026-01-19'); // el proyecto arranca despues: la barra no empieza antes
 
     const asignacionArrancaDespues = datos({
       colaboradores: [colaborador('juan')],
@@ -1069,7 +1069,7 @@ describe('filasGantt: una fila por asignacion directa, con las fechas que ya cal
       asignaciones: [{ ...asignacion('a1', 'juan', 'p1', null), fechaDesde: '2026-01-19' }],
     });
     const r2 = filasGantt(asignacionArrancaDespues, calcularModoReal(asignacionArrancaDespues, OPCIONES), FILTRO_GANTT_VACIO);
-    expect(r2[0]!.fechaInicio).toBe(W1);
+    expect(r2[0]!.fechaInicio).toBe('2026-01-19'); // la asignacion arranca despues: la barra empieza cuando ella empieza
   });
 
   it('no incluye asignaciones de cotizacion: el Gantt muestra proyectos reales', () => {
