@@ -855,6 +855,8 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
             hasta: borrador.fechaHasta,
             inicioProyecto: proyectoElegido.fechaInicio,
             limiteProyecto: proyectoElegido.fechaDeadline,
+            finEstimado: proyectoElegido.pausaActiva === null ? (proyectoElegido.fechaFinEstimada ?? null) : null,
+            hoy,
           });
     const textoFecha = avisosFecha.length === 0 ? null : avisosFecha.join(' ');
 

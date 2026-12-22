@@ -1369,6 +1369,8 @@ export interface ProyectoListado {
   horasConsumidas: number | null;
   /** Cotización de la que nació el proyecto (si nació de una conversión): identifica de qué presupuesto viene. */
   cotizacionOrigen: CotizacionDeOrigen | null;
+  /** Fecha estimada de fin que calcula el motor (la última si tiene varias áreas; null si no termina). La completa el servidor al armar `/api/datos/todo`, no la base. */
+  fechaFinEstimada?: ISODate | null;
 }
 
 /** Datos de la cotización convertida que dio origen a un proyecto (se leen de la cotización, no se copian). */

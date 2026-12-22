@@ -951,6 +951,20 @@ Pedido del usuario: "¿por qué demora en abrirse? optimizalo sin modificar los 
 
 ---
 
+## D60 — Aviso al asignar a un proyecto cuyo fin estimado ya venció (pedido del usuario, 2026-12-22)
+
+**Origen:** el usuario pudo cargar 60 % y 90 % para la misma persona sin ningún aviso. Causa (medida sobre una copia de la base real): una asignación sin fecha "hasta" dura hasta el fin estimado de su proyecto (D52/N-1, **se mantiene**), y los 20 proyectos abiertos tienen un fin estimado vencido (el más tardío, el 21/12/2026) porque no tienen avance ni horas consumidas cargados (D10 supone el plan cumplido). Una asignación que empieza hoy cae después de todos esos fines y la validación 7.1 la da por terminada. Con las ventanas estimadas superpuestas, la validación sí rechaza: 95 de 95 pares probados al 60 % + 90 %.
+
+**Decidido por el usuario:** la fecha de una asignación sin fechas debe seguir **dinámica y vinculada a la fecha estimada de fin del proyecto** (sin cambiar D52), y para el caso del fin vencido **solo avisar**, no bloquear.
+
+- **Aviso:** al cargar una asignación a un **proyecto**, si su fin estimado es anterior al comienzo de la asignación (el mayor entre la fecha desde y hoy), sale el cartel de siempre ("Guardar igual" / "Cancelar", junto con los de D58): *según el cálculo el proyecto termina (o terminó) el dd/mm, antes de que esta asignación empiece; no le aportaría horas y no se controla su sobreasignación; cargá el avance y las horas consumidas*. No avisa si el proyecto está pausado, si no tiene fin estimado ("no tiene capacidad suficiente") ni en cotizaciones (**supuesto mío, a confirmar**, igual que en D58).
+- **Dato:** `/api/datos/todo` agrega a cada proyecto `fechaFinEstimada` (la última de sus áreas), leída del mismo resultado en memoria del motor que usan las demás vistas (24.5); no se calcula en pantalla ni se guarda en la base.
+- **No cambia ningún cálculo, validación de guardado ni dato.** Solo pantalla y un campo nuevo en la lectura.
+- **Probado** sobre una copia aislada de la base real (borrada después): GARAGE DOOR (fin 21/12) con una persona al 60 % muestra el aviso, Cancelar no guarda (siguen 31 asignaciones). 4 pruebas nuevas en `avisosDeFechas.test.ts`.
+- **Sin resolver, esperan respuesta del usuario:** cerrar automáticamente las asignaciones al cerrar un proyecto (con confirmación) y la suma por destino de la pantalla, que cuenta asignaciones viejas.
+
+---
+
 ## Pendientes de definir (NO decidir por cuenta propia)
 
 - ~~**P1** — Estructura real del Excel de origen.~~ **RESUELTO.** Archivo recibido y analizado:

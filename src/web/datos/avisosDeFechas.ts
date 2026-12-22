@@ -14,6 +14,10 @@ export interface FechasParaAviso {
   inicioProyecto: string | null;
   /** Fecha límite del proyecto. `null` = sin fecha límite. */
   limiteProyecto: string | null;
+  /** Fecha estimada de fin que calcula el motor para el proyecto. `null` = no se conoce (no avisa). */
+  finEstimado?: string | null;
+  /** Hoy (AAAA-MM-DD), para saber si el fin estimado ya venció. */
+  hoy?: string;
 }
 
 /** Motivos por los que las fechas de la asignación no corresponden con las del proyecto (vacío si todo está bien). */
@@ -43,6 +47,19 @@ export function avisosDeFechasDeAsignacion(f: FechasParaAviso): string[] {
     } else if (hasta !== null && hasta > limite) {
       avisos.push(
         `La fecha hasta (${formatearFecha(hasta)}) es posterior a la fecha límite del proyecto (${formatearFecha(limite)}).`,
+      );
+    }
+  }
+  // Fin estimado ya vencido (pedido del usuario, 2026-12-22): según el cálculo el proyecto terminó antes de que la
+  // asignación empiece (o antes de hoy), así que no le aportaría horas y, sin hasta, la validación de sobreasignación
+  // no la ve. Casi siempre es porque faltan el avance y las horas consumidas del proyecto.
+  const { finEstimado, hoy } = f;
+  if (finEstimado !== undefined && finEstimado !== null && hoy !== undefined) {
+    const comienzo = desde !== null && desde > hoy ? desde : hoy;
+    if (finEstimado < comienzo) {
+      avisos.push(
+        `Según el cálculo, el proyecto termina (o terminó) el ${formatearFecha(finEstimado)}, antes de que esta asignación empiece: ` +
+          'no le aportaría horas y no se controla su sobreasignación. Cargá el avance y las horas consumidas del proyecto (Tablero, Detalle por proyecto) para que la fecha estimada sea real.',
       );
     }
   }

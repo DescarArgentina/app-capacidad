@@ -379,6 +379,19 @@ const textoOpcional = z.string().trim().min(1).nullable().default(null);
  */
 const modificadoEnCampo = z.string().nullable().optional();
 
+/**
+ * Agrega a cada proyecto la fecha estimada de fin que calcula el motor (la misma que ven las demás pantallas), para que el
+ * panel de Asignaciones avise si se asigna a alguien a un proyecto cuyo fin estimado ya venció. Solo lee del motor.
+ */
+function conFinEstimado<T extends { id: string }>(proyectos: T[]): Array<T & { fechaFinEstimada: string | null }> {
+  const items = resultado(hoyPorOmision(), []).items;
+  return proyectos.map((p) => {
+    const fines = items.filter((i) => i.proyectoId === p.id).map((i) => i.fechaFinEstimada);
+    const fin = fines.length === 0 || fines.some((f) => f === null) ? null : fines.reduce((a, b) => (a! > b! ? a : b));
+    return { ...p, fechaFinEstimada: fin };
+  });
+}
+
 /** Todo lo que el panel necesita para armar los desplegables y los listados. */
 app.get('/api/datos/todo', (_req, res) => {
   leer(res, () => ({
@@ -387,7 +400,7 @@ app.get('/api/datos/todo', (_req, res) => {
     clientes: crud.listarClientes(db),
     ausencias: crud.listarAusencias(db),
     excepciones: crud.listarExcepciones(db),
-    proyectos: crud.listarProyectos(db),
+    proyectos: conFinEstimado(crud.listarProyectos(db)),
     asignaciones: crud.listarAsignaciones(db),
     cotizaciones: crud.listarCotizaciones(db),
     estadosCotizacion: crud.listarEstadosCotizacion(db),

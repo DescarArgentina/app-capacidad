@@ -47,4 +47,30 @@ describe('aviso de fechas de una asignación que no corresponden con el proyecto
     expect(avisosDeFechasDeAsignacion({ desde: '2026-09-07', hasta: '2026-09-07', ...proyecto })).toEqual([]);
     expect(avisosDeFechasDeAsignacion({ desde: '2026-09-21', hasta: '2026-09-21', ...proyecto })).toEqual([]);
   });
+
+  describe('fin estimado vencido (2026-12-22)', () => {
+    const f = { desde: null, hasta: null, inicioProyecto: '2026-04-24', limiteProyecto: null, hoy: '2026-12-22' };
+
+    it('avisa si el fin estimado ya pasó', () => {
+      const a = avisosDeFechasDeAsignacion({ ...f, finEstimado: '2026-12-21' });
+      expect(a).toHaveLength(1);
+      expect(a[0]).toContain('21/12/2026');
+      expect(a[0]).toContain('avance y las horas consumidas');
+    });
+
+    it('avisa si el fin estimado es futuro pero la asignación empieza después', () => {
+      expect(avisosDeFechasDeAsignacion({ ...f, desde: '2027-02-01', finEstimado: '2027-01-15' })).toHaveLength(1);
+    });
+
+    it('no avisa si el fin estimado es hoy o posterior, o si no se conoce', () => {
+      expect(avisosDeFechasDeAsignacion({ ...f, finEstimado: '2026-12-22' })).toEqual([]);
+      expect(avisosDeFechasDeAsignacion({ ...f, finEstimado: '2027-03-01' })).toEqual([]);
+      expect(avisosDeFechasDeAsignacion({ ...f, finEstimado: null })).toEqual([]);
+      expect(avisosDeFechasDeAsignacion({ ...f })).toEqual([]);
+    });
+
+    it('una asignación que empieza antes de hoy se mide contra hoy', () => {
+      expect(avisosDeFechasDeAsignacion({ ...f, desde: '2026-12-01', finEstimado: '2026-12-10' })).toHaveLength(1);
+    });
+  });
 });
