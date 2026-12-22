@@ -835,10 +835,10 @@ describe('PREGUNTAS (comportamiento actual, a confirmar con el usuario)', () => 
     expect(r.alertasSobreasignacion[0]!.porcentaje).toBeCloseTo(140, 6);
   });
 
-  it('cerrar un proyecto no corta sus asignaciones abiertas: el motor las ignora, pero la base las conserva como "abiertas"', () => {
+  it('cerrar un proyecto termina sus asignaciones abiertas ese dia (D61, resuelve la pregunta 16.2): la base queda sin "abiertas" en proyectos cerrados', () => {
     const m = mundoChico();
     crud.cerrarProyecto(m.ctx, m.ids['p1']!, '2026-03-20');
-    expect(auditarBase(m.db).map((h) => h.id)).toContain('aviso-asignacion-a-proyecto-cerrado-abierta');
+    expect(auditarBase(m.db).map((h) => h.id)).not.toContain('aviso-asignacion-a-proyecto-cerrado-abierta');
     expect(incoherencias(m.db)).toEqual([]);
   });
 });

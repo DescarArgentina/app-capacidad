@@ -965,6 +965,19 @@ Pedido del usuario: "¿por qué demora en abrirse? optimizalo sin modificar los 
 
 ---
 
+## D61 — Al cerrar un proyecto, sus asignaciones terminan ese día (pedido del usuario, 2026-12-22)
+
+**Pedido:** "cuando el proyecto se cierra, se deberían cerrar las asignaciones automáticamente (con una confirmación)".
+
+- **Regla:** al completar la fecha de fin real (botón *Cerrar proyecto* o formulario de edición, cuando la fecha cambia), toda asignación del proyecto con `fecha_desde <= fin real` y `fecha_hasta` vacía o posterior pasa a tener `fecha_hasta = fin real`. Las que terminan antes no se tocan. **Supuesto mío, a confirmar:** las que empiezan **después** del cierre no se tocan (no se puede terminar antes de empezar); siguen existiendo sin efecto, porque el motor ya corta todo en el fin real.
+- **Cálculo:** no cambia ninguno. El motor, la validación 7.1 y el Gantt ya cortaban la vigencia en el fin real (D52); la prueba compara el resultado del motor con y sin la fecha escrita.
+- **Todo en una transacción**, con una fila de Auditoría por asignación y la cantidad anotada en la fila del cierre.
+- **Pantalla:** el cartel de *Cerrar proyecto* lo avisa y lista las personas afectadas (calculadas con la fecha de hoy; la fecha elegida puede cambiar la lista, y el aviso posterior da la cantidad real). Desde el formulario no hay cartel previo, solo un aviso al guardar (**decisión mía por tamaño del cambio; a confirmar si querés cartel también ahí**). Ctrl+Z devuelve el proyecto y las asignaciones.
+- **No cubierto:** la reimportación desde Excel (24.6) no cierra asignaciones porque el Excel no trae asignaciones; reabrir un proyecto a mano no reabre sus asignaciones.
+- **Probado:** 8 pruebas en `cierreDeAsignaciones.test.ts`. **No probado en pantalla** (cartel y deshacer).
+
+---
+
 ## Pendientes de definir (NO decidir por cuenta propia)
 
 - ~~**P1** — Estructura real del Excel de origen.~~ **RESUELTO.** Archivo recibido y analizado:

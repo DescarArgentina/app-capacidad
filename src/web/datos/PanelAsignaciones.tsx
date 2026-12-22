@@ -142,7 +142,7 @@ function textoDeDedicacion(a: AsignacionListada, todas: readonly AsignacionLista
  * lugar que vuelva a guardar una asignacion existente (edicion en linea, deshacer) parte de
  * esto: asi no se pierde el "porcentaje del proyecto" ni el area que representa.
  */
-function entradaDe(a: AsignacionListada): EntradaAsignacion {
+export function entradaDe(a: AsignacionListada): EntradaAsignacion {
   return {
     colaboradorId: a.colaboradorId,
     proyectoId: a.tipoDestino === 'proyecto' ? a.destinoId : null,

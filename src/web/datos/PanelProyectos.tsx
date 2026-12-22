@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   actualizarProyecto,
   borrarProyecto,
+  actualizarAsignacion,
   cerrarProyecto,
   crearAsignacionesEnLote,
   crearProyecto,
@@ -15,6 +16,7 @@ import {
   type ProyectoListado,
   type TodoLosDatos,
 } from './api';
+import { entradaDe } from './PanelAsignaciones';
 import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from '../deshacer';
 import {
   datosDeAreasParaEnviar,
@@ -203,6 +205,27 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
     onPedidoConsumido?.();
   }, [pedidoEdicion?.token]);
 
+  /** Asignaciones del proyecto que terminan el día del cierre (las abiertas o que terminan después; D61). */
+  const asignacionesQueTerminan = (proyectoId: string, fechaFinReal: string) =>
+    datos.asignaciones.filter(
+      (a) =>
+        a.tipoDestino === 'proyecto' &&
+        a.destinoId === proyectoId &&
+        a.fechaDesde <= fechaFinReal &&
+        (a.fechaHasta === null || a.fechaHasta > fechaFinReal),
+    );
+
+  /** Vuelve a dejar las asignaciones como estaban antes del cierre (para deshacer). */
+  const restaurarAsignaciones = async (previas: ReturnType<typeof asignacionesQueTerminan>): Promise<void> => {
+    for (const a of previas) {
+      const entrada = entradaDe(a);
+      await actualizarAsignacion(ids.actual(a.id), {
+        ...entrada,
+        proyectoId: entrada.proyectoId === null ? null : ids.actual(entrada.proyectoId),
+      });
+    }
+  };
+
   const guardar = async (): Promise<void> => {
     const locales: string[] = [];
     if (borrador.nombre.trim() === '') locales.push('El nombre es obligatorio.');
@@ -284,8 +307,17 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
         }
       } else {
         const antes = datos.proyectos.find((p) => p.id === borrador.id);
+        const previasAlCierre =
+          antes !== undefined && entrada.fechaFinReal !== null && antes.fechaFinReal !== entrada.fechaFinReal
+            ? asignacionesQueTerminan(borrador.id, entrada.fechaFinReal)
+            : [];
         await actualizarProyecto(borrador.id, { ...entrada, modificadoEn: borrador.modificadoEn });
-        setAvisos(['Cambios guardados.']);
+        setAvisos([
+          'Cambios guardados.',
+          ...(previasAlCierre.length > 0
+            ? [`${cantidadConNombre(previasAlCierre.length, 'asignación terminó', 'asignaciones terminaron')} el ${formatearFecha(entrada.fechaFinReal!)}, con el cierre del proyecto.`]
+            : []),
+        ]);
         if (antes !== undefined) {
           const idEditado = borrador.id;
           registrarDeshacer({
@@ -305,6 +337,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
                 observaciones: antes.observaciones,
                 areas: areasParaEnviar(antes),
               });
+              await restaurarAsignaciones(previasAlCierre);
               await onRecargar();
             },
           });
@@ -325,14 +358,28 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
   const pedirCierre = (p: ProyectoListado): void => {
     onConfirmar({
       titulo: `Cerrar "${p.nombre}"`,
-      mensaje: 'Después de la fecha de fin real, el proyecto no consume más capacidad.',
+      mensaje:
+        'Después de la fecha de fin real, el proyecto no consume más capacidad. ' +
+        'Además, todas sus asignaciones que sigan abiertas terminan esa fecha.',
+      detalle: (() => {
+        const abiertas = asignacionesQueTerminan(p.id, hoy);
+        return abiertas.length === 0
+          ? undefined
+          : `Hoy terminarían: ${abiertas.map((a) => `${a.colaborador} (${a.fechaHasta === null ? 'sin fecha hasta' : 'hasta ' + formatearFecha(a.fechaHasta)})`).join(', ')}.`;
+      })(),
       textoConfirmar: 'Cerrar proyecto',
       campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: hoy },
       alConfirmar: async (fechaFinReal) => {
+        const previas = asignacionesQueTerminan(p.id, fechaFinReal!);
         await cerrarProyecto(p.id, fechaFinReal!);
         setErrores([]);
         await onRecargar();
-        setAvisos([`"${p.nombre}" cerrado el ${formatearFecha(fechaFinReal!)}.`]);
+        setAvisos([
+          `"${p.nombre}" cerrado el ${formatearFecha(fechaFinReal!)}.`,
+          ...(previas.length > 0
+            ? [`${cantidadConNombre(previas.length, 'asignación terminó', 'asignaciones terminaron')} ese día.`]
+            : []),
+        ]);
         registrarDeshacer({
           descripcion: `cierre de "${p.nombre}"`,
           deshacer: async () => {
@@ -350,6 +397,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
               observaciones: p.observaciones,
               areas: areasParaEnviar(p),
             });
+            await restaurarAsignaciones(previas);
             await onRecargar();
           },
         });

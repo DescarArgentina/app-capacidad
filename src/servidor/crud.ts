@@ -1748,6 +1748,10 @@ function actualizarProyectoValidado(
   if (resultado.changes === 0) {
     errorDeActualizacionFallida(ctx.db, 'proyecto', id, 'El proyecto no existe.');
   }
+  // Se completó o cambió la fecha de fin real: las asignaciones que siguen abiertas terminan ese día.
+  if (actual !== undefined && entrada.fechaFinReal !== null && actual.fecha_fin_real !== entrada.fechaFinReal) {
+    cerrarAsignacionesDeProyecto(ctx, id, entrada.nombre.trim(), entrada.fechaFinReal);
+  }
   if (actual !== undefined) {
     // Con una sola area se pasa esa (la que queda), para que conserve su avance y sus horas consumidas.
     const quedan = tieneVariasAreas(entrada.areas)
@@ -2052,8 +2056,43 @@ function actualizarSeguimientoMultiarea(
   })();
 }
 
+/**
+ * Al cerrar un proyecto (pedido del usuario, 2026-12-22), sus asignaciones que siguen abiertas o que terminan después
+ * de la fecha de fin real pasan a terminar ese día. Las que empiezan después del cierre no se tocan (no se pueden
+ * terminar antes de empezar: supuesto a confirmar). El motor ya recortaba la vigencia por el fin real, así que no
+ * cambia ningún cálculo; cada asignación cerrada deja su rastro en Auditoría. Devuelve cuántas cerró.
+ */
+function cerrarAsignacionesDeProyecto(ctx: Contexto, proyectoId: string, nombreProyecto: string, fechaFinReal: ISODate): number {
+  const filas = ctx.db
+    .prepare<[string, string, string], { id: string; colaborador_id: string; fecha_hasta: string | null }>(
+      `SELECT id, colaborador_id, fecha_hasta FROM asignacion
+        WHERE proyecto_id = ? AND fecha_desde <= ? AND (fecha_hasta IS NULL OR fecha_hasta > ?)`,
+    )
+    .all(proyectoId, fechaFinReal, fechaFinReal);
+  const momento = ahora();
+  for (const f of filas) {
+    ctx.db
+      .prepare('UPDATE asignacion SET fecha_hasta = ?, modificado_por = ?, modificado_en = ? WHERE id = ?')
+      .run(fechaFinReal, ctx.usuarioId, momento, f.id);
+    registrarAuditoria(ctx.db, {
+      entidad: 'asignacion',
+      entidadId: f.id,
+      accion: 'edicion',
+      usuarioId: ctx.usuarioId,
+      detalle:
+        `${nombreDe(ctx.db, 'colaborador', f.colaborador_id) ?? '(colaborador desconocido)'} -> ${nombreProyecto}: ` +
+        `terminó al cerrarse el proyecto (fecha hasta: ${f.fecha_hasta ?? 'sin fecha'} → ${fechaFinReal}).`,
+    });
+  }
+  return filas.length;
+}
+
 /** Cierre del proyecto: se completa la fecha de fin real (sección 21). */
 export function cerrarProyecto(ctx: Contexto, id: string, fechaFinReal: ISODate): void {
+  ctx.db.transaction(() => cerrarProyectoEnTransaccion(ctx, id, fechaFinReal))();
+}
+
+function cerrarProyectoEnTransaccion(ctx: Contexto, id: string, fechaFinReal: ISODate): void {
   const actual = ctx.db
     .prepare<[string], { nombre: string; fecha_inicio: string }>(
       'SELECT nombre, fecha_inicio FROM proyecto WHERE id = ?',
@@ -2074,12 +2113,15 @@ export function cerrarProyecto(ctx: Contexto, id: string, fechaFinReal: ISODate)
   ctx.db
     .prepare('UPDATE proyecto SET fecha_fin_real = ?, modificado_por = ?, modificado_en = ? WHERE id = ?')
     .run(fechaFinReal, ctx.usuarioId, ahora(), id);
+  const cerradas = cerrarAsignacionesDeProyecto(ctx, id, actual.nombre, fechaFinReal);
   registrarAuditoria(ctx.db, {
     entidad: 'proyecto',
     entidadId: id,
     accion: 'edicion',
     usuarioId: ctx.usuarioId,
-    detalle: `${actual.nombre} cerrado el ${fechaFinReal}.`,
+    detalle:
+      `${actual.nombre} cerrado el ${fechaFinReal}.` +
+      (cerradas > 0 ? ` Terminaron ese día ${cerradas} asignación${cerradas === 1 ? '' : 'es'}.` : ''),
   });
 }
 
