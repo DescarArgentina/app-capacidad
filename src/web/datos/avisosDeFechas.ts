@@ -18,6 +18,8 @@ export interface FechasParaAviso {
   finEstimado?: string | null;
   /** Hoy (AAAA-MM-DD), para saber si el fin estimado ya venció. */
   hoy?: string;
+  /** Qué se está asignando (cambia solo el texto del aviso). */
+  destino?: 'proyecto' | 'cotización';
 }
 
 /** Motivos por los que las fechas de la asignación no corresponden con las del proyecto (vacío si todo está bien). */
@@ -58,8 +60,11 @@ export function avisosDeFechasDeAsignacion(f: FechasParaAviso): string[] {
     const comienzo = desde !== null && desde > hoy ? desde : hoy;
     if (finEstimado < comienzo) {
       avisos.push(
-        `Según el cálculo, el proyecto termina (o terminó) el ${formatearFecha(finEstimado)}, antes de que esta asignación empiece: ` +
-          'no le aportaría horas y no se controla su sobreasignación. Cargá el avance y las horas consumidas del proyecto (Tablero, Detalle por proyecto) para que la fecha estimada sea real.',
+        `Según el cálculo, ${f.destino === 'cotización' ? 'la cotización termina' : 'el proyecto termina (o terminó)'} el ${formatearFecha(finEstimado)}, antes de que esta asignación empiece: ` +
+          'no le aportaría horas y no se controla su sobreasignación.' +
+          (f.destino === 'cotización'
+            ? ' Revisá las fechas de la cotización o de la asignación.'
+            : ' Cargá el avance y las horas consumidas del proyecto (Tablero, Detalle por proyecto) para que la fecha estimada sea real.'),
       );
     }
   }

@@ -74,3 +74,17 @@ describe('aviso de fechas de una asignación que no corresponden con el proyecto
     });
   });
 });
+
+describe('fin estimado vencido en cotizaciones (D60)', () => {
+  const base = { desde: null, hasta: null, inicioProyecto: null, limiteProyecto: null, hoy: '2026-12-22', destino: 'cotización' as const };
+  it('avisa con el texto de cotización y no con los de fechas del proyecto', () => {
+    const r = avisosDeFechasDeAsignacion({ ...base, finEstimado: '2026-12-01' });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toContain('la cotización termina');
+    expect(r[0]).not.toContain('Tablero');
+  });
+  it('no avisa si el fin estimado es futuro o desconocido', () => {
+    expect(avisosDeFechasDeAsignacion({ ...base, finEstimado: '2027-01-10' })).toEqual([]);
+    expect(avisosDeFechasDeAsignacion({ ...base, finEstimado: null })).toEqual([]);
+  });
+});

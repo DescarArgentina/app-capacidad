@@ -2765,6 +2765,8 @@ export function borrarAsignacion(ctx: Contexto, id: string): void {
 
 export interface CotizacionListada {
   id: string;
+  /** La completa el servidor (no la base): fin estimado calculado por el motor con las cotizaciones activas incorporadas. */
+  fechaFinEstimada?: ISODate | null;
   nombre: string;
   numeroPresupuesto: string | null;
   clienteId: string | null;

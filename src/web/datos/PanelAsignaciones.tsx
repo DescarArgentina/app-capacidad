@@ -847,8 +847,20 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
     // bloquea, avisa y se puede guardar igual. Va en el mismo cartel que el de cobertura (si ambos
     // aplican) porque un cartel no puede abrir otro al confirmarse.
     const proyectoElegido = borrador.tipoDestino === 'proyecto' ? datos.proyectos.find((p) => p.id === borrador.destinoId) : undefined;
+    const cotizacionElegida =
+      borrador.tipoDestino === 'cotizacion' ? datos.cotizaciones.find((c) => c.id === borrador.destinoId) : undefined;
     const avisosFecha =
-      proyectoElegido === undefined
+      cotizacionElegida !== undefined
+        ? avisosDeFechasDeAsignacion({
+            desde: borrador.fechaDesde,
+            hasta: borrador.fechaHasta,
+            inicioProyecto: null,
+            limiteProyecto: null,
+            finEstimado: cotizacionElegida.fechaFinEstimada ?? null,
+            hoy,
+            destino: 'cotización',
+          })
+        : proyectoElegido === undefined
         ? []
         : avisosDeFechasDeAsignacion({
             desde: borrador.fechaDesde,
