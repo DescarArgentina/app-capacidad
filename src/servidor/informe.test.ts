@@ -22,7 +22,7 @@ import {
   type FotoInforme,
   type FotoProyecto,
 } from './informeSemanal';
-import { lunesDebido, revisarYGenerar, ultimaFoto } from './programadorInforme';
+import { lunesDebido, numeroDeRevision, revisarYGenerar, ultimaFoto } from './programadorInforme';
 import { baseDePrueba, sembrarColaborador } from './testUtils';
 
 function proyecto(over: Partial<FotoProyecto> = {}): FotoProyecto {
@@ -200,16 +200,24 @@ describe('informe: formatos y ciclo semanal', { timeout: 60_000 }, () => {
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(pdf.length).toBeGreaterThan(2000);
 
-    const xlsx = await generarInforme(informe, 'xlsx');
+    const xlsx = await generarInforme(informe, 'xlsx', { responsable: 'Ana Prueba', revision: 7 });
     const libro = new ExcelJS.Workbook();
     await libro.xlsx.load(xlsx as unknown as ArrayBuffer);
     // Los graficos van en su propia hoja, justo despues de los cambios significativos.
     expect(libro.worksheets.map((h) => h.name)).toEqual([
       informe.secciones[0]!.titulo,
-      'Graficos',
+      'Graficos del Tablero',
       ...informe.secciones.slice(1).map((s) => s.titulo),
     ]);
     expect(libro.model.media?.length ?? 0).toBeGreaterThanOrEqual(informe.graficos.length);
+    // Encabezado de la plantilla de DESCAR (D62): datos del documento y banner en cada hoja.
+    for (const hoja of libro.worksheets) {
+      expect(hoja.getCell('D7').value).toBe('DESCAR Argentina');
+      expect(hoja.getCell('D8').value).toBe('02/11/2026');
+      expect(hoja.getCell('D9').value).toBe(7);
+      expect(String(hoja.getCell('B10').value)).toContain('Responsable: Ana Prueba');
+      expect(hoja.getImages().length).toBeGreaterThanOrEqual(1);
+    }
     const hojaDetalle = libro.getWorksheet('Tablero - Detalle por proyecto')!;
     const textos: string[] = [];
     hojaDetalle.eachRow((fila) => fila.eachCell((c) => textos.push(String(c.value ?? ''))));
@@ -281,7 +289,11 @@ describe('informe: formatos y ciclo semanal', { timeout: 60_000 }, () => {
     const { ctx } = baseConProyecto();
     const lunes9 = new Date(2026, 10, 2, 9, 0);
 
+    expect(numeroDeRevision(ctx.db)).toBe(1);
     expect(await revisarYGenerar(ctx.db, lunes9, carpeta)).toBe('generado');
+    // Revisión (D62): el informe ya guardado de ese lunes conserva su número; una exportación a pedido lleva el siguiente.
+    expect(numeroDeRevision(ctx.db, '2026-11-02')).toBe(1);
+    expect(numeroDeRevision(ctx.db)).toBe(2);
     expect(readdirSync(carpeta).sort()).toEqual([
       'Analisis Capacidad Semanal_2026-11-02.pdf',
       'Analisis Capacidad Semanal_2026-11-02.xlsx',

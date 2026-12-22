@@ -7,9 +7,12 @@
 // al arrancar costaba decenas de segundos y solo se usan al exportar.
 import type ExcelJS from 'exceljs';
 import type PDFDocument from 'pdfkit';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { graficoAPng, type GraficoInforme } from './informeGraficos';
-import type { Celda, Informe, TablaInforme } from './informeSemanal';
+import { fechaLegible, type Celda, type Informe, type TablaInforme } from './informeSemanal';
 
 export type FormatoInforme = 'pdf' | 'xlsx';
 
@@ -26,66 +29,149 @@ function texto(c: Celda): string {
   return c;
 }
 
-export async function generarInforme(informe: Informe, formato: FormatoInforme): Promise<Buffer> {
-  if (formato === 'xlsx') return generarExcel(informe);
-  return generarPdf(informe);
+/**
+ * Datos del encabezado de las plantillas de DESCAR (pedido del usuario, 2026-12-22, D62): el informe es de toda la
+ * app, no de un proyecto, así que "Proyecto" y "Cliente" son fijos; el responsable es quien lo exporta ("Automático"
+ * en el de los lunes) y la revisión es el número de informe.
+ */
+export interface DatosDelDocumento {
+  responsable: string;
+  revision: number;
+}
+
+export const CLIENTE_DEL_INFORME = 'DESCAR Argentina';
+
+const AQUI = dirname(fileURLToPath(import.meta.url));
+const rutaPlantilla = (nombre: string): string => resolve(AQUI, 'plantillas', nombre);
+const leerPlantilla = (nombre: string): Buffer => readFileSync(rutaPlantilla(nombre));
+
+export async function generarInforme(
+  informe: Informe,
+  formato: FormatoInforme,
+  documento: DatosDelDocumento = { responsable: 'Sistema', revision: 1 },
+): Promise<Buffer> {
+  if (formato === 'xlsx') return generarExcel(informe, documento);
+  return generarPdf(informe, documento);
 }
 
 // ---------------------------------------------------------------------------
-// Excel
+// Excel (sobre la plantilla de DESCAR: encabezado con el banner y los datos del documento)
 // ---------------------------------------------------------------------------
 
 function nombreHoja(titulo: string): string {
   return titulo.replace(/[\\/*?:[\]]/g, '-').slice(0, 31);
 }
 
-async function generarExcel(informe: Informe): Promise<Buffer> {
+const FILAS_DE_ENCABEZADO = 12;
+const COLUMNAS_DE_ENCABEZADO = 18;
+/** Primera columna de las tablas (C): la B de la plantilla es muy angosta; C, D y E son las anchas, para el texto. */
+const PRIMERA_COLUMNA_DE_TABLA = 3;
+const PRIMERA_FILA_DE_TABLA = 14;
+
+/** Copia el encabezado de la plantilla (celdas, estilos, combinadas, anchos, alturas, vista e imágenes) a otra hoja. */
+function copiarEncabezado(origen: ExcelJS.Worksheet, destino: ExcelJS.Worksheet, libro: ExcelJS.Workbook): void {
+  for (let c = 1; c <= COLUMNAS_DE_ENCABEZADO; c++) {
+    const ancho = origen.getColumn(c).width;
+    if (ancho !== undefined) destino.getColumn(c).width = ancho;
+  }
+  for (let r = 1; r <= FILAS_DE_ENCABEZADO; r++) {
+    const filaOrigen = origen.getRow(r);
+    if (filaOrigen.height !== undefined) destino.getRow(r).height = filaOrigen.height;
+    for (let c = 1; c <= COLUMNAS_DE_ENCABEZADO; c++) {
+      const celdaOrigen = filaOrigen.getCell(c);
+      const celdaDestino = destino.getCell(r, c);
+      celdaDestino.value = celdaOrigen.value;
+      celdaDestino.style = JSON.parse(JSON.stringify(celdaOrigen.style)) as Partial<ExcelJS.Style>;
+    }
+  }
+  for (const rango of (origen.model.merges ?? []) as string[]) destino.mergeCells(rango);
+  destino.views = [{ showGridLines: false, zoomScale: 70, zoomScaleNormal: 70, state: 'normal' }];
+  for (const imagen of origen.getImages()) {
+    destino.addImage(imagen.imageId as unknown as number, imagen.range as ExcelJS.ImageRange);
+  }
+}
+
+function completarEncabezado(hoja: ExcelJS.Worksheet, informe: Informe, documento: DatosDelDocumento, titulo: string): void {
+  hoja.getCell('D6').value = informe.titulo;
+  hoja.getCell('D7').value = CLIENTE_DEL_INFORME;
+  hoja.getCell('D8').value = fechaLegible(informe.hoy);
+  hoja.getCell('D9').value = documento.revision;
+  hoja.getCell('D9').alignment = { horizontal: 'left', vertical: 'middle' };
+  hoja.getCell('B10').value = `${titulo}\nResponsable: ${documento.responsable}`;
+  hoja.getCell('B10').alignment = { wrapText: true, vertical: 'middle', horizontal: 'left' };
+}
+
+async function generarExcel(informe: Informe, documento: DatosDelDocumento): Promise<Buffer> {
   const { default: ExcelJS } = await import('exceljs');
   const libro = new ExcelJS.Workbook();
+  await libro.xlsx.load(leerPlantilla('informe.xlsx') as unknown as ExcelJS.Buffer);
+  const plantilla = libro.worksheets[0]!;
   libro.creator = 'Analisis de Capacidad';
   libro.created = new Date();
 
+  let primera = true;
+  const nuevaHoja = (titulo: string): ExcelJS.Worksheet => {
+    let hoja: ExcelJS.Worksheet;
+    if (primera) {
+      hoja = plantilla;
+      hoja.name = nombreHoja(titulo);
+      primera = false;
+    } else {
+      hoja = libro.addWorksheet(nombreHoja(titulo));
+      copiarEncabezado(plantilla, hoja, libro);
+    }
+    completarEncabezado(hoja, informe, documento, titulo);
+    return hoja;
+  };
+
   informe.secciones.forEach((t, indice) => {
-    if (indice === 1 && informe.graficos.length > 0) agregarHojaDeGraficos(libro, informe.graficos);
-    const hoja = libro.addWorksheet(nombreHoja(t.titulo));
-    const titulo = hoja.addRow([t.titulo]);
-    titulo.font = { bold: true, size: 13 };
-    hoja.addRow([`Informe del ${informe.hoy}`]);
-    if (t.nota !== undefined) hoja.addRow([t.nota]);
-    hoja.addRow([]);
-    const encabezado = hoja.addRow(t.columnas);
-    encabezado.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    encabezado.alignment = { vertical: 'middle', wrapText: true };
-    encabezado.eachCell((celda) => {
+    if (indice === 1 && informe.graficos.length > 0) agregarHojaDeGraficos(libro, informe.graficos, nuevaHoja);
+    const hoja = nuevaHoja(t.titulo);
+    let numeroDeFila = PRIMERA_FILA_DE_TABLA;
+    if (t.nota !== undefined) {
+      hoja.getCell(numeroDeFila, PRIMERA_COLUMNA_DE_TABLA).value = t.nota;
+      hoja.getCell(numeroDeFila, PRIMERA_COLUMNA_DE_TABLA).font = { italic: true };
+      numeroDeFila += 2;
+    }
+    t.columnas.forEach((nombre, i) => {
+      const celda = hoja.getCell(numeroDeFila, PRIMERA_COLUMNA_DE_TABLA + i);
+      celda.value = nombre;
+      celda.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      celda.alignment = { vertical: 'middle', wrapText: true };
       celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F6F9F' } };
     });
-    for (const fila of t.filas) hoja.addRow(fila);
-
-    t.columnas.forEach((nombre, i) => {
-      const columna = hoja.getColumn(i + 1);
-      const largo = Math.max(nombre.length, ...t.filas.map((f) => texto(f[i] ?? null).length));
-      columna.width = Math.min(Math.max(largo + 2, 10), 60);
-      if (t.filas.some((f) => typeof f[i] === 'number')) columna.numFmt = '#,##0.0#';
-    });
-    hoja.views = [{ state: 'frozen', ySplit: encabezado.number }];
+    const filaDeEncabezado = numeroDeFila;
+    for (const fila of t.filas) {
+      numeroDeFila++;
+      fila.forEach((valor, i) => {
+        const celda = hoja.getCell(numeroDeFila, PRIMERA_COLUMNA_DE_TABLA + i);
+        celda.value = valor;
+        celda.alignment = { vertical: 'top', wrapText: true };
+        if (typeof valor === 'number') celda.numFmt = '#,##0.0#';
+      });
+    }
+    if (t.filas.length === 0) hoja.getCell(filaDeEncabezado + 1, PRIMERA_COLUMNA_DE_TABLA).value = 'Sin filas.';
   });
 
   return Buffer.from(await libro.xlsx.writeBuffer());
 }
 
-function agregarHojaDeGraficos(libro: ExcelJS.Workbook, graficos: readonly GraficoInforme[]): void {
-  const hoja = libro.addWorksheet('Graficos');
-  hoja.addRow(['Graficos del Tablero']).font = { bold: true, size: 13 };
-  let fila = 3;
+function agregarHojaDeGraficos(
+  libro: ExcelJS.Workbook,
+  graficos: readonly GraficoInforme[],
+  nuevaHoja: (titulo: string) => ExcelJS.Worksheet,
+): void {
+  const hoja = nuevaHoja('Graficos del Tablero');
+  let fila = PRIMERA_FILA_DE_TABLA;
   for (const g of graficos) {
     const imagen = libro.addImage({ buffer: graficoAPng(g) as unknown as ExcelJS.Buffer, extension: 'png' });
-    hoja.addImage(imagen, { tl: { col: 0, row: fila - 1 }, ext: { width: g.ancho, height: g.alto } });
+    hoja.addImage(imagen, { tl: { col: PRIMERA_COLUMNA_DE_TABLA - 1, row: fila - 1 }, ext: { width: g.ancho, height: g.alto } });
     fila += Math.ceil(g.alto / 20) + 2; // ~20 px por fila de hoja
   }
 }
 
 // ---------------------------------------------------------------------------
-// PDF
+// PDF (con el diseño de la plantilla de Word de DESCAR: portada, índice y páginas con el banner)
 // ---------------------------------------------------------------------------
 
 const TAMANO_LETRA = 7;
@@ -93,8 +179,8 @@ const RELLENO = 3;
 
 function pesosDeColumnas(t: TablaInforme): number[] {
   return t.columnas.map((c, i) => {
-    const largo = Math.max(c.length * 0.8, ...t.filas.map((f) => texto(f[i] ?? null).length));
-    return Math.min(Math.max(largo, 6), 34);
+    const largo = Math.max(c.length * 0.95, ...t.filas.map((f) => texto(f[i] ?? null).length));
+    return Math.min(Math.max(largo, 8), 34);
   });
 }
 
@@ -155,10 +241,20 @@ function dibujarTabla(doc: PDFKit.PDFDocument, t: TablaInforme, yInicial: number
   return y;
 }
 
+const AZUL = '#0B3A6B';
+const GRIS = '#5B6675';
+const ANCHO_A4 = 595.28;
+const ALTO_A4 = 841.89;
+const MARGEN_LATERAL = 40;
+const MARGEN_SUPERIOR = 92;
+const MARGEN_INFERIOR = 52;
+
+type Fondo = 'portada' | 'indice' | 'contenido';
+
 /** Cada grafico a ancho de pagina, cuidando que no quede cortado entre dos paginas. */
-function dibujarGraficosPdf(doc: PDFKit.PDFDocument, graficos: readonly GraficoInforme[]): void {
+function dibujarGraficosPdf(doc: PDFKit.PDFDocument, graficos: readonly GraficoInforme[], alAgregarPagina: () => void): void {
   const anchoUtil = doc.page.width - doc.page.margins.left - doc.page.margins.right;
-  doc.addPage();
+  alAgregarPagina();
   doc.font('Helvetica-Bold').fontSize(12).fillColor('#000000').text('Graficos del Tablero');
   doc.moveDown(0.5);
   for (const g of graficos) {
@@ -172,23 +268,74 @@ function dibujarGraficosPdf(doc: PDFKit.PDFDocument, graficos: readonly GraficoI
   }
 }
 
-async function generarPdf(informe: Informe): Promise<Buffer> {
+async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promise<Buffer> {
   const { default: PDFDocument } = await import('pdfkit');
+  const portada = leerPlantilla('portada.jpg');
+  const fondo = leerPlantilla('fondo.png');
+  const banner = leerPlantilla('banner.png');
   return new Promise((resolver, rechazar) => {
-    const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28, info: { Title: informe.titulo } });
+    const doc = new PDFDocument({
+      size: 'A4',
+      bufferPages: true,
+      autoFirstPage: false,
+      margins: { top: MARGEN_SUPERIOR, bottom: MARGEN_INFERIOR, left: MARGEN_LATERAL, right: MARGEN_LATERAL },
+      info: { Title: informe.titulo, Author: documento.responsable },
+    });
     const trozos: Buffer[] = [];
     doc.on('data', (t: Buffer) => trozos.push(t));
     doc.on('end', () => resolver(Buffer.concat(trozos)));
     doc.on('error', rechazar);
 
-    doc.font('Helvetica-Bold').fontSize(16).text(informe.titulo);
-    doc.font('Helvetica').fontSize(9).fillColor('#5B6675').text(`Informe del ${informe.hoy}`).fillColor('#000000');
+    // Lo que se dibuja al crear cada página (fondo de la plantilla según el tipo de página).
+    let fondoActual: Fondo = 'portada';
+    doc.on('pageAdded', () => {
+      if (fondoActual === 'contenido') {
+        const alto = (ANCHO_A4 * 266) / 2000;
+        doc.image(banner, 0, 0, { width: ANCHO_A4, height: alto });
+        doc.font('Helvetica-Bold').fontSize(9).fillColor('#FFFFFF')
+          .text(CLIENTE_DEL_INFORME, 0, 34, { width: ANCHO_A4 - MARGEN_LATERAL, align: 'right', lineBreak: false });
+      } else {
+        doc.image(fondoActual === 'portada' ? portada : fondo, 0, 0, { width: ANCHO_A4, height: ALTO_A4 });
+      }
+      doc.fillColor('#000000');
+      doc.x = MARGEN_LATERAL;
+      doc.y = fondoActual === 'indice' ? 110 : MARGEN_SUPERIOR;
+    });
+
+    // Página 1: portada.
+    doc.addPage();
+    doc.font('Helvetica-Bold').fontSize(26).fillColor(AZUL).text('ANÁLISIS DE CAPACIDAD', MARGEN_LATERAL, 250, { width: 480 });
+    doc.font('Helvetica').fontSize(15).fillColor(GRIS).text(CLIENTE_DEL_INFORME, { width: 480 });
+    doc.moveDown(0.3).fontSize(13).text('Informe semanal de capacidad y cotizaciones', { width: 480 });
+    doc.moveDown(2).fontSize(12).fillColor('#000000');
+    doc.font('Helvetica-Bold').text('Fecha: ', { continued: true }).font('Helvetica').text(fechaLegible(informe.hoy));
+    doc.font('Helvetica-Bold').text('Responsable: ', { continued: true }).font('Helvetica').text(documento.responsable);
+    doc.font('Helvetica-Bold').text('Revisión: ', { continued: true }).font('Helvetica').text(String(documento.revision));
+
+    // Página 2: índice (se completa al final, cuando se sabe en qué página cae cada sección).
+    fondoActual = 'indice';
+    doc.addPage();
+    const paginaDelIndice = doc.bufferedPageRange().count - 1;
+
+    fondoActual = 'contenido';
+    doc.addPage();
+    const paginasDeSecciones: Array<{ titulo: string; pagina: number }> = [];
+    const registrar = (titulo: string): void => {
+      paginasDeSecciones.push({ titulo, pagina: doc.bufferedPageRange().count });
+    };
+    const nuevaPaginaDeContenido = (): void => {
+      doc.addPage();
+      registrar('Graficos del Tablero');
+    };
 
     informe.secciones.forEach((t, indice) => {
-      if (indice === 1 && informe.graficos.length > 0) dibujarGraficosPdf(doc, informe.graficos);
+      if (indice === 1 && informe.graficos.length > 0) {
+        dibujarGraficosPdf(doc, informe.graficos, nuevaPaginaDeContenido);
+      }
       if (doc.y > doc.page.height - doc.page.margins.bottom - 90) doc.addPage();
-      doc.moveDown(0.8);
-      doc.font('Helvetica-Bold').fontSize(12).text(t.titulo);
+      if (indice > 0) doc.moveDown(0.8);
+      registrar(t.titulo);
+      doc.font('Helvetica-Bold').fontSize(12).fillColor(AZUL).text(t.titulo).fillColor('#000000');
       if (t.nota !== undefined) doc.font('Helvetica-Oblique').fontSize(8).text(t.nota);
       doc.moveDown(0.3);
       if (t.filas.length === 0) {
@@ -199,6 +346,28 @@ async function generarPdf(informe: Informe): Promise<Buffer> {
       doc.y = yFinal;
       doc.x = doc.page.margins.left;
     });
+
+    // Índice y pie de página (número de página y sitio) ahora que se conoce el total.
+    doc.switchToPage(paginaDelIndice);
+    doc.font('Helvetica-Bold').fontSize(20).fillColor(AZUL).text('Índice', MARGEN_LATERAL, 110);
+    doc.moveDown(0.8).fillColor('#000000');
+    for (const s of paginasDeSecciones) {
+      const y = doc.y;
+      doc.font('Helvetica').fontSize(11).text(s.titulo, MARGEN_LATERAL, y, { width: 440, lineBreak: false });
+      doc.text(String(s.pagina), ANCHO_A4 - MARGEN_LATERAL - 40, y, { width: 40, align: 'right', lineBreak: false });
+      doc.y = y + 20;
+    }
+    const total = doc.bufferedPageRange().count;
+    for (let i = 1; i < total; i++) {
+      doc.switchToPage(i);
+      doc.page.margins.bottom = 0;
+      if (i !== paginaDelIndice) {
+        doc.font('Helvetica').fontSize(8).fillColor(GRIS);
+        doc.text('www.descar.tech', MARGEN_LATERAL, ALTO_A4 - 30, { width: 200, lineBreak: false });
+      }
+      doc.font('Helvetica').fontSize(8).fillColor(GRIS)
+        .text(String(i + 1), ANCHO_A4 - MARGEN_LATERAL - 40, ALTO_A4 - 30, { width: 40, align: 'right', lineBreak: false });
+    }
     doc.end();
   });
 }

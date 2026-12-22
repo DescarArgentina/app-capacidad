@@ -58,6 +58,16 @@ export function ultimaFoto(db: BaseDatos): FotoInforme | null {
   return fila === undefined ? null : (JSON.parse(fila.foto) as FotoInforme);
 }
 
+/**
+ * Número de revisión del informe (campo "Revisión" de las plantillas): cuántos informes semanales se guardaron, contando el que
+ * se está por generar. Una exportación a pedido lleva el número del próximo informe semanal (no guarda nada).
+ */
+export function numeroDeRevision(db: BaseDatos, lunes?: string): number {
+  const fila = db.prepare<[], { n: number }>('SELECT COUNT(*) AS n FROM informe_semanal').get();
+  const guardados = fila?.n ?? 0;
+  return lunes !== undefined && yaGeneradoPara(db, lunes) ? guardados : guardados + 1;
+}
+
 export function yaGeneradoPara(db: BaseDatos, lunes: string): boolean {
   return db.prepare('SELECT 1 FROM informe_semanal WHERE lunes = ?').get(lunes) !== undefined;
 }
@@ -76,7 +86,7 @@ export async function generarInformeSemanal(
   const archivos: string[] = [];
   for (const formato of FORMATOS_AUTOMATICOS) {
     const ruta = join(carpeta, `Analisis Capacidad Semanal_${hoy}.${formato}`);
-    writeFileSync(ruta, await generarInforme(informe, formato));
+    writeFileSync(ruta, await generarInforme(informe, formato, { responsable: 'Automático', revision: numeroDeRevision(db, lunes) }));
     archivos.push(ruta);
   }
 

@@ -981,6 +981,18 @@ Pedido del usuario: "¿por qué demora en abrirse? optimizalo sin modificar los 
 
 ---
 
+## D62 — Informes con las plantillas de DESCAR (pedido del usuario, 2026-12-22)
+
+**Pedido:** que los informes descargables de la pestaña Auditoría usen la plantilla de Word y la de Excel que pasó el usuario. **Decidido por el usuario:** solo Excel y PDF (el Word **no** vuelve, D44 se mantiene); el Excel usa la plantilla de Excel y el PDF **imita el diseño de la plantilla de Word**; el informe automático de los lunes usa el mismo formato; los campos son fijos de la app.
+
+- **Excel:** parte de la plantilla real (`src/servidor/plantillas/informe.xlsx`, con su banner). **Cada hoja** repite el encabezado de la plantilla: *Proyecto* = título del informe, *Cliente* = DESCAR Argentina, *Fecha de actualización* = fecha del informe, *Revisión* = número de informe, y en el recuadro de abajo el nombre de la sección y el responsable. Las tablas arrancan en la fila 14, desde la columna C (la B de la plantilla es muy angosta; C, D y E son las anchas, para el texto). **Se pierde un detalle:** el rectángulo de degradé que la plantilla superpone a la derecha del banner (la librería de Excel no conserva las formas dibujadas); el banner en sí se ve completo. **No pude abrir el Excel generado en Excel real**: se comprobó releyéndolo con la misma librería.
+- **PDF:** hoja A4 vertical como la plantilla de Word, con sus imágenes (`portada.jpg`, `fondo.png`, `banner.png`): **portada** (título, cliente, fecha, responsable, revisión), **índice** con la página de cada sección y **páginas de contenido** con el banner arriba (con "DESCAR Argentina") y sitio + número de página abajo. Antes era horizontal; las tablas anchas se aprietan más (hasta 15 columnas) y los títulos de columnas angostas pueden partirse.
+- **Campos (decisión del usuario: fijos de la app):** Responsable = quien exporta; "Automático" en el de los lunes. **Revisión** (supuesto mío): cantidad de informes semanales guardados, contando el que se genera; una exportación a pedido lleva el número del próximo informe semanal, sin guardar nada.
+- **No cambia ningún dato ni cálculo:** el informe es el mismo (D39), solo cambia cómo se dibuja.
+- Las plantillas originales quedaron en `src/servidor/plantillas/` (imágenes y Excel). Para actualizarlas, reemplazar esos archivos.
+
+---
+
 ## Pendientes de definir (NO decidir por cuenta propia)
 
 - ~~**P1** — Estructura real del Excel de origen.~~ **RESUELTO.** Archivo recibido y analizado:

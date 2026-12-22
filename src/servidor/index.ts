@@ -38,7 +38,7 @@ import * as crud from './crud';
 import { FORMATOS_INFORME, generarInforme, TIPO_MIME, type FormatoInforme } from './informeFormatos';
 import { analizarAusencias, generarPlantillaAusencias, importarAusencias } from './importarAusencias';
 import { armarInforme } from './informeSemanal';
-import { fechaLocalISO, iniciarProgramadorInforme, ultimaFoto } from './programadorInforme';
+import { fechaLocalISO, iniciarProgramadorInforme, numeroDeRevision, ultimaFoto } from './programadorInforme';
 import { abrirBase, registrarAuditoria, type BaseDatos } from './db';
 import { cargarDatosModelo, cargarParametros } from './repositorio';
 
@@ -861,7 +861,13 @@ app.get('/api/informe/exportar', async (req, res) => {
     // Compara contra el ultimo informe semanal guardado, pero sin guardar nada: una
     // exportacion a pedido no pisa la base de comparacion de la semana.
     const informe = armarInforme(db, hoy, ultimaFoto(db));
-    const archivo = await generarInforme(informe, formato as FormatoInforme);
+    const usuarioId = crud.resolverUsuario(db, req.header('x-usuario-id') ?? undefined);
+    const responsable =
+      db.prepare<[string], { nombre: string }>('SELECT nombre FROM usuario WHERE id = ?').get(usuarioId)?.nombre ?? 'Sistema';
+    const archivo = await generarInforme(informe, formato as FormatoInforme, {
+      responsable,
+      revision: numeroDeRevision(db),
+    });
     res.setHeader('Content-Type', TIPO_MIME[formato as FormatoInforme]);
     res.setHeader('Content-Disposition', `attachment; filename="Informe Capacidad_${hoy}.${formato}"`);
     res.send(archivo);
