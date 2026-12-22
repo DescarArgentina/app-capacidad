@@ -1547,6 +1547,11 @@ export interface EntradaProyecto {
    * Al editar un proyecto que ya tiene varias, si no se manda se conservan las que tiene.
    */
   areas?: AreaEntrada[];
+  /**
+   * Solo al reabrir un proyecto (fecha de fin real que pasa a vacía): si es `true`, las asignaciones que terminaron
+   * al cerrarlo vuelven a como estaban (D61). Si no, quedan como están.
+   */
+  reabrirAsignaciones?: boolean;
 }
 
 /**
@@ -1751,6 +1756,9 @@ function actualizarProyectoValidado(
   // Se completó o cambió la fecha de fin real: las asignaciones que siguen abiertas terminan ese día.
   if (actual !== undefined && entrada.fechaFinReal !== null && actual.fecha_fin_real !== entrada.fechaFinReal) {
     cerrarAsignacionesDeProyecto(ctx, id, entrada.nombre.trim(), entrada.fechaFinReal);
+  }
+  if (actual !== undefined && actual.fecha_fin_real !== null && entrada.fechaFinReal === null && entrada.reabrirAsignaciones === true) {
+    reabrirAsignacionesDeProyecto(ctx, id, entrada.nombre.trim(), actual.fecha_fin_real);
   }
   if (actual !== undefined) {
     // Con una sola area se pasa esa (la que queda), para que conserve su avance y sus horas consumidas.
@@ -2085,6 +2093,45 @@ function cerrarAsignacionesDeProyecto(ctx: Contexto, proyectoId: string, nombreP
     });
   }
   return filas.length;
+}
+
+/**
+ * Reabrir un proyecto con "reabrir también las asignaciones" (D61): cada asignación que terminó al cerrarse el proyecto
+ * (lo dice su última fila de Auditoría) recupera la fecha "hasta" que tenía antes. Las que no se cerraron por el cierre,
+ * o que se editaron después, no se tocan. Devuelve cuántas reabrió.
+ */
+function reabrirAsignacionesDeProyecto(ctx: Contexto, proyectoId: string, nombreProyecto: string, finRealAnterior: ISODate): number {
+  const filas = ctx.db
+    .prepare<[string, string], { id: string; colaborador_id: string }>(
+      'SELECT id, colaborador_id FROM asignacion WHERE proyecto_id = ? AND fecha_hasta = ?',
+    )
+    .all(proyectoId, finRealAnterior);
+  let reabiertas = 0;
+  for (const f of filas) {
+    const cierre = ctx.db
+      .prepare<[string], { detalle: string | null }>(
+        `SELECT detalle FROM auditoria WHERE entidad = 'asignacion' AND entidad_id = ?
+            AND detalle LIKE '%terminó al cerrarse el proyecto%' ORDER BY id DESC LIMIT 1`,
+      )
+      .get(f.id);
+    const m = /fecha hasta: (.+?) → (\d{4}-\d{2}-\d{2})\)/.exec(cierre?.detalle ?? '');
+    if (m === null || m[2] !== finRealAnterior) continue;
+    const anterior = m[1] === 'sin fecha' ? null : m[1]!;
+    ctx.db
+      .prepare('UPDATE asignacion SET fecha_hasta = ?, modificado_por = ?, modificado_en = ? WHERE id = ?')
+      .run(anterior, ctx.usuarioId, ahora(), f.id);
+    registrarAuditoria(ctx.db, {
+      entidad: 'asignacion',
+      entidadId: f.id,
+      accion: 'edicion',
+      usuarioId: ctx.usuarioId,
+      detalle:
+        `${nombreDe(ctx.db, 'colaborador', f.colaborador_id) ?? '(colaborador desconocido)'} -> ${nombreProyecto}: ` +
+        `se reabrió con el proyecto (fecha hasta: ${finRealAnterior} → ${anterior ?? 'sin fecha'}).`,
+    });
+    reabiertas++;
+  }
+  return reabiertas;
 }
 
 /** Cierre del proyecto: se completa la fecha de fin real (sección 21). */
@@ -2520,6 +2567,16 @@ export function guardarAsignacion(
         cotizacion.proyectoConvertidoId !== null
           ? `La cotización "${cotizacion.nombre}" ya se convirtió en proyecto: asigna a las personas al proyecto.`
           : `La cotización "${cotizacion.nombre}" está ${cotizacion.estado.toLowerCase()}: reactivala para asignarle personas.`,
+      ]);
+    }
+  }
+  // Un proyecto cerrado no admite asignaciones que empiecen después de su fin real: no serían contempladas (D61).
+  if (entrada.proyectoId !== null) {
+    const proyecto = datos.proyectos.find((p) => p.id === entrada.proyectoId);
+    if (proyecto !== undefined && proyecto.fechaFinReal !== null && fechaDesde > proyecto.fechaFinReal) {
+      throw new ErrorDeValidacion([
+        `El proyecto "${proyecto.nombre}" cerró el ${proyecto.fechaFinReal}: una asignación que empieza el ${fechaDesde} no sería contemplada. ` +
+          'Elegí una fecha desde anterior al cierre o reabrí el proyecto.',
       ]);
     }
   }

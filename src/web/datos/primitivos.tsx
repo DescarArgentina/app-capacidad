@@ -148,7 +148,11 @@ export interface PedidoConfirmacion {
    * Si falla (lanza), el modal NO se cierra: muestra el motivo ahi mismo, a la vista, para
    * corregir y reintentar o cancelar. Solo se cierra cuando termina bien.
    */
-  alConfirmar: (fecha?: string) => void | Promise<void>;
+  alConfirmar: (fecha?: string, casilla?: boolean) => void | Promise<void>;
+  /** Texto de detalle que depende de la fecha elegida en el selector (se recalcula al cambiarla). */
+  detalleSegunFecha?: (fecha: string) => string | undefined;
+  /** Casilla de verificación opcional (p. ej. "reabrir también las asignaciones"); su valor llega a `alConfirmar`. */
+  casilla?: { etiqueta: string; valorInicial: boolean };
   /** Se llama si se cierra sin confirmar (boton Cancelar o Escape). */
   alCancelar?: () => void;
   /**
@@ -173,10 +177,12 @@ export function Confirmacion({
 }) {
   const [ocupado, setOcupado] = useState(false);
   const [fecha, setFecha] = useState('');
+  const [marcada, setMarcada] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setFecha(pedido?.campoFecha?.valorInicial ?? '');
+    setMarcada(pedido?.casilla?.valorInicial ?? false);
     setError(null);
   }, [pedido]);
 
@@ -199,6 +205,15 @@ export function Confirmacion({
         <p>{pedido.mensaje}</p>
         {pedido.detalle !== undefined && (
           <p style={{ color: 'var(--texto-tenue)', fontSize: 16.5 }}>{pedido.detalle}</p>
+        )}
+        {pedido.detalleSegunFecha !== undefined && fecha !== '' && pedido.detalleSegunFecha(fecha) !== undefined && (
+          <p style={{ color: 'var(--texto-tenue)', fontSize: 16.5 }}>{pedido.detalleSegunFecha(fecha)}</p>
+        )}
+        {pedido.soloAviso !== true && pedido.casilla !== undefined && (
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10 }}>
+            <input type="checkbox" checked={marcada} onChange={(e) => setMarcada(e.target.checked)} />
+            {pedido.casilla.etiqueta}
+          </label>
         )}
         {pedido.soloAviso !== true && pedido.campoFecha !== undefined && (
           <div className="campo" style={{ marginTop: 10 }}>
@@ -249,7 +264,10 @@ export function Confirmacion({
                   setOcupado(true);
                   setError(null);
                   try {
-                    await pedido.alConfirmar(pedido.campoFecha !== undefined ? fecha : undefined);
+                    await pedido.alConfirmar(
+                      pedido.campoFecha !== undefined ? fecha : undefined,
+                      pedido.casilla !== undefined ? marcada : undefined,
+                    );
                     onCerrar();
                   } catch (e) {
                     setError(mensajeDeError(e));

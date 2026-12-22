@@ -647,6 +647,7 @@ const esquemaProyecto = z.object({
     .array(z.object({ areaId: z.string(), subareaId: z.string().nullable().default(null), horas: z.number() }))
     .optional(),
   modificadoEn: modificadoEnCampo,
+  reabrirAsignaciones: z.boolean().optional(),
 });
 
 app.post('/api/datos/proyectos', (req, res) => {

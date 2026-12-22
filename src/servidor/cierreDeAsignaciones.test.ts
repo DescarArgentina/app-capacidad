@@ -141,3 +141,47 @@ describe('cerrar un proyecto termina sus asignaciones (D61)', () => {
     );
   });
 });
+
+describe('reabrir un proyecto y asignaciones posteriores al cierre (D61)', () => {
+  const reabrir = (m: ReturnType<typeof mundo>, p: string, reabrirAsignaciones: boolean) =>
+    actualizarProyecto(m.ctx, p, { ...m.entradaProyecto('P1'), fechaFinReal: null, reabrirAsignaciones });
+
+  it('al reabrir con la opción, cada asignación recupera la fecha hasta que tenía', () => {
+    const m = mundo();
+    const p = m.proyecto('P1');
+    const abierta = m.asignar(p, { pesoDedicacion: 0.2 });
+    const conHasta = m.asignar(p, { fechaHasta: '2026-04-30', pesoDedicacion: 0.2 });
+    const previa = m.asignar(p, { fechaHasta: '2026-02-13', pesoDedicacion: 0.2 });
+    cerrarProyecto(m.ctx, p, '2026-02-13');
+    reabrir(m, p, true);
+    expect(m.hasta(abierta)).toBeNull();
+    expect(m.hasta(conHasta)).toBe('2026-04-30');
+    // La que ya terminaba ese día por su cuenta no se cerró por el cierre: no se toca.
+    expect(m.hasta(previa)).toBe('2026-02-13');
+  });
+
+  it('al reabrir sin la opción, las asignaciones quedan como están', () => {
+    const m = mundo();
+    const p = m.proyecto('P1');
+    const a = m.asignar(p);
+    cerrarProyecto(m.ctx, p, '2026-02-13');
+    reabrir(m, p, false);
+    expect(m.hasta(a)).toBe('2026-02-13');
+  });
+
+  it('no deja cargar una asignación que empieza después del cierre, pero sí cerrar el proyecto', () => {
+    const m = mundo();
+    const p = m.proyecto('P1');
+    cerrarProyecto(m.ctx, p, '2026-02-13');
+    expect(() => m.asignar(p, { fechaDesde: '2026-03-02' })).toThrow(/no sería contemplada/);
+    expect(() => m.asignar(p, { fechaDesde: '2026-02-02' })).not.toThrow();
+  });
+
+  it('cerrar con una asignación que ya empieza después deja cerrar y no la toca', () => {
+    const m = mundo();
+    const p = m.proyecto('P1');
+    const futura = m.asignar(p, { fechaDesde: '2026-03-02' });
+    expect(() => cerrarProyecto(m.ctx, p, '2026-02-13')).not.toThrow();
+    expect(m.hasta(futura)).toBeNull();
+  });
+});

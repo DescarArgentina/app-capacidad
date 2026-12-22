@@ -215,6 +215,17 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
         (a.fechaHasta === null || a.fechaHasta > fechaFinReal),
     );
 
+  /** Asignaciones del proyecto que empiezan después del cierre: no serían contempladas (D61). */
+  const asignacionesPosterioresAlCierre = (proyectoId: string, fechaFinReal: string) =>
+    datos.asignaciones.filter(
+      (a) => a.tipoDestino === 'proyecto' && a.destinoId === proyectoId && a.fechaDesde > fechaFinReal,
+    );
+
+  const textoDeAsignaciones = (filas: ReturnType<typeof asignacionesQueTerminan>): string =>
+    filas
+      .map((a) => `${a.colaborador} (desde ${formatearFecha(a.fechaDesde)}, ${a.fechaHasta === null ? 'sin fecha hasta' : 'hasta ' + formatearFecha(a.fechaHasta)})`)
+      .join(', ');
+
   /** Vuelve a dejar las asignaciones como estaban antes del cierre (para deshacer). */
   const restaurarAsignaciones = async (previas: ReturnType<typeof asignacionesQueTerminan>): Promise<void> => {
     for (const a of previas) {
@@ -226,7 +237,10 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
     }
   };
 
-  const guardar = async (): Promise<void> => {
+  const guardar = (): Promise<void> => guardarCon(undefined);
+
+  /** `reabrir`: la decisión de reabrir también las asignaciones (solo al reabrir un proyecto); `undefined` = todavía no se preguntó. */
+  const guardarCon = async (reabrir: boolean | undefined): Promise<void> => {
     const locales: string[] = [];
     if (borrador.nombre.trim() === '') locales.push('El nombre es obligatorio.');
     locales.push(...validarFilasDeAreas(datos.areas, borrador.areas, borrador.horasPresupuestadas));
@@ -257,6 +271,33 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       return;
     }
 
+    // Reabrir un proyecto cerrado a mano: se pregunta si también se reabren las asignaciones que terminaron con el cierre.
+    if (reabrir === undefined && borrador.id !== null) {
+      const antesDeReabrir = datos.proyectos.find((p) => p.id === borrador.id);
+      if (antesDeReabrir !== undefined && antesDeReabrir.fechaFinReal !== null && borrador.fechaFinReal === null) {
+        const finAnterior = antesDeReabrir.fechaFinReal;
+        const candidatas = datos.asignaciones.filter(
+          (a) => a.tipoDestino === 'proyecto' && a.destinoId === borrador.id && a.fechaHasta === finAnterior,
+        );
+        if (candidatas.length > 0) {
+          onConfirmar({
+            titulo: `Reabrir "${antesDeReabrir.nombre}"`,
+            mensaje: `Al cerrarse el ${formatearFecha(finAnterior)}, ${cantidadConNombre(candidatas.length, 'asignación terminó', 'asignaciones terminaron')} ese día.`,
+            detalle: textoDeAsignaciones(candidatas),
+            textoConfirmar: 'Reabrir proyecto',
+            casilla: {
+              etiqueta: 'Reabrir también esas asignaciones (vuelven a la fecha hasta que tenían antes del cierre)',
+              valorInicial: true,
+            },
+            alConfirmar: async (_fecha, marcada) => {
+              await guardarCon(marcada === true);
+            },
+          });
+          return;
+        }
+      }
+    }
+
     setGuardando(true);
     setErrores([]);
     setAvisos([]);
@@ -272,6 +313,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
         fechaFinReal: borrador.fechaFinReal,
         pesoPrioridad: borrador.pesoPrioridad,
         observaciones: borrador.observaciones.trim() === '' ? null : borrador.observaciones,
+        ...(reabrir === true ? { reabrirAsignaciones: true } : {}),
       };
       if (borrador.id === null) {
         const { id } = await crearProyecto(entrada);
@@ -361,12 +403,17 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
       mensaje:
         'Después de la fecha de fin real, el proyecto no consume más capacidad. ' +
         'Además, todas sus asignaciones que sigan abiertas terminan esa fecha.',
-      detalle: (() => {
-        const abiertas = asignacionesQueTerminan(p.id, hoy);
-        return abiertas.length === 0
-          ? undefined
-          : `Hoy terminarían: ${abiertas.map((a) => `${a.colaborador} (${a.fechaHasta === null ? 'sin fecha hasta' : 'hasta ' + formatearFecha(a.fechaHasta)})`).join(', ')}.`;
-      })(),
+      detalleSegunFecha: (fecha) => {
+        const terminan = asignacionesQueTerminan(p.id, fecha);
+        const posteriores = asignacionesPosterioresAlCierre(p.id, fecha);
+        const partes = [
+          terminan.length === 0 ? null : `Terminan el ${formatearFecha(fecha)}: ${textoDeAsignaciones(terminan)}.`,
+          posteriores.length === 0
+            ? null
+            : `Empiezan después de esa fecha y no están siendo contempladas (el proyecto ya habrá cerrado): ${textoDeAsignaciones(posteriores)}.`,
+        ].filter((x): x is string => x !== null);
+        return partes.length === 0 ? undefined : partes.join(' ');
+      },
       textoConfirmar: 'Cerrar proyecto',
       campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: hoy },
       alConfirmar: async (fechaFinReal) => {
@@ -374,10 +421,14 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
         await cerrarProyecto(p.id, fechaFinReal!);
         setErrores([]);
         await onRecargar();
+        const posteriores = asignacionesPosterioresAlCierre(p.id, fechaFinReal!);
         setAvisos([
           `"${p.nombre}" cerrado el ${formatearFecha(fechaFinReal!)}.`,
           ...(previas.length > 0
             ? [`${cantidadConNombre(previas.length, 'asignación terminó', 'asignaciones terminaron')} ese día.`]
+            : []),
+          ...(posteriores.length > 0
+            ? [`Empiezan después del cierre y no están siendo contempladas: ${textoDeAsignaciones(posteriores)}.`]
             : []),
         ]);
         registrarDeshacer({

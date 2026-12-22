@@ -1159,11 +1159,11 @@ describe('ASIGNACION: destino, escala, horas, parte del proyecto', () => {
     crud.convertirCotizacion(m.ctx, c, HOY);
     return { m, c };
   }, ({ m, c }) => asignar(m, { cotizacionId: c }), { corregido: 'F-08' });
-  caso(R, 'asignar a un proyecto ya cerrado, con inicio posterior al cierre', 'acepta', () => {
+  caso(R, 'asignar a un proyecto ya cerrado, con inicio posterior al cierre', 'rechaza', () => {
     const m = mundo();
     return { m, p: proyecto(m, 'P', { fechaFinReal: '2026-03-06' }) };
   }, ({ m, p }) => asignar(m, { proyectoId: p, fechaDesde: '2026-03-09', fechaHasta: '2026-03-20' }), {
-    pregunta: '¿Se puede asignar a alguien a un proyecto ya cerrado, en fechas posteriores al cierre? La pantalla oculta los cerrados, la API los acepta.',
+    mensaje: /no sería contemplada/, // D61: decidido por el usuario (2026-12-22); antes era una pregunta abierta
   });
   caso(R, 'borrar una asignacion inexistente', 'rechaza', mundo, (m) => crud.borrarAsignacion(m.ctx, 'no-existe'), { mensaje: /no existe/ });
   caso(R, 'lote de proyecto: sin colaboradores', 'rechaza', conProyecto, ({ m, p }) =>
