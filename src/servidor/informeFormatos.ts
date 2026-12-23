@@ -171,7 +171,7 @@ function agregarHojaDeGraficos(
 }
 
 // ---------------------------------------------------------------------------
-// PDF (con el diseño de la plantilla de Word de DESCAR: portada, índice y páginas con el banner)
+// PDF (con el diseño de la plantilla de Word de DESCAR: portada, índice y páginas con el fondo de la plantilla)
 // ---------------------------------------------------------------------------
 
 const TAMANO_LETRA = 7;
@@ -248,17 +248,21 @@ const AZUL_CLARO = '#4F81BD';
 const GRIS = '#5B6675';
 const ANCHO_A4 = 595.28;
 const ALTO_A4 = 841.89;
-const MARGEN_LATERAL = 40;
-const MARGEN_SUPERIOR = 92;
-const MARGEN_INFERIOR = 52;
+// Medidas tomadas del PDF de la plantilla de Word (A4): texto entre x = 57 y x = 541; el arte de arriba termina cerca de y = 75
+// y el pie (sitio y sellos) empieza cerca de y = 787.
+const MARGEN_LATERAL = 57;
+const MARGEN_DERECHO = 54;
+const MARGEN_SUPERIOR = 80;
+const MARGEN_INFERIOR = 64;
+const AZUL_PORTADA = '#17365D';
 
-type Fondo = 'portada' | 'indice' | 'contenido';
+type Fondo = 'portada' | 'contenido';
 
 /** Cada grafico a ancho de pagina, cuidando que no quede cortado entre dos paginas. */
 function dibujarGraficosPdf(doc: PDFKit.PDFDocument, graficos: readonly GraficoInforme[], alAgregarPagina: () => void): void {
   const anchoUtil = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   alAgregarPagina();
-  doc.font('Helvetica-Bold').fontSize(16).fillColor(AZUL).text('Graficos del Tablero').fillColor('#000000');
+  doc.font('Helvetica-Bold').fontSize(13).fillColor(AZUL_CLARO).text('Graficos del Tablero').fillColor('#000000');
   doc.moveDown(0.5);
   for (const g of graficos) {
     const ancho = Math.min(anchoUtil, g.ancho);
@@ -275,13 +279,12 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
   const { default: PDFDocument } = await import('pdfkit');
   const portada = leerPlantilla('portada.jpg');
   const fondo = leerPlantilla('fondo.png');
-  const banner = leerPlantilla('banner.png');
   return new Promise((resolver, rechazar) => {
     const doc = new PDFDocument({
       size: 'A4',
       bufferPages: true,
       autoFirstPage: false,
-      margins: { top: MARGEN_SUPERIOR, bottom: MARGEN_INFERIOR, left: MARGEN_LATERAL, right: MARGEN_LATERAL },
+      margins: { top: MARGEN_SUPERIOR, bottom: MARGEN_INFERIOR, left: MARGEN_LATERAL, right: MARGEN_DERECHO },
       info: { Title: informe.titulo, Author: documento.responsable },
     });
     const trozos: Buffer[] = [];
@@ -289,40 +292,39 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
     doc.on('end', () => resolver(Buffer.concat(trozos)));
     doc.on('error', rechazar);
 
-    // Lo que se dibuja al crear cada página (fondo de la plantilla según el tipo de página).
+    // Lo que se dibuja al crear cada página: la portada tiene su propio fondo; el resto (índice y contenido) usa el fondo de
+    // la plantilla, igual que las páginas del Word.
     let fondoActual: Fondo = 'portada';
     doc.on('pageAdded', () => {
-      if (fondoActual === 'contenido') {
-        const alto = (ANCHO_A4 * 266) / 2000;
-        doc.image(banner, 0, 0, { width: ANCHO_A4, height: alto });
-        doc.font('Helvetica-Bold').fontSize(9).fillColor('#FFFFFF')
-          .text(CLIENTE_DEL_INFORME, 0, 34, { width: ANCHO_A4 - MARGEN_LATERAL, align: 'right', lineBreak: false });
-      } else {
-        doc.image(fondoActual === 'portada' ? portada : fondo, 0, 0, { width: ANCHO_A4, height: ALTO_A4 });
-      }
+      doc.image(fondoActual === 'portada' ? portada : fondo, 0, 0, { width: ANCHO_A4, height: ALTO_A4 });
       doc.fillColor('#000000');
       doc.x = MARGEN_LATERAL;
-      doc.y = fondoActual === 'indice' ? 110 : MARGEN_SUPERIOR;
+      doc.y = MARGEN_SUPERIOR;
     });
 
-    // Página 1: portada, como la de la plantilla de Word: título grande centrado, subtítulos en cursiva y los datos abajo.
+    // Página 1: portada, como la de la plantilla de Word: título en negrita con línea debajo, subtítulos en cursiva y, abajo,
+    // fecha y responsable.
     doc.addPage();
-    const anchoUtilPortada = ANCHO_A4 - 2 * MARGEN_LATERAL;
-    doc.font('Helvetica').fontSize(40).fillColor(AZUL_TITULO).text('ANÁLISIS DE CAPACIDAD', MARGEN_LATERAL, 250, { width: anchoUtilPortada, align: 'center' });
+    const anchoUtil = ANCHO_A4 - MARGEN_LATERAL - MARGEN_DERECHO;
+    doc.font('Helvetica-Bold').fontSize(34).fillColor(AZUL_PORTADA).text('ANÁLISIS DE CAPACIDAD', MARGEN_LATERAL, 188, { width: anchoUtil, align: 'center' });
+    doc.moveTo(MARGEN_LATERAL, 243).lineTo(ANCHO_A4 - MARGEN_DERECHO, 243).lineWidth(1).strokeColor(AZUL_CLARO).stroke();
     doc.font('Helvetica-Oblique').fontSize(20).fillColor(AZUL_CLARO);
-    doc.text(`(${CLIENTE_DEL_INFORME})`, MARGEN_LATERAL, 400, { width: anchoUtilPortada, align: 'center' });
-    doc.text('(Informe semanal de capacidad y cotizaciones)', { width: anchoUtilPortada, align: 'center' });
-    doc.fillColor('#000000').fontSize(11);
-    doc.font('Helvetica-Bold').text('Fecha: ', MARGEN_LATERAL, 500, { continued: true }).font('Helvetica').text(fechaLegible(informe.hoy));
-    doc.font('Helvetica-Bold').text('Responsable: ', { continued: true }).font('Helvetica').text(documento.responsable);
-    doc.font('Helvetica-Bold').text('Revisión: ', { continued: true }).font('Helvetica').text(String(documento.revision));
+    doc.text(`(${CLIENTE_DEL_INFORME})`, MARGEN_LATERAL, 362, { width: anchoUtil, align: 'center' });
+    doc.text('(Informe semanal de capacidad y cotizaciones)', MARGEN_LATERAL, 396, { width: anchoUtil, align: 'center' });
+    doc.fontSize(9);
+    const dato = (etiqueta: string, valor: string, y: number): void => {
+      doc.text(`${etiqueta} ${valor}`, MARGEN_LATERAL, y, { width: anchoUtil, align: 'center', characterSpacing: 1 });
+    };
+    dato('Fecha:', fechaLegible(informe.hoy), 702);
+    dato('Responsable:', documento.responsable, 726);
+    dato('Revisión:', String(documento.revision), 750);
+    doc.fillColor('#000000');
 
     // Página 2: índice (se completa al final, cuando se sabe en qué página cae cada sección).
-    fondoActual = 'indice';
+    fondoActual = 'contenido';
     doc.addPage();
     const paginaDelIndice = doc.bufferedPageRange().count - 1;
 
-    fondoActual = 'contenido';
     doc.addPage();
     const paginasDeSecciones: Array<{ titulo: string; pagina: number }> = [];
     const registrar = (titulo: string): void => {
@@ -340,7 +342,7 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
       if (doc.y > doc.page.height - doc.page.margins.bottom - 90) doc.addPage();
       if (indice > 0) doc.moveDown(0.8);
       registrar(t.titulo);
-      doc.font('Helvetica-Bold').fontSize(16).fillColor(AZUL).text(t.titulo).fillColor('#000000');
+      doc.font('Helvetica-Bold').fontSize(13).fillColor(AZUL_CLARO).text(t.titulo).fillColor('#000000');
       if (t.nota !== undefined) doc.font('Helvetica-Oblique').fontSize(8).fillColor(AZUL_CLARO).text(t.nota).fillColor('#000000');
       doc.moveDown(0.3);
       if (t.filas.length === 0) {
@@ -352,26 +354,30 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
       doc.x = doc.page.margins.left;
     });
 
-    // Índice y pie de página (número de página y sitio) ahora que se conoce el total.
+    // Índice (con puntos guía) y número de página abajo a la derecha, ahora que se conoce el total.
     doc.switchToPage(paginaDelIndice);
-    doc.font('Helvetica-Bold').fontSize(16).fillColor(AZUL).text('Índice', MARGEN_LATERAL, 110);
-    doc.moveDown(0.8).fillColor('#000000');
+    doc.font('Helvetica-Bold').fontSize(16).fillColor(AZUL).text('Índice', MARGEN_LATERAL, 106);
+    let yEntrada = 140;
     for (const s of paginasDeSecciones) {
-      const y = doc.y;
-      doc.font('Helvetica').fontSize(11).text(s.titulo, MARGEN_LATERAL, y, { width: 440, lineBreak: false });
-      doc.text(String(s.pagina), ANCHO_A4 - MARGEN_LATERAL - 40, y, { width: 40, align: 'right', lineBreak: false });
-      doc.y = y + 20;
+      const x = MARGEN_LATERAL + 12;
+      const xFin = ANCHO_A4 - MARGEN_DERECHO;
+      doc.font('Helvetica').fontSize(10).fillColor('#000000');
+      const ancho = doc.widthOfString(s.titulo);
+      const numero = String(s.pagina);
+      const anchoNumero = doc.widthOfString(numero);
+      doc.text(s.titulo, x, yEntrada, { lineBreak: false });
+      const anchoPunto = doc.widthOfString('.');
+      const puntos = Math.max(0, Math.floor((xFin - anchoNumero - 4 - (x + ancho + 4)) / anchoPunto));
+      doc.text('.'.repeat(puntos), x + ancho + 4, yEntrada, { lineBreak: false });
+      doc.text(numero, xFin - anchoNumero, yEntrada, { lineBreak: false });
+      yEntrada += 20;
     }
     const total = doc.bufferedPageRange().count;
     for (let i = 1; i < total; i++) {
       doc.switchToPage(i);
       doc.page.margins.bottom = 0;
-      if (i !== paginaDelIndice) {
-        doc.font('Helvetica').fontSize(8).fillColor(GRIS);
-        doc.text('www.descar.tech', MARGEN_LATERAL, ALTO_A4 - 30, { width: 200, lineBreak: false });
-      }
-      doc.font('Helvetica').fontSize(8).fillColor(GRIS)
-        .text(String(i + 1), ANCHO_A4 - MARGEN_LATERAL - 40, ALTO_A4 - 30, { width: 40, align: 'right', lineBreak: false });
+      doc.font('Helvetica').fontSize(10).fillColor('#000000')
+        .text(String(i + 1), ANCHO_A4 - MARGEN_DERECHO - 40, 794, { width: 40, align: 'right', lineBreak: false });
     }
     doc.end();
   });
