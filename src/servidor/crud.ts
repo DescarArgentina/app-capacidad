@@ -1685,6 +1685,13 @@ export function actualizarProyecto(
   modificadoEnEsperado?: string | null,
 ): void {
   validarProyecto(ctx.db, entradaCruda, id);
+  // D32: un proyecto no puede estar cerrado y pausado a la vez (igual que en `cerrarProyecto`).
+  if (entradaCruda.fechaFinReal !== null && entradaCruda.fechaFinReal !== undefined) {
+    const pausaAbierta = ctx.db
+      .prepare<[string], { id: string }>('SELECT id FROM proyecto_pausa WHERE proyecto_id = ? AND fecha_hasta IS NULL')
+      .get(id);
+    if (pausaAbierta !== undefined) throw new ErrorDeValidacion(['El proyecto está pausado: reanudalo antes de cerrarlo.']);
+  }
   const entrada = conAreasNormalizadas(ctx.db, entradaCruda, id);
   const areasAntes = leerAreasDeProyecto(ctx.db, id).map((a) => ({
     areaId: a.areaId,
@@ -2197,7 +2204,6 @@ export function pausarProyecto(ctx: Contexto, id: string, fechaDesde: ISODate): 
     )
     .get(id);
   if (pausaAbierta !== undefined) throw new ErrorDeValidacion(['El proyecto ya está pausado.']);
-
   const momento = ahora();
   ctx.db
     .prepare(
@@ -2752,10 +2758,12 @@ export function crearAsignacionesEnLote(
   }
   const omitidas: string[] = [];
   let creadas = 0;
+  // Una persona repetida en la lista se carga una sola vez.
+  const colaboradorIds = [...new Set(entrada.colaboradorIds)];
 
   ctx.db.transaction(() => {
     const datos = cargarDatosModelo(ctx.db);
-    for (const colaboradorId of entrada.colaboradorIds) {
+    for (const colaboradorId of colaboradorIds) {
       try {
         guardarAsignacion(
           ctx,

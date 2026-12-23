@@ -7,13 +7,10 @@
  * la sección 7: el guardado se rechaza cuando la persona quedaría por encima del
  * 100 % de su capacidad, tanto en un proyecto como en una cotización (D47).
  *
- * Además, este panel (a pedido del usuario) bloquea del lado del cliente que la
- * dedicación directa de un mismo destino, sumada entre todas las personas
- * asignadas, supere el 100 % (más horas de las que necesita): eso no es
- * sobreasignación de ninguna persona (sección 8.1, varias personas en un mismo
- * destino no compiten entre sí), pero tampoco tiene sentido dejarlo pasar sin
- * avisar. Aplica tanto al alta/edición del formulario principal como a la edición
- * en línea de los grupos relacionados de abajo.
+ * Hay dos porcentajes que no se mezclan (D63, sección 8.1): la dedicación de la
+ * persona (de su tiempo; no se suma entre personas, 70 % + 70 % es válido) y la
+ * parte del proyecto (de sus horas; entre todas las personas no puede pasar del
+ * 100 %). Este panel solo bloquea del lado del cliente lo segundo.
  */
 
 import { useMemo, useState } from 'react';
@@ -217,8 +214,6 @@ function FilaGrupoRelacionado({
   fila,
   etiqueta,
   horasPorSemana,
-  limitarA100,
-  sumaOtrasFija,
   onGuardado,
   onGuardandoCambio,
   onPedirBorradoPorCero,
@@ -227,14 +222,6 @@ function FilaGrupoRelacionado({
   fila: AsignacionListada;
   etiqueta: string;
   horasPorSemana: number;
-  /** true solo en el grupo "otras personas en este destino" (a pedido del usuario:
-   * el tope del 100% es por destino (proyecto o cotizacion), no por persona — varias
-   * personas en un mismo destino no es sobreasignacion, seccion 8.1, pero entre todas
-   * no pueden sumar mas del 100% de la dedicacion directa del destino). */
-  limitarA100: boolean;
-  /** Suma fija de las demas dedicaciones del grupo (todas menos esta fila), ya
-   * incluyendo lo que se este cargando en el formulario principal si corresponde. */
-  sumaOtrasFija: number;
   onGuardado: () => Promise<void>;
   /**
    * Avisa al panel cuando esta fila empieza/termina de guardar (a pedido del usuario:
@@ -285,22 +272,8 @@ function FilaGrupoRelacionado({
     const nuevasHoras = fila.modo === 'horas' ? numero : fila.horasAsignadas;
     if (nuevoPeso === fila.pesoDedicacion && nuevasHoras === fila.horasAsignadas) return;
 
-    const nuevoEquivalente =
-      fila.modo === 'porcentaje'
-        ? nuevoPeso
-        : fila.fechaHasta === null || horasPorSemana <= 0
-          ? null
-          : (nuevasHoras ?? 0) / horasPorSemana;
-    if (limitarA100 && nuevoEquivalente !== null) {
-      const total = sumaOtrasFija + nuevoEquivalente;
-      if (total > 1 + 1e-9) {
-        setError(
-          `Con este valor, la dedicación directa ${delDestino(fila.tipoDestino)} quedaría en ${formatearNumero(total * 100, 0)} %, ` +
-            'más del 100 % (más horas de las que necesita). Reducí el valor.',
-        );
-        return;
-      }
-    }
+    // El % de la persona de varias personas en un mismo destino NO se suma ni se topa (D63, sección 8.1): el tope del 100 %
+    // de una persona lo controla el servidor (7.1) y el de la parte del proyecto, el formulario y el servidor.
 
     setGuardando(true);
     onGuardandoCambio(true);
@@ -408,14 +381,6 @@ function GrupoRelacionado({
   // hay nada util que mostrar.
   if (filas.length === 0 && equivalenteBorrador === null) return null;
 
-  const equivalentes = filas.map((a) => equivalentePorcentaje(a, horasPorSemanaDe(a)));
-  const bases = filas.map(baseDe);
-  // Solo se suman entre si las dedicaciones de la misma clase: el % de la capacidad de cada
-  // persona no se mezcla con el % de las horas del proyecto (filas viejas), y lo que se esta
-  // cargando arriba siempre es de la persona.
-  const propiosDePersona = equivalentes.filter((_, i) => bases[i] === 'persona');
-  const hayExclusiva = propiosDePersona.some((e) => e === null) || equivalenteBorrador === null;
-  const suma = propiosDePersona.reduce((t: number, e) => t + (e ?? 0), 0) + (equivalenteBorrador ?? 0);
   // Partes del proyecto: solo tiene sentido sumarlas entre las personas de un mismo destino.
   const partes = filas.map((a) => parteDelProyectoDe(a, totalHorasDelDestino));
   const hayPartes = limitarA100 && (partes.some((p) => p !== null) || parteBorrador !== null);
@@ -429,20 +394,12 @@ function GrupoRelacionado({
           <tbody>
             {filas.map((a, i) => {
               // Las otras filas de la misma clase (y lo que se esta cargando arriba, si es de esa clase).
-              const otrosEquivalentes = equivalentes.filter((_, idx) => idx !== i && bases[idx] === bases[i]);
-              const conBorrador = bases[i] === 'persona';
-              const hayExclusivaOtras =
-                otrosEquivalentes.some((e) => e === null) || (conBorrador && equivalenteBorrador === null);
-              const sumaOtrasFija =
-                otrosEquivalentes.reduce((t: number, e) => t + (e ?? 0), 0) + (conBorrador ? (equivalenteBorrador ?? 0) : 0);
               return (
                 <FilaGrupoRelacionado
                   key={a.id}
                   fila={a}
                   etiqueta={etiquetaDe(a)}
                   horasPorSemana={horasPorSemanaDe(a)}
-                  limitarA100={limitarA100 && !hayExclusivaOtras}
-                  sumaOtrasFija={sumaOtrasFija}
                   onGuardado={onGuardado}
                   onGuardandoCambio={(guardando) => onGuardandoCambio(a.id, guardando)}
                   onPedirBorradoPorCero={onPedirBorradoPorCero}
@@ -462,19 +419,6 @@ function GrupoRelacionado({
           {sumaPartes < 1 - 1e-9
             ? ` — el ${formatearNumero((1 - sumaPartes) * 100, 0)} % restante de las horas lo cubren las demás personas o el pool de las áreas.`
             : '.'}
-        </p>
-      )}
-      {!hayExclusiva && filas.some((a) => baseDe(a) === 'persona') && (
-        <p style={{ fontSize: 15.5, color: 'var(--texto-tenue)', marginTop: 6 }}>
-          Suma de dedicaciones (incluyendo lo que estás por guardar): {formatearNumero(suma * 100, 0)} %.
-          {suma < 1 - 1e-9
-            ? ` El ${formatearNumero((1 - suma) * 100, 0)} % restante puede cubrirse con el pool del área/subárea si no se asigna a nadie más.`
-            : ''}
-        </p>
-      )}
-      {hayExclusiva && filas.some((a) => baseDe(a) === 'persona') && (
-        <p style={{ fontSize: 15.5, color: 'var(--texto-tenue)', marginTop: 6 }}>
-          Hay una dedicación exclusiva en el grupo: se lleva lo que sobre, así que no se muestra una suma.
         </p>
       )}
     </div>
@@ -682,22 +626,15 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
         ? null
         : borrador.horas / horasPorSemanaDelBorrador;
 
-  // Cobertura del destino con lo que se esta por guardar (a pedido del usuario): si
-  // queda por debajo del 100%, se confirma antes de guardar en vez de guardar directo,
-  // para que quede claro que el resto lo va a cubrir el pool del area/subarea.
+  // Suma de las partes del proyecto (Proyecto → Persona) con lo que se esta por guardar: no puede pasar del 100 %. El % de
+  // la persona (Persona → Proyecto) NO se suma entre personas (D63).
   const coberturaDestino = useMemo(() => {
     if (borrador.destinoId === null) return null;
-    // Solo cuentan las de la misma clase: % de la persona con % de la persona.
-    const equivalentes = otrasPersonasDelDestino
-      .filter((a) => baseDe(a) === 'persona')
-      .map((a) => equivalentePorcentaje(a, horasPorSemanaDeColaborador(a.colaboradorId)));
-    const hayExclusiva = equivalentes.some((e) => e === null) || equivalenteBorrador === null;
-    const suma = equivalentes.reduce((t: number, e) => t + (e ?? 0), 0) + (equivalenteBorrador ?? 0);
     // Partes del proyecto de todas las personas del destino, incluida la que se esta cargando.
     const sumaPartes =
       otrasPersonasDelDestino.reduce((t: number, a) => t + (parteDelProyectoDe(a, totalHorasDelDestino) ?? 0), 0) +
       (parteBorrador ?? 0);
-    return { hayExclusiva, suma, sumaPartes };
+    return { sumaPartes };
   }, [otrasPersonasDelDestino, equivalenteBorrador, borrador.destinoId, parteBorrador, totalHorasDelDestino]);
 
   const editar = (a: AsignacionListada): void => {
@@ -781,9 +718,6 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       borrador.tipoDestino === 'proyecto'
         ? datos.proyectos.find((p) => p.id === borrador.destinoId)?.nombre
         : datos.cotizaciones.find((c) => c.id === borrador.destinoId)?.nombre;
-    // Con varias areas, el pool que cubre el resto es el de todas ellas.
-    const areaDestino =
-      destinoElegido === undefined ? undefined : [...new Set(destinoElegido.areas.map((a) => a.area))].join(', ');
     const etiquetaGenerica = borrador.tipoDestino === 'proyecto' ? 'este proyecto' : 'esta cotización';
 
     // Dejar una asignacion existente en 0 % equivale a sacarla del todo (a pedido del
@@ -826,19 +760,9 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
       return;
     }
 
-    // Cobertura por encima del 100% del destino (a pedido del usuario): esto SI
-    // bloquea, nunca se guarda — significaria asignar directamente mas horas de las
-    // que el destino necesita entre todas las personas.
-    if (coberturaDestino !== null && !coberturaDestino.hayExclusiva && coberturaDestino.suma > 1 + 1e-9) {
-      const cubierto = formatearNumero(coberturaDestino.suma * 100);
-      setAvisos([]);
-      setErrores([
-        `No se puede guardar: entre todas las personas asignadas directamente a "${nombreDestino ?? etiquetaGenerica}", ` +
-          `la dedicación sumaría ${cubierto} %, más del 100 % (más horas de las que necesita). ` +
-          'Reducí el porcentaje o las horas antes de guardar.',
-      ]);
-      return;
-    }
+    // Varias personas en un mismo destino con más del 100 % sumado de dedicación (p. ej. 70 % + 70 %) es válido (D63, sección
+    // 8.1): ese % es de cada persona sobre su propio tiempo, no una parte de las horas del proyecto. Lo que sí no puede
+    // pasar del 100 % es la suma de las partes del proyecto (arriba).
 
     // Cobertura por debajo del 100% del destino (a pedido del usuario): no bloquea,
     // pero confirma antes de guardar para que quede claro que el resto de las horas
@@ -872,28 +796,10 @@ export function PanelAsignaciones({ datos, hoy, onRecargar, onConfirmar }: Props
           });
     const textoFecha = avisosFecha.length === 0 ? null : avisosFecha.join(' ');
 
-    let textoCobertura: string | null = null;
-    if (coberturaDestino !== null && !coberturaDestino.hayExclusiva && coberturaDestino.suma < 1 - 1e-9) {
-      const colaborador = datos.colaboradores.find((c) => c.id === borrador.colaboradorId);
-      const propio = formatearNumero((equivalenteBorrador ?? 0) * 100);
-      const cubierto = formatearNumero(coberturaDestino.suma * 100);
-      const restante = formatearNumero((1 - coberturaDestino.suma) * 100);
-      textoCobertura =
-        `Vas a guardar a ${colaborador?.nombre ?? 'esta persona'} al ${propio} % en ` +
-        `"${nombreDestino ?? etiquetaGenerica}". Entre todas las personas asignadas directamente, ` +
-        `queda cubierto en el ${cubierto} % — el ${restante} % restante se va a cubrir ` +
-        `con el pool del área${areaDestino !== undefined ? ` ${areaDestino}` : ''}, no con otra persona asignada directamente.`;
-    }
-    if (textoFecha !== null || textoCobertura !== null) {
+    if (textoFecha !== null) {
       onConfirmar({
-        titulo:
-          textoFecha !== null && textoCobertura !== null
-            ? 'Fechas fuera del proyecto y dedicación menor al 100 %'
-            : textoFecha !== null
-              ? 'Las fechas no corresponden con el proyecto'
-              : 'Dedicación menor al 100 %',
-        mensaje: (textoFecha ?? textoCobertura)!,
-        detalle: textoFecha !== null && textoCobertura !== null ? textoCobertura : undefined,
+        titulo: 'Las fechas no corresponden con el proyecto',
+        mensaje: textoFecha,
         textoConfirmar: 'Guardar igual',
         alConfirmar: () => ejecutarGuardado(),
       });

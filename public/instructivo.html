@@ -437,9 +437,9 @@
 
       <div class="aviso importante">
         <span class="icono">!</span>
-        <p><strong>Tope automático por destino:</strong> sumando a todas las personas asignadas directamente, un mismo proyecto o cotización nunca puede superar el 100 % de dedicación, y las <strong>partes del proyecto</strong> (Proyecto → Persona) de todas las personas, sumadas a las horas cargadas, tampoco pueden pasar de las horas del proyecto. Si se intenta, no se guarda: el mensaje explica a cuánto llegaría la suma.</p>
-        <p>Por debajo del 100 % sí se puede guardar, pero antes se pide confirmar — para que quede claro que el resto lo va a terminar cubriendo el pool del área, no otra persona asignada a mano.</p>
-        <p>Esto es distinto del tope <strong>por persona</strong> (sección 13): ahí, tanto en un proyecto confirmado como en una cotización el sistema bloquea directamente si alguien queda sobreasignado.</p>
+        <p><strong>Dos porcentajes distintos, dos topes distintos:</strong> la <strong>dedicación de la persona</strong> (Persona → Proyecto) es una parte de <em>su</em> tiempo: una persona no puede pasar del 100 % entre todos sus proyectos, pero dos personas pueden tener 70 % cada una en el mismo proyecto (no se suman, el proyecto simplemente usa más de un recurso). La <strong>parte del proyecto</strong> (Proyecto → Persona) es una parte de las horas del proyecto: entre todas las personas, sumadas a las horas cargadas, no puede pasar del 100 % de las horas del proyecto. Si se intenta pasar cualquiera de los dos topes, no se guarda y el mensaje explica a cuánto llegaría.</p>
+
+        <p>Sobre el tope <strong>por persona</strong> (sección 13): tanto en un proyecto confirmado como en una cotización el sistema bloquea directamente si alguien queda sobreasignado.</p>
       </div>
 
       <h3>Asignaciones marcadas «⚠ Actualizar»</h3>
@@ -636,14 +636,14 @@
       <p>Si se carga en horas <strong>sin fecha «hasta»</strong>, no hay porcentaje fijo: la asignación se comporta como una dedicación sin porcentaje y consume esas horas día a día hasta completarlas. Respeta los porcentajes que la persona ya tiene en otras asignaciones, reparte en partes iguales lo que le queda con las otras asignaciones sin porcentaje y, si no tiene otras, usa todo su tiempo. Por eso no puede sobreasignar a la persona por sí sola y el resultado no depende del horizonte. Al completar las horas la asignación termina y los porcentajes de las demás no cambian.</p>
 
       <h3>Por destino (proyecto o cotización)</h3>
-      <p>La suma de las dedicaciones cargadas <strong>directamente</strong> a un mismo proyecto o cotización (entre todas las personas asignadas) nunca puede superar el 100 %. No es que una persona esté sobreasignada: es que, entre todos, se estaría pidiendo más trabajo del que hace falta. Lo mismo rige para las <strong>horas</strong>: lo que se asigna a las personas como horas o como porcentaje del proyecto no puede pasar de las horas del proyecto.</p>
+      <p>Hay dos porcentajes que no se mezclan. La <strong>dedicación de la persona</strong> se controla por persona (nunca más del 100 % de su tiempo entre todos sus proyectos); varias personas en un mismo proyecto o cotización pueden sumar más del 100 % (por ejemplo 70 % + 70 %), eso no es sobreasignación. Lo que no puede pasar del 100 % es la <strong>parte del proyecto</strong>: lo que se asigna a las personas como horas o como porcentaje del proyecto no puede superar las horas del proyecto.</p>
       <ul class="lista">
-        <li><strong>Por encima del 100 %:</strong> bloquea el guardado. El mensaje explica a cuánto llegaría la suma.</li>
-        <li><strong>Por debajo del 100 %:</strong> no bloquea, pero pide confirmar antes de guardar, aclarando qué queda cubierto directamente y que el resto lo termina cubriendo el pool del área.</li>
+        <li><strong>Dedicación de la persona:</strong> el tope del 100 % es por persona (en todos sus proyectos y cotizaciones), no por destino.</li>
+        <li><strong>Parte del proyecto:</strong> la suma entre todas las personas no puede pasar del 100 % de las horas del proyecto; si se pasa, bloquea el guardado.</li>
       </ul>
       <div class="aviso importante">
         <span class="icono">!</span>
-        <p>Este tope por destino (la suma de las dedicaciones de todas las personas de un mismo proyecto o cotización) hoy lo controla <strong>solo la pantalla</strong> de Asignaciones. Los demás controles (por persona, fechas, baja del colaborador) los aplica además el propio sistema al guardar.</p>
+        <p>Estos topes los aplica la pantalla de Asignaciones y también el propio sistema al guardar, junto con los demás controles (fechas, baja del colaborador).</p>
       </div>
     </section>
 
