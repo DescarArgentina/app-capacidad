@@ -17,6 +17,7 @@ import {
   type TodoLosDatos,
 } from './api';
 import { entradaDe } from './PanelAsignaciones';
+import { pedirCierreDeProyecto } from './cierreDeProyecto';
 import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from '../deshacer';
 import {
   datosDeAreasParaEnviar,
@@ -397,64 +398,20 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
 
   // Cierre, pausa, reanudación y borrado: si el servidor los rechaza, el motivo se ve en el propio
   // modal (no se cierra): ver `Confirmacion`.
-  const pedirCierre = (p: ProyectoListado): void => {
-    onConfirmar({
-      titulo: `Cerrar "${p.nombre}"`,
-      mensaje:
-        'Después de la fecha de fin real, el proyecto no consume más capacidad. ' +
-        'Además, todas sus asignaciones que sigan abiertas terminan esa fecha.',
-      detalleSegunFecha: (fecha) => {
-        const terminan = asignacionesQueTerminan(p.id, fecha);
-        const posteriores = asignacionesPosterioresAlCierre(p.id, fecha);
-        const partes = [
-          terminan.length === 0 ? null : `Terminan el ${formatearFecha(fecha)}: ${textoDeAsignaciones(terminan)}.`,
-          posteriores.length === 0
-            ? null
-            : `Empiezan después de esa fecha y no están siendo contempladas (el proyecto ya habrá cerrado): ${textoDeAsignaciones(posteriores)}.`,
-        ].filter((x): x is string => x !== null);
-        return partes.length === 0 ? undefined : partes.join(' ');
-      },
-      textoConfirmar: 'Cerrar proyecto',
-      campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: hoy },
-      alConfirmar: async (fechaFinReal) => {
-        const previas = asignacionesQueTerminan(p.id, fechaFinReal!);
-        await cerrarProyecto(p.id, fechaFinReal!);
+  const pedirCierre = (p: ProyectoListado): void =>
+    pedirCierreDeProyecto({
+      proyecto: p,
+      asignaciones: datos.asignaciones,
+      hoy,
+      onConfirmar,
+      registrarDeshacer,
+      ids,
+      recargar: onRecargar,
+      avisar: (mensajes) => {
         setErrores([]);
-        await onRecargar();
-        const posteriores = asignacionesPosterioresAlCierre(p.id, fechaFinReal!);
-        setAvisos([
-          `"${p.nombre}" cerrado el ${formatearFecha(fechaFinReal!)}.`,
-          ...(previas.length > 0
-            ? [`${cantidadConNombre(previas.length, 'asignación terminó', 'asignaciones terminaron')} ese día.`]
-            : []),
-          ...(posteriores.length > 0
-            ? [`Empiezan después del cierre y no están siendo contempladas: ${textoDeAsignaciones(posteriores)}.`]
-            : []),
-        ]);
-        registrarDeshacer({
-          descripcion: `cierre de "${p.nombre}"`,
-          deshacer: async () => {
-            await actualizarProyecto(ids.actual(p.id), {
-              nombre: p.nombre,
-              numeroPresupuesto: p.numeroPresupuesto,
-              clienteId: p.clienteId,
-              areaId: p.areaId,
-              subareaId: p.subareaId,
-              horasPresupuestadas: p.horasPresupuestadas,
-              fechaInicio: p.fechaInicio,
-              fechaDeadline: p.fechaDeadline,
-              fechaFinReal: null,
-              pesoPrioridad: p.pesoPrioridad,
-              observaciones: p.observaciones,
-              areas: areasParaEnviar(p),
-            });
-            await restaurarAsignaciones(previas);
-            await onRecargar();
-          },
-        });
+        setAvisos(mensajes);
       },
     });
-  };
 
   const pedirPausa = (p: ProyectoListado): void => {
     onConfirmar({

@@ -25,9 +25,10 @@ import {
   type FiltroVista,
 } from '../motor/vistas';
 import { actualizarSeguimientoProyecto, traerVistaProyectos, type Contexto, type RespuestaProyectos } from './api';
-import { cerrarProyecto, pausarProyecto, reanudarProyecto } from './datos/api';
-import { Confirmacion, useOrden, type PedidoConfirmacion } from './datos/primitivos';
-import { useIdsRecreados, useRegistrarDeshacer } from './deshacer';
+import { pausarProyecto, reanudarProyecto, traerTodo } from './datos/api';
+import { pedirCierreDeProyecto } from './datos/cierreDeProyecto';
+import { Confirmacion, Mensajes, useOrden, type PedidoConfirmacion } from './datos/primitivos';
+import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from './deshacer';
 import {
   etiquetaArea,
   fechaSugeridaDeReanudacion,
@@ -563,6 +564,10 @@ export function VistaDetalleProyectos({
   const ver = (clave: ClaveColumna): boolean => !ocultas.has(clave);
 
   const [confirmacion, setConfirmacion] = useState<PedidoConfirmacion | null>(null);
+  const [avisosCierre, setAvisosCierre] = useState<string[]>([]);
+  const registrarDeshacer = useRegistrarDeshacer();
+  const ids = useIdsRecreados();
+  useAlDeshacer(() => setAvisosCierre([]));
   // Fila marcada por el usuario (a pedido del usuario: para ubicarla despues de
   // desplazarse horizontalmente por la tabla, que es bastante ancha). Un click mas la
   // desmarca; clickear otra fila mueve la marca.
@@ -571,18 +576,31 @@ export function VistaDetalleProyectos({
     setFilaSeleccionada((previa) => (previa === id ? null : id));
   }, []);
 
-  const pedirCierre = (p: FilaDetalleProyecto): void => {
-    setConfirmacion({
-      titulo: `Cerrar "${p.nombre}"`,
-      mensaje: 'Después de la fecha de fin real, el proyecto no consume más capacidad.',
-      textoConfirmar: 'Cerrar proyecto',
-      campoFecha: { etiqueta: 'Fecha de fin real', valorInicial: contexto.hoy },
-      // Si falla, el motivo se ve en el propio modal (no se cierra): ver `Confirmacion`.
-      alConfirmar: async (fechaFinReal) => {
-        await cerrarProyecto(p.id, fechaFinReal!);
-        await recargar();
-      },
-    });
+  // El cierre funciona igual que desde Datos › Proyectos (D61): lista las asignaciones que terminan según la fecha elegida,
+  // avisa las posteriores al cierre y se puede deshacer con Ctrl+Z.
+  const pedirCierre = async (p: FilaDetalleProyecto): Promise<void> => {
+    try {
+      const todo = await traerTodo();
+      const proyecto = todo.proyectos.find((x) => x.id === p.id);
+      if (proyecto === undefined) {
+        setAvisosCierre([]);
+        setError('El proyecto ya no existe: recargá la pantalla.');
+        return;
+      }
+      setError(null);
+      pedirCierreDeProyecto({
+        proyecto,
+        asignaciones: todo.asignaciones,
+        hoy: contexto.hoy,
+        onConfirmar: setConfirmacion,
+        registrarDeshacer,
+        ids,
+        recargar,
+        avisar: setAvisosCierre,
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   const pedirPausa = (p: FilaDetalleProyecto): void => {
@@ -689,6 +707,7 @@ export function VistaDetalleProyectos({
   return (
     <>
       <Confirmacion pedido={confirmacion} onCerrar={() => setConfirmacion(null)} />
+      <Mensajes errores={[]} avisos={avisosCierre} />
       <SelectorVista vista={vista} onCambiarVista={onCambiarVista} />
       <section className="panel panel-filtros">
         <h2>Filtros</h2>

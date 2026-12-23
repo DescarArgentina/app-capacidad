@@ -2204,6 +2204,14 @@ export function pausarProyecto(ctx: Contexto, id: string, fechaDesde: ISODate): 
     )
     .get(id);
   if (pausaAbierta !== undefined) throw new ErrorDeValidacion(['El proyecto ya está pausado.']);
+  // Puede haber más de una pausa, pero en períodos distintos: la nueva no puede empezar antes de que termine la anterior (D64).
+  const ultima = ctx.db
+    .prepare<[string], { hasta: string | null }>('SELECT MAX(fecha_hasta) AS hasta FROM proyecto_pausa WHERE proyecto_id = ?')
+    .get(id);
+  if (ultima?.hasta != null && fechaDesde < ultima.hasta) {
+    throw new ErrorDeValidacion([`El proyecto ya estuvo pausado hasta el ${ultima.hasta}: la nueva pausa no puede empezar antes (las pausas no se pueden superponer).`]);
+  }
+
   const momento = ahora();
   ctx.db
     .prepare(

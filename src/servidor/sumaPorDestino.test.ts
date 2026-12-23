@@ -14,6 +14,7 @@ import {
   crearProyecto,
   guardarAsignacion,
   pausarProyecto,
+  reanudarProyecto,
   type EntradaAsignacion,
 } from './crud';
 import { cargarDatosModelo } from './repositorio';
@@ -90,6 +91,16 @@ describe('suma por destino (D63)', () => {
 });
 
 describe('fin real con pausa y lote (hallazgos de la auditoría, D63)', () => {
+  it('las pausas de un proyecto no se pisan, pero puede haber varias en períodos distintos', () => {
+    const m = mundo();
+    const p = m.proyecto('PP');
+    pausarProyecto(m.ctx, p, '2026-02-01');
+    expect(() => pausarProyecto(m.ctx, p, '2026-02-10')).toThrow(/ya está pausado/);
+    reanudarProyecto(m.ctx, p, '2026-02-20');
+    expect(() => pausarProyecto(m.ctx, p, '2026-02-10')).toThrow(/no puede empezar antes/);
+    expect(() => pausarProyecto(m.ctx, p, '2026-03-01')).not.toThrow();
+  });
+
   it('un proyecto pausado no se puede guardar con fecha de fin real', () => {
     const m = mundo();
     const p = m.proyecto('PP');

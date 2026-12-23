@@ -727,7 +727,16 @@ function calcularConHorizonte(
     const poolDisponible = new Map<string, Map<ISODate, number>>();
     /** Por item, de qué pool salieron sus horas de pool esta semana. */
     const origenPoolPorItem = new Map<string, Map<string, number>>();
-    const itemsConDirecta = new Set<string>();
+    /** Días de esta semana en que cada item recibe horas de una asignación directa (esos días no participa del pool). */
+    const diasConDirecta = new Map<string, Set<ISODate>>();
+    const anotarDirecta = (itemId: string, dia: ISODate): void => {
+      let dias = diasConDirecta.get(itemId);
+      if (dias === undefined) {
+        dias = new Set<ISODate>();
+        diasConDirecta.set(itemId, dias);
+      }
+      dias.add(dia);
+    };
     /** Registros por colaborador, que se cierran en el Paso 2b una vez acotadas las horas. */
     const registros: RegistroColaborador[] = [];
 
@@ -818,7 +827,7 @@ function calcularConHorizonte(
           acumularDia(horasPorItemDiaLocal, p.itemId, dia, horas);
           acumular(pesoAcumuladoPorItem, p.itemId, pesoEfectivo);
           horasEnAsignaciones += horas;
-          itemsConDirecta.add(p.itemId);
+          anotarDirecta(p.itemId, dia);
         }
 
         if (sinPeso.length > 0) {
@@ -829,7 +838,7 @@ function calcularConHorizonte(
             acumularDia(horasPorItemDiaLocal, p.itemId, dia, horas);
             acumular(pesoAcumuladoPorItem, p.itemId, pesoCadaUna);
             horasEnAsignaciones += horas;
-            itemsConDirecta.add(p.itemId);
+            anotarDirecta(p.itemId, dia);
           }
         } else {
           alPool(dia, (porDia * remanente) / divisor);
@@ -953,13 +962,20 @@ function calcularConHorizonte(
       }
     }
 
-    // ---- Paso 3: reparto del pool (sección 8): primero por subárea, después por área
+    // ---- Paso 3: reparto del pool (sección 8): primero por subárea, después por área.
+    // Un item con asignación directa solo queda afuera del pool los DÍAS en que esa asignación lo atiende (D5, día por día):
+    // si la asignación termina o llega a su tope a mitad de semana, el resto de la semana ya participa del pool (D64).
+    const diasDePoolPorItem = new Map<string, ISODate[]>();
+    for (const [itemId, dias] of diasActivosPorItem) {
+      const conDirecta = diasConDirecta.get(itemId);
+      const libres = conDirecta === undefined ? dias : dias.filter((d) => !conDirecta.has(d));
+      if (libres.length > 0) diasDePoolPorItem.set(itemId, libres);
+    }
     repartirPool(
       escenario,
       estados,
       poolDisponible,
-      diasActivosPorItem,
-      itemsConDirecta,
+      diasDePoolPorItem,
       poolPorItem,
       ofrecidoPorItemDia,
       origenPoolPorItem,
@@ -1211,16 +1227,14 @@ function repartirPool(
   escenario: Escenario,
   estados: ReadonlyMap<string, EstadoItem>,
   poolDisponible: ReadonlyMap<string, ReadonlyMap<ISODate, number>>,
-  diasActivosPorItem: ReadonlyMap<string, ISODate[]>,
-  itemsConDirecta: ReadonlySet<string>,
+  diasDePoolPorItem: ReadonlyMap<string, ISODate[]>,
   poolPorItem: Map<string, number>,
   ofrecidoPorItemDia: Map<string, Map<ISODate, number>>,
   origenPorItem: Map<string, Map<string, number>>,
 ): void {
   /** Un item participa del pool esta semana si está activo, sin asignación directa y le falta trabajo. */
   const participa = (item: ItemPlanificable): boolean => {
-    if (!diasActivosPorItem.has(item.id)) return false;
-    if (itemsConDirecta.has(item.id)) return false;
+    if (!diasDePoolPorItem.has(item.id)) return false;
     const estado = estados.get(item.id);
     return estado !== undefined && estado.horasRestantes > EPS;
   };
@@ -1248,7 +1262,7 @@ function repartirPool(
         id: item.id,
         peso: item.pesoPrioridad,
         necesidad: estados.get(item.id)!.horasRestantes,
-        dias: new Set(diasActivosPorItem.get(item.id)),
+        dias: new Set(diasDePoolPorItem.get(item.id)),
       })),
     );
     for (const [itemId, dias] of ofrecidoPorDia) {

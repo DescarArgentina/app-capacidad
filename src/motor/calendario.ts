@@ -264,7 +264,9 @@ export function diaDeCorteEnSemana(
   // `ceil` porque un trabajo que ocupa "1.2 dias" termina durante el 2do dia,
   // no al cerrar el 1ro. Piso en 1 para que una proporcion > 0 nunca caiga antes
   // del primer dia disponible.
-  const indice = Math.max(1, Math.ceil(prop * diasDisponibles.length)) - 1;
+  // La tolerancia absorbe el error de punto flotante: con horas que son exactamente k días de capacidad, `prop * dias` puede dar
+  // 3,0000000000000004 y el `ceil` correría el fin un día (H-REDONDEO, D64).
+  const indice = Math.max(1, Math.ceil(prop * diasDisponibles.length - 1e-9)) - 1;
   return diasDisponibles[Math.min(indice, diasDisponibles.length - 1)]!;
 }
 

@@ -309,15 +309,17 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
     doc.font('Helvetica-Bold').fontSize(34).fillColor(AZUL_PORTADA).text('ANÁLISIS DE CAPACIDAD', MARGEN_LATERAL, 188, { width: anchoUtil, align: 'center' });
     doc.moveTo(MARGEN_LATERAL, 243).lineTo(ANCHO_A4 - MARGEN_DERECHO, 243).lineWidth(1).strokeColor(AZUL_CLARO).stroke();
     doc.font('Helvetica-Oblique').fontSize(20).fillColor(AZUL_CLARO);
-    doc.text(`(${CLIENTE_DEL_INFORME})`, MARGEN_LATERAL, 362, { width: anchoUtil, align: 'center' });
-    doc.text('(Informe semanal de capacidad y cotizaciones)', MARGEN_LATERAL, 396, { width: anchoUtil, align: 'center' });
+    doc.text(CLIENTE_DEL_INFORME, MARGEN_LATERAL, 362, { width: anchoUtil, align: 'center' });
+    doc.text('Informe semanal de capacidad y cotizaciones', MARGEN_LATERAL, 396, { width: anchoUtil, align: 'center' });
     doc.fontSize(9);
     const dato = (etiqueta: string, valor: string, y: number): void => {
       doc.text(`${etiqueta} ${valor}`, MARGEN_LATERAL, y, { width: anchoUtil, align: 'center', characterSpacing: 1 });
     };
-    dato('Fecha:', fechaLegible(informe.hoy), 702);
-    dato('Responsable:', documento.responsable, 726);
-    dato('Revisión:', String(documento.revision), 750);
+    // La fecha es la del momento en que se exporta (no la de la semana del informe).
+    const ahora = new Date();
+    const fechaDeExportacion = fechaLegible(`${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`);
+    dato('Fecha:', fechaDeExportacion, 726);
+    dato('Responsable:', documento.responsable, 750);
     doc.fillColor('#000000');
 
     // Página 2: índice (se completa al final, cuando se sabe en qué página cae cada sección).
@@ -328,6 +330,8 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
     doc.addPage();
     const paginasDeSecciones: Array<{ titulo: string; pagina: number }> = [];
     const registrar = (titulo: string): void => {
+      // Destino con nombre: el índice enlaza acá.
+      doc.addNamedDestination(`seccion-${paginasDeSecciones.length}`);
       paginasDeSecciones.push({ titulo, pagina: doc.bufferedPageRange().count });
     };
     const nuevaPaginaDeContenido = (): void => {
@@ -358,7 +362,7 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
     doc.switchToPage(paginaDelIndice);
     doc.font('Helvetica-Bold').fontSize(16).fillColor(AZUL).text('Índice', MARGEN_LATERAL, 106);
     let yEntrada = 140;
-    for (const s of paginasDeSecciones) {
+    for (const [indiceSeccion, s] of paginasDeSecciones.entries()) {
       const x = MARGEN_LATERAL + 12;
       const xFin = ANCHO_A4 - MARGEN_DERECHO;
       doc.font('Helvetica').fontSize(10).fillColor('#000000');
@@ -370,6 +374,8 @@ async function generarPdf(informe: Informe, documento: DatosDelDocumento): Promi
       const puntos = Math.max(0, Math.floor((xFin - anchoNumero - 4 - (x + ancho + 4)) / anchoPunto));
       doc.text('.'.repeat(puntos), x + ancho + 4, yEntrada, { lineBreak: false });
       doc.text(numero, xFin - anchoNumero, yEntrada, { lineBreak: false });
+      // Toda la línea del índice lleva al título correspondiente.
+      doc.goTo(x, yEntrada - 2, xFin - x, 14, `seccion-${indiceSeccion}`);
       yEntrada += 20;
     }
     const total = doc.bufferedPageRange().count;

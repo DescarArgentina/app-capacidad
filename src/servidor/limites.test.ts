@@ -1679,10 +1679,7 @@ describe('PAUSAS Y CIERRE (D32): todas las combinaciones', () => {
   caso(R, 'cerrar con fecha inexistente', 'rechaza', nuevo, ({ m, p }) => crud.cerrarProyecto(m.ctx, p, '2026-02-31'), { corregido: 'F-02' });
   caso(R, 'cerrar un proyecto inexistente', 'rechaza', mundo, (m) => crud.cerrarProyecto(m.ctx, 'no-existe', HOY), { mensaje: /no existe/ });
   caso(R, 'pausar de nuevo despues de reanudar (pausas multiples)', 'acepta', conPausaCerrada, ({ m, p }) => crud.pausarProyecto(m.ctx, p, '2026-04-06'));
-  caso(R, 'segunda pausa que empieza ANTES del fin de la primera (se superponen)', 'rechaza', conPausaCerrada, ({ m, p }) => crud.pausarProyecto(m.ctx, p, '2026-03-15'), {
-    hallazgo: 'F-11',
-    pregunta: 'D32 no dice que las pausas no puedan superponerse. ¿Se debe impedir una pausa que empieza dentro de una anterior (o antes de su fin)? Hoy se acepta.',
-  });
+  caso(R, 'segunda pausa que empieza ANTES del fin de la primera (se superponen)', 'rechaza', conPausaCerrada, ({ m, p }) => crud.pausarProyecto(m.ctx, p, '2026-03-15'), { corregido: 'F-11', mensaje: /no puede empezar antes/ });
   caso(R, 'cerrar con una fecha que cae antes del fin de una pausa anterior', 'rechaza', conPausaCerrada, ({ m, p }) => crud.cerrarProyecto(m.ctx, p, '2026-03-15'), {
     hallazgo: 'F-11',
     pregunta: 'Cerrar un proyecto con fecha de fin real anterior a una pausa ya cargada deja una pausa fuera de la vida del proyecto. ¿Se bloquea?',

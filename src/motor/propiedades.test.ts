@@ -1376,7 +1376,7 @@ describe('(l) forma correcta de afirmar "agregar una cotizacion no baja las hora
     expect(itemsAfectablesPorUnaCotizacionSinRecursos(datosBase, [], 'Diseño').has('S')).toBe(true);
   });
 
-  it('incluso puede ADELANTAR a un item: al atrasar a otro, la redistribucion D18 no sube al 100 % a la asignacion que quedaba y la persona libera tiempo para el pool', () => {
+  it('el contraejemplo que antes ADELANTABA a un item (pool excluido por semana completa) con el pool por dia (D64) ya no lo adelanta ni lo atrasa', () => {
     // Contraejemplo encontrado por fast-check (reducido): c0 (Gestion, 20 h) tiene una asignacion del 10 % a p0, otra del 40 % a p1 y otra en horas a k0.
     // Sin la cotizacion extra, cuando p1 termina la regla D18 sube a p0 al 100 % de c0 y a k0 (que quedo con 1 h pendiente al vencer su
     // asignacion) no le llega pool hasta que p0 termina. Con una cotizacion extra de Gestion que atrasa a p1, p0 queda en 10 % y c0 libera tiempo:
@@ -1388,8 +1388,9 @@ describe('(l) forma correcta de afirmar "agregar una cotizacion no baja las hora
     const sin = calcularConCotizaciones(c.datos, c.incluidas, c.opc).items.find((i) => i.id === 'k0#t0')!;
     const con = calcularConCotizaciones({ ...c.datos, cotizaciones: [...c.datos.cotizaciones, extra] }, [...c.incluidas, 'k-extra'], c.opc).items.find((i) => i.id === 'k0#t0')!;
     expect(con.fechaFinEstimada).not.toBeNull();
-    // Sola, k0#t0 termina mas tarde; con la cotizacion que compite por el pool de su area termina ANTES.
-    expect(sin.fechaFinEstimada === null || con.fechaFinEstimada! < sin.fechaFinEstimada).toBe(true);
+    // Antes (pool excluido la semana entera cuando habia asignacion directa) la cotizacion extra lo adelantaba; con el pool por dia (D64)
+    // k0#t0 recibe el pool los dias en que su asignacion ya no lo atiende, con o sin la cotizacion, y no cambia.
+    expect(con.fechaFinEstimada).toBe(sin.fechaFinEstimada);
   });
 });
 
@@ -2033,7 +2034,7 @@ describe('HALLAZGOS: horas faltantes para el limite y borde de punto flotante', 
 
   // Requisito: 27 h con 9 h por dia son exactamente tres dias de trabajo -> termina el miercoles. `Math.ceil(prop * dias)`
   // (calendario.ts:230) con prop = 0,6000000000000001 da 4 y la fecha sale el jueves cuando la eficiencia no es 1.
-  it.fails('HALLAZGO H-REDONDEO: horas = exactamente k dias de capacidad (con eficiencia 0,8 / 0,9 / 0,7 ...) terminan el dia k, no el siguiente', () => {
+  it('H-REDONDEO (CORREGIDO, D64): horas = exactamente k dias de capacidad (con eficiencia 0,8 / 0,9 / 0,7 ...) terminan el dia k, no el siguiente', () => {
     const dias = ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09'];
     const corridos: string[] = [];
     for (const eficiencia of [1, 0.8, 0.85, 0.9, 0.75, 0.7, 0.95]) {
@@ -2296,7 +2297,7 @@ describe('HALLAZGO: el resultado depende del orden en que se cargan los datos (b
   // orden de filas al leer la base) tiene que dar la MISMA fecha. `diaDeCorteEnSemana` (calendario.ts:230) hace Math.ceil(proporcion x dias):
   // cuando las horas que faltan son exactamente k dias de lo ofrecido, 126 h o 126,00000000000001 h (segun el orden en que se sumaron)
   // dan el dia k o el k+1.
-  it.fails('HALLAZGO H-REDONDEO-ORDEN: la misma carga con colaboradores / asignaciones / cotizaciones en otro orden termina un dia distinto', () => {
+  it('H-REDONDEO-ORDEN (CORREGIDO, D64): la misma carga con colaboradores / asignaciones / cotizaciones en otro orden termina un dia distinto', () => {
     const spec = {"colabs":[{"area":0,"sub":0,"horas":20,"alta":0,"baja":null}],"ausencias":[],"feriados":[],"proyectos":[{"area":0,"sub":0,"horas":10,"ini":0,"dl":null,"fin":null,"peso":null,"avance":null,"pausas":[],"multi":null}],"asigs":[],"cotizaciones":[{"area":0,"sub":0,"horas":252,"ini":18,"dl":null,"peso":null,"multi":[{"area":0,"sub":0,"peso":5},{"area":0,"sub":1,"peso":5}],"convertida":false,"asigs":[{"c":0,"p":0,"desde":0,"hasta":null,"dedic":{"tipo":"pct","v":100},"tope":null},{"c":0,"p":0,"desde":0,"hasta":null,"dedic":{"tipo":"pct","v":10},"tope":null}]}],"seleccion":3,"eficiencia":0.9,"hoy":7,"horizonte":8,"permutacion":249001} as EspecEscenario;
     const c = construir(spec);
     const semilla = spec.permutacion;

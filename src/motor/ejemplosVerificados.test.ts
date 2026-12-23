@@ -212,7 +212,7 @@ describe('Ejemplo 4 - horas sin fecha "hasta" (D53)', () => {
     }
   });
 
-  it('con otro proyecto al 50 %: las horas toman la otra mitad (22,5 h/semana): 90 h = 4 semanas, la semana 4 trae 10 h', () => {
+  it('con otro proyecto al 50 %: las horas toman la otra mitad (22,5 h/semana): 90 h = 4 semanas, la semana 4 trae 10 h directas + 9 h de pool el jueves y viernes (D64)', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [proyecto('A', { horasPresupuestadas: 5000 }), proyecto('B', { horasPresupuestadas: 5000 })],
@@ -223,7 +223,9 @@ describe('Ejemplo 4 - horas sin fecha "hasta" (D53)', () => {
     });
     const r = calcularModoReal(d, OPC);
     for (let n = 0; n < 4; n++) expect(horasEn(r, 'B', n)).toBeCloseTo(22.5, 9);
-    expect(horasEn(r, 'B', 4)).toBeCloseTo(10, 9);
+    // Semana 4: las 10 h que faltaban se cubren lunes a miércoles; jueves y viernes la asignación ya llegó a su tope y B (sin
+    // asignación directa esos días) recibe lo que Juan deja libre: 4,5 h por día (D64, pool día por día).
+    expect(horasEn(r, 'B', 4)).toBeCloseTo(19, 9);
     for (let n = 0; n < 8; n++) expect(horasEn(r, 'A', n)).toBeCloseTo(22.5, 9); // el 50 % definido no se reescala
   });
 });

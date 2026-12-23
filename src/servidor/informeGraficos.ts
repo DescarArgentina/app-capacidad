@@ -241,6 +241,6 @@ function envolver(titulo: string, partes: string[], ancho: number, alto: number)
 
 /** Imagen PNG del grafico, al doble de resolucion para que se vea nitida al imprimir. */
 export function graficoAPng(g: GraficoInforme): Buffer {
-  const resvg = new Resvg(g.svg, { fitTo: { mode: 'width', value: g.ancho * 2 }, font: { loadSystemFonts: true, defaultFontFamily: 'Arial' } });
+  const resvg = new Resvg(g.svg, { fitTo: { mode: 'width', value: g.ancho * 4 }, font: { loadSystemFonts: true, defaultFontFamily: 'Arial' } });
   return Buffer.from(resvg.render().asPng());
 }
