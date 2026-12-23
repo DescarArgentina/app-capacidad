@@ -112,7 +112,7 @@ function horasTotalesDeAreas(
 ): number {
   return areas.reduce((suma, a) => {
     const proyectadas =
-      a.horasConsumidas != null && a.porcentajeAvance != null && a.porcentajeAvance > 0
+      a.horasConsumidas != null && a.horasConsumidas > 0 && a.porcentajeAvance != null && a.porcentajeAvance > 0
         ? (a.horasConsumidas * 100) / a.porcentajeAvance
         : null;
     return suma + (proyectadas ?? a.horas);

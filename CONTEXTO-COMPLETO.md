@@ -237,8 +237,9 @@ T4 = jun-jul-ago; el año fiscal se nombra por el año en que termina (agosto). 
    la persona sin haber llegado a su tope) se reparten así (D18):
    - Con peso explícito reservan esa fracción; las **sin peso** (exclusivas) se reparten en partes iguales `(1 − Σ pesos explícitos)`; si `Σ > 1` el reparto es proporcional
      `horas_i = horas_día × peso_i / max(1, Σ)` (solo posible en cotizaciones; el exceso se informa como alerta, nunca se recorta en silencio).
-   - Si entre las asignaciones con peso que compartían un día alguna concluyó (agotó horas, cerró o llegó a su tope), su parte se reparte entre las que siguen activas
-     proporcional a su peso (`factorRedistribucion = 1/Σ original de las activas`); si siempre fue la única, el remanente va al pool del área.
+   - **D65 (2026-12-23) reemplaza el reescalado de D18:** cuando una asignación con peso concluye (agotó horas, cerró o llegó a su tope), las demás con peso **conservan su porcentaje**
+     (ya no se reparte su parte entre ellas). Lo liberado lo usan las **sin peso**, en partes iguales; si no hay ninguna, va al pool del área. (Lo que dicen más abajo las notas
+     de D18 / sección 19 sobre el factor de redistribución quedó sin efecto.)
    - Lo no reservado alimenta el **pool del área/subárea de la persona** (D12: una asignación a otro área descuenta del pool del área de la persona).
 2. **Paso 2 – consumo** de las horas directas acotadas a lo que falta del ítem; se anota lo **ofrecido** (para la fecha de fin).
 3. **Paso 2b – cierre por persona:** lo que el ítem no necesitó (`horasNoConsumidas`, porque terminó a mitad de semana) **vuelve al pool del área de la persona desde el día siguiente, en la
@@ -516,6 +517,7 @@ Estimaciones en pantalla vía motor (24.5); `PRAGMA user_version`; limpiar `veri
 | Fecha | Cambio |
 |---|---|
 | 2026-12-22 | **Revisión de documentación (pedido del usuario):** se corrigieron la fecha de actualización, el estado de Git y la regla 10 (`CLAUDE.md` manda, no se modifica ni se versiona de nuevo); se dejó constancia de que `RESUMEN-DE-LA-APP.md` no existe y de que los tags `lista-para-deploy-*` no coincidían con `CLAUDE.md`. |
+| 2026-12-23 | **D65 (pedido del usuario):** seis correcciones: la validación 7.1 solo cuenta proyectos en curso esa semana; al terminar una asignación con % las demás conservan el suyo (lo liberado va a las sin porcentaje o al pool; reemplaza el reescalado de D18); horas a % sobre toda la ventana (sin depender del horizonte); el cierre no toca las asignaciones en horas (queda la foto); avance con consumidas en cero toma las presupuestadas; al cambiar las horas del proyecto lo cargado en horas pasa a % del proyecto y se avisa. |
 | 2026-12-23 | **D64 (pedido del usuario):** PDF con portada sin paréntesis, fecha de exportación, sin revisión, índice con vínculos y gráficos más nítidos; pausas sin superponer (varias en períodos distintos); H-REDONDEO corregido; pool día por día; cierre desde Detalle igual que desde Datos. |
 | 2026-12-23 | **D63 (pedido del usuario):** dos porcentajes de asignación: la dedicación de la persona (tope 100 % por persona) no se suma entre personas de un mismo proyecto; la parte del proyecto (tope 100 % entre todas). La pantalla ya no bloquea ni confirma por la suma de dedicaciones. Auditoría completa: sin fin real si está pausado, lote sin repetidos. |
 | 2026-12-22 | **D62 (pedido del usuario):** el informe de Auditoría (y el semanal automático) sale con las plantillas de DESCAR: Excel sobre la plantilla (encabezado en cada hoja; se pierde el degradé superpuesto al banner), PDF vertical con portada, índice y banner imitando la de Word. Sin Word. Campos fijos de la app; Responsable = quien exporta; Revisión = número de informe. |

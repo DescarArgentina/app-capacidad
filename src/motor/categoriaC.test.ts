@@ -181,7 +181,7 @@ describe('C - modos de asignacion', () => {
     }
   });
 
-  it('C-13: D18 - al concluir una de las explicitas, su peso se redistribuye entre las que siguen activas (no al pool)', () => {
+  it('C-13: D65 - al concluir una de las explicitas, las que siguen conservan su % (lo liberado va al pool, no se reparte)', () => {
     // c1 con 3 asignaciones explicitas de 1/3 cada una a p1, p2, p3, todas superpuestas.
     // p1 tiene solo 1 semana de trabajo (45 h a 1/3 de peso => se cubre con 15h/semana,
     // 3 semanas), mientras p2 y p3 necesitan mucho mas. Cuando p1 concluye (agota sus
@@ -207,10 +207,10 @@ describe('C - modos de asignacion', () => {
     expect(semanaDeItem(r, 'p3', W1)!.horasDirectas).toBeCloseTo(15, 9);
     // Semana 2: p1 ya cerro sus 15 h en la semana 1 (deja de "necesitar"), pero sigue
     // apareciendo en `porSemana` (su rango de fechas sigue vigente) con 0 horas nuevas.
-    // Su 1/3 de peso se redistribuye entre p2 y p3: cada una pasa a 1/2 de peso -> 45/2=22.5 h.
+    // D65: su 1/3 NO se reparte entre p2 y p3: cada una conserva su 1/3 -> 15 h; lo liberado (15 h) va al pool.
     expect(semanaDeItem(r, 'p1', W2)!.horasTotales).toBe(0);
-    expect(semanaDeItem(r, 'p2', W2)!.horasDirectas).toBeCloseTo(22.5, 9);
-    expect(semanaDeItem(r, 'p3', W2)!.horasDirectas).toBeCloseTo(22.5, 9);
+    expect(semanaDeItem(r, 'p2', W2)!.horasDirectas).toBeCloseTo(15, 9);
+    expect(semanaDeItem(r, 'p3', W2)!.horasDirectas).toBeCloseTo(15, 9);
   });
 
   it('C-14: D18 - si la asignacion que concluye era la UNICA de la persona, su remanente cae al pool normal', () => {

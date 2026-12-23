@@ -14,6 +14,7 @@ import {
   type ResultadoValidacion,
   validarRangoDeParametro,
 } from '../motor/reglas';
+import { cambiosPorCambioDeHoras, totalEfectivoDeAreas } from '../motor/cambioDeHoras';
 import { diaDeSemanaISO, lunesDe } from '../motor/calendario';
 import type { DatosModelo, ISODate } from '../motor/tipos';
 import {
@@ -1732,6 +1733,8 @@ function actualizarProyectoValidado(
          FROM proyecto WHERE id = ?`,
     )
     .get(id);
+  // El total de antes se lee antes de guardar nada: con una sola área sus horas viven en el propio proyecto.
+  const totalAntes = totalDelProyecto(ctx.db, id);
   const resultado = ctx.db
     .prepare(
       `UPDATE proyecto
@@ -1778,6 +1781,7 @@ function actualizarProyectoValidado(
       porcentajeAvance: actual.porcentaje_avance,
       horasConsumidas: actual.horas_consumidas,
     });
+    pasarHorasFijasAPorcentaje(ctx, id, entrada.nombre.trim(), totalAntes, totalDelProyecto(ctx.db, id));
   }
   registrarAuditoria(ctx.db, {
     entidad: 'proyecto',
@@ -2076,12 +2080,18 @@ function actualizarSeguimientoMultiarea(
  * de la fecha de fin real pasan a terminar ese día. Las que empiezan después del cierre no se tocan (no se pueden
  * terminar antes de empezar: supuesto a confirmar). El motor ya recortaba la vigencia por el fin real, así que no
  * cambia ningún cálculo; cada asignación cerrada deja su rastro en Auditoría. Devuelve cuántas cerró.
+ *
+ * Las cargadas en HORAS (o como % del proyecto, que son horas) no se tocan (D65): su porcentaje sale de convertir esas
+ * horas sobre su ventana declarada, y si el cierre le pusiera fecha "hasta" a una que no tenía (o la acortara) cambiaría
+ * ese porcentaje hacia atrás y movería a los demás proyectos en curso con datos que no son reales. Quedan como estaban
+ * (la "foto") y el motor las corta igual en el fin real del proyecto.
  */
 function cerrarAsignacionesDeProyecto(ctx: Contexto, proyectoId: string, nombreProyecto: string, fechaFinReal: ISODate): number {
   const filas = ctx.db
     .prepare<[string, string, string], { id: string; colaborador_id: string; fecha_hasta: string | null }>(
       `SELECT id, colaborador_id, fecha_hasta FROM asignacion
-        WHERE proyecto_id = ? AND fecha_desde <= ? AND (fecha_hasta IS NULL OR fecha_hasta > ?)`,
+        WHERE proyecto_id = ? AND fecha_desde <= ? AND (fecha_hasta IS NULL OR fecha_hasta > ?)
+          AND NOT (modo = 'horas' OR (porcentaje_sobre = 'proyecto' AND peso_dedicacion IS NOT NULL))`,
     )
     .all(proyectoId, fechaFinReal, fechaFinReal);
   const momento = ahora();
@@ -2139,6 +2149,109 @@ function reabrirAsignacionesDeProyecto(ctx: Contexto, proyectoId: string, nombre
     reabiertas++;
   }
   return reabiertas;
+}
+
+/** Horas totales del proyecto como las usa el motor: por área, su proyección si tiene avance y consumidas, o su presupuesto. */
+function totalDelProyecto(db: BaseDatos, proyectoId: string): number {
+  const areas = leerAreasDeProyecto(db, proyectoId);
+  if (areas.length > 0) {
+    return totalEfectivoDeAreas(
+      areas.map((a) => ({ horas: a.horas, porcentajeAvance: a.porcentajeAvance, horasConsumidas: a.horasConsumidas })),
+    );
+  }
+  // Con una sola área el proyecto no tiene filas de áreas: sus horas y su avance están en el propio proyecto.
+  const p = db
+    .prepare<[string], { horas_totales: number; porcentaje_avance: number | null; horas_consumidas: number | null }>(
+      "SELECT horas_totales, porcentaje_avance, horas_consumidas FROM proyecto WHERE id = ?",
+    )
+    .get(proyectoId);
+  return p === undefined
+    ? 0
+    : totalEfectivoDeAreas([{ horas: p.horas_totales, porcentajeAvance: p.porcentaje_avance, horasConsumidas: p.horas_consumidas }]);
+}
+
+/**
+ * Cambió el total de horas del proyecto (D65): lo que estaba en horas fijas de las asignaciones (horas de la persona o
+ * su parte del proyecto) pasa a porcentaje del proyecto calculado con el total de ANTES, así el reparto no se mueve en
+ * ese momento y de ahí en adelante se adapta solo al total nuevo. Cada asignación tocada deja su rastro en Auditoría.
+ */
+function pasarHorasFijasAPorcentaje(
+  ctx: Contexto,
+  proyectoId: string,
+  nombreProyecto: string,
+  totalAntes: number,
+  totalDespues: number,
+): void {
+  const filas = ctx.db
+    .prepare<
+      [string],
+      {
+        id: string;
+        colaborador_id: string;
+        modo: 'porcentaje' | 'horas';
+        porcentaje_sobre: 'persona' | 'proyecto';
+        peso_dedicacion: number | null;
+        horas_asignadas: number | null;
+        tope_porcentaje_proyecto: number | null;
+        tope_horas_proyecto: number | null;
+      }
+    >(
+      `SELECT id, colaborador_id, modo, porcentaje_sobre, peso_dedicacion, horas_asignadas,
+              tope_porcentaje_proyecto, tope_horas_proyecto
+         FROM asignacion WHERE proyecto_id = ?`,
+    )
+    .all(proyectoId);
+  const cambios = cambiosPorCambioDeHoras(
+    filas.map((f) => ({
+      id: f.id,
+      modo: f.modo,
+      porcentajeSobre: f.porcentaje_sobre,
+      pesoDedicacion: f.peso_dedicacion,
+      horasAsignadas: f.horas_asignadas,
+      topePorcentajeProyecto: f.tope_porcentaje_proyecto,
+      topeHorasProyecto: f.tope_horas_proyecto,
+    })),
+    totalAntes,
+    totalDespues,
+  );
+  const momento = ahora();
+  const redondeo = (n: number): string => String(Math.round(n * 100) / 100);
+  for (const c of cambios) {
+    const fila = filas.find((f) => f.id === c.asignacionId)!;
+    if (c.nuevaCarga !== null) {
+      ctx.db
+        .prepare(
+          `UPDATE asignacion SET modo = ?, porcentaje_sobre = ?, peso_dedicacion = ?, horas_asignadas = ?,
+                  tope_porcentaje_proyecto = ?, tope_horas_proyecto = ?, modificado_por = ?, modificado_en = ?
+            WHERE id = ?`,
+        )
+        .run(
+          c.nuevaCarga.modo,
+          c.nuevaCarga.porcentajeSobre,
+          c.nuevaCarga.pesoDedicacion,
+          c.nuevaCarga.horasAsignadas,
+          c.nuevaCarga.topePorcentajeProyecto,
+          c.nuevaCarga.topeHorasProyecto,
+          ctx.usuarioId,
+          momento,
+          c.asignacionId,
+        );
+    }
+    const partes = [
+      c.horasPersona === null ? null : `horas de la persona: ${redondeo(c.horasPersona.antes)} h → ${redondeo(c.horasPersona.despues)} h`,
+      c.parteDelProyecto === null ? null : `parte del proyecto: ${redondeo(c.parteDelProyecto.antes)} h → ${redondeo(c.parteDelProyecto.despues)} h`,
+    ].filter((x): x is string => x !== null);
+    registrarAuditoria(ctx.db, {
+      entidad: 'asignacion',
+      entidadId: c.asignacionId,
+      accion: 'edicion',
+      usuarioId: ctx.usuarioId,
+      detalle:
+        `${nombreDe(ctx.db, 'colaborador', fila.colaborador_id) ?? '(colaborador desconocido)'} -> ${nombreProyecto}: ` +
+        `cambiaron las horas del proyecto (${redondeo(totalAntes)} h → ${redondeo(totalDespues)} h); ${partes.join(', ')}` +
+        (c.nuevaCarga === null ? '.' : ' (lo cargado en horas pasó a porcentaje del proyecto).'),
+    });
+  }
 }
 
 /** Cierre del proyecto: se completa la fecha de fin real (sección 21). */

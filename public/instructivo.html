@@ -424,7 +424,7 @@
       </div>
 
       <h3>Dedicación exclusiva</h3>
-      <p>Dejar el porcentaje (o las horas) en blanco equivale a una <strong>dedicación exclusiva</strong>: esa persona se lleva el 100 % de su capacidad disponible para ese destino, descontando lo que ya tenga comprometido en otras asignaciones con porcentaje explícito. Si tiene más de una asignación exclusiva a la vez, ese remanente se reparte en partes iguales entre todas.</p>
+      <p>Dejar el porcentaje (o las horas) en blanco equivale a una <strong>dedicación exclusiva</strong>: esa persona se lleva el 100 % de su capacidad disponible para ese destino, descontando lo que ya tenga comprometido en otras asignaciones con porcentaje explícito. Si tiene más de una asignación exclusiva a la vez, ese remanente se reparte en partes iguales entre todas. Cuando termina una asignación con porcentaje, <strong>las otras con porcentaje conservan el suyo</strong> (no se les reparte lo liberado): ese tiempo lo usan las asignaciones sin porcentaje, y si no hay ninguna, va al pool del área.</p>
 
       <h3>Reacomodar varias a la vez</h3>
       <p>Debajo del formulario aparecen dos listas editables en el momento, sin volver a abrir nada:</p>
@@ -631,7 +631,7 @@
       <p class="kicker">Dos reglas que el sistema aplica solo, para que nadie termine comprometido por encima de lo posible.</p>
 
       <h3>Por persona</h3>
-      <p>Si una persona queda pedida a más del 100 % de su propia capacidad en un proyecto <strong>confirmado</strong>, el sistema directamente no deja guardar esa asignación. Lo mismo vale para una cotización: tampoco se guarda hasta corregirla, y el mensaje dice a cuánto llegaría la persona en la semana más cargada, cuánto se pasa, la capacidad libre real de esa semana y cuántas semanas resultan afectadas. Ambos tipos de asignación se cargan desde el mismo lugar, eligiendo <span class="chip">Proyecto</span> o <span class="chip">Cotización</span> (sección 5).</p>
+      <p>Si una persona queda pedida a más del 100 % de su propia capacidad en un proyecto <strong>confirmado</strong>, el sistema directamente no deja guardar esa asignación. Solo cuentan las asignaciones cuyo proyecto (o cotización) está en curso esa semana: uno que todavía no empezó o que está pausado esa semana no suma. Lo mismo vale para una cotización: tampoco se guarda hasta corregirla, y el mensaje dice a cuánto llegaría la persona en la semana más cargada, cuánto se pasa, la capacidad libre real de esa semana y cuántas semanas resultan afectadas. Ambos tipos de asignación se cargan desde el mismo lugar, eligiendo <span class="chip">Proyecto</span> o <span class="chip">Cotización</span> (sección 5).</p>
       <p>Una asignación en porcentaje <strong>sin fecha «hasta»</strong> cuenta hasta que termina su proyecto: hasta la fecha de fin real si ya cerró y, si no, hasta la fecha estimada de fin que calcula el sistema (no hasta la fecha límite). Cada asignación se cierra con lo suyo, así que el resultado del control no depende de cuál se cargó primero. Cuando se carga una dedicación en horas <strong>con fecha «hasta»</strong>, el porcentaje equivalente cuenta solo los días en que la persona está en la empresa (entre su alta y su baja).</p>
       <p>Si se carga en horas <strong>sin fecha «hasta»</strong>, no hay porcentaje fijo: la asignación se comporta como una dedicación sin porcentaje y consume esas horas día a día hasta completarlas. Respeta los porcentajes que la persona ya tiene en otras asignaciones, reparte en partes iguales lo que le queda con las otras asignaciones sin porcentaje y, si no tiene otras, usa todo su tiempo. Por eso no puede sobreasignar a la persona por sí sola y el resultado no depende del horizonte. Al completar las horas la asignación termina y los porcentajes de las demás no cambian.</p>
 
@@ -640,6 +640,9 @@
       <ul class="lista">
         <li><strong>Dedicación de la persona:</strong> el tope del 100 % es por persona (en todos sus proyectos y cotizaciones), no por destino.</li>
         <li><strong>Parte del proyecto:</strong> la suma entre todas las personas no puede pasar del 100 % de las horas del proyecto; si se pasa, bloquea el guardado.</li>
+        <li><strong>Si cambiás las horas del proyecto:</strong> lo que estaba cargado en horas fijas (horas de la persona o su parte del proyecto) pasa a porcentaje del proyecto, para que se adapte al total nuevo. Antes de guardar, un cartel te dice qué asignaciones cambian de horas (por ejemplo, 40 h → 20 h); podés guardar igual o cancelar.</li>
+        <li><strong>Al cerrar un proyecto:</strong> las asignaciones cargadas en horas no se tocan (queda la foto como estaba y el proyecto deja de consumir capacidad desde el cierre); las de porcentaje terminan ese día.</li>
+        <li><strong>Avance y horas consumidas:</strong> la estimación solo se usa si las dos son distintas de cero; si alguna es cero, vale el presupuesto.</li>
       </ul>
       <div class="aviso importante">
         <span class="icono">!</span>

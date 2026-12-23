@@ -53,7 +53,7 @@ describe('G - casos golden', () => {
     expect(item.fechaFinEstimada).toBe(sumarDias(W3, 2)); // miercoles de W3
   });
 
-  it('G-03: 1 persona en 2 proyectos con pesos 70/30; al cerrar uno, el otro absorbe su remanente (D18)', () => {
+  it('G-03: 1 persona en 2 proyectos con pesos 70/30; al cerrar uno, el otro conserva su 30 % (D65)', () => {
     // p1 a 0.7 de peso: 45x0.7=31.5 h/semana, 3 semanas -> 94.5 h exactas (se cubre
     // justo al cierre de la semana 3). p2 a 0.3: 45x0.3=13.5 h/semana mientras p1 sigue
     // activo. Al concluir p1 en la semana 4, su 0.7 se redistribuye TODO a p2 (unica
@@ -80,8 +80,8 @@ describe('G - casos golden', () => {
     expect(p1.horasAsignadas).toBeCloseTo(94.5, 9);
     expect(p1.fechaFinEstimada).toBe(viernesDe(W3));
 
-    // Semana 4: p1 ya concluyo, p2 absorbe el 100% de la capacidad de c1.
-    expect(semanaDeItem(r, 'p2', W4)!.horasDirectas).toBeCloseTo(45, 9);
+    // Semana 4: p1 ya concluyo; p2 conserva su 30 % (13,5 h). Lo liberado ya no se reparte (D65).
+    expect(semanaDeItem(r, 'p2', W4)!.horasDirectas).toBeCloseTo(13.5, 9);
   });
 
   it('G-04: 2 proyectos cubiertos SOLO por pool (80/20), con ausencias reales en 2 de las 4 semanas', () => {

@@ -149,9 +149,9 @@ describe('Ejemplo 2 - fecha de fin de un proyecto con una persona (D5, secciones
 });
 
 describe('Ejemplo 3 - reparto entre proyectos de una persona (D18)', () => {
-  it('60 % + 40 %: 27 h y 18 h por semana; cuando A termina, B pasa a usar todo (45 h)', () => {
+  it('60 % + 40 %: 27 h y 18 h por semana; cuando A termina, B conserva su 40 % (18 h, D65)', () => {
     // A: 54 h a 27 h/semana -> semanas 0 y 1, termina el viernes 16/01.
-    // B (1.000 h): 18 h/semana mientras A está; al terminar A, su 40 % se reescala a 100 % -> 45 h desde la semana 2.
+    // B (1.000 h): 18 h/semana mientras A está; al terminar A, B sigue con su 40 % (D65 reemplaza al reescalado de D18): 18 h desde la semana 2; lo liberado va al pool.
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [proyecto('A', { horasPresupuestadas: 54 }), proyecto('B', { horasPresupuestadas: 1000 })],
@@ -165,7 +165,7 @@ describe('Ejemplo 3 - reparto entre proyectos de una persona (D18)', () => {
     expect(horasEn(r, 'B', 0)).toBeCloseTo(18, 9);
     expect(finDe(r, 'A')).toBe('2026-01-16');
     expect(horasEn(r, 'B', 1)).toBeCloseTo(18, 9);
-    expect(horasEn(r, 'B', 2)).toBeCloseTo(45, 9);
+    expect(horasEn(r, 'B', 2)).toBeCloseTo(18, 9);
     // Lo ocupado por Juan nunca pasa de lo que tiene.
     expect(r.alertasSobreasignacion).toEqual([]);
   });

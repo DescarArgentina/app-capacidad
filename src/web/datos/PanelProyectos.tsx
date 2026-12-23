@@ -17,7 +17,8 @@ import {
   type TodoLosDatos,
 } from './api';
 import { entradaDe } from './PanelAsignaciones';
-import { pedirCierreDeProyecto } from './cierreDeProyecto';
+import { asignacionesQueTerminan as queTerminan, pedirCierreDeProyecto } from './cierreDeProyecto';
+import { resumenDeCambioDeHoras } from './avisoDeCambioDeHoras';
 import { useAlDeshacer, useIdsRecreados, useRegistrarDeshacer } from '../deshacer';
 import {
   datosDeAreasParaEnviar,
@@ -208,13 +209,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
 
   /** Asignaciones del proyecto que terminan el día del cierre (las abiertas o que terminan después; D61). */
   const asignacionesQueTerminan = (proyectoId: string, fechaFinReal: string) =>
-    datos.asignaciones.filter(
-      (a) =>
-        a.tipoDestino === 'proyecto' &&
-        a.destinoId === proyectoId &&
-        a.fechaDesde <= fechaFinReal &&
-        (a.fechaHasta === null || a.fechaHasta > fechaFinReal),
-    );
+    queTerminan(datos.asignaciones, proyectoId, fechaFinReal);
 
   /** Asignaciones del proyecto que empiezan después del cierre: no serían contempladas (D61). */
   const asignacionesPosterioresAlCierre = (proyectoId: string, fechaFinReal: string) =>
@@ -241,7 +236,7 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
   const guardar = (): Promise<void> => guardarCon(undefined);
 
   /** `reabrir`: la decisión de reabrir también las asignaciones (solo al reabrir un proyecto); `undefined` = todavía no se preguntó. */
-  const guardarCon = async (reabrir: boolean | undefined): Promise<void> => {
+  const guardarCon = async (reabrir: boolean | undefined, horasConfirmadas = false): Promise<void> => {
     const locales: string[] = [];
     if (borrador.nombre.trim() === '') locales.push('El nombre es obligatorio.');
     locales.push(...validarFilasDeAreas(datos.areas, borrador.areas, borrador.horasPresupuestadas));
@@ -296,6 +291,30 @@ export function PanelProyectos({ datos, hoy, onRecargar, onConfirmar, pedidoEdic
           });
           return;
         }
+      }
+    }
+
+    // Cambiaron las horas del proyecto: se avisa qué asignaciones cambian de horas antes de guardar (D65).
+    if (!horasConfirmadas && borrador.id !== null) {
+      const antesDeEditar = datos.proyectos.find((p) => p.id === borrador.id);
+      const resumen =
+        antesDeEditar === undefined
+          ? null
+          : resumenDeCambioDeHoras(antesDeEditar, datos.asignaciones, borrador.areas, borrador.horasPresupuestadas!);
+      if (resumen !== null) {
+        onConfirmar({
+          titulo: `Cambian las horas de "${borrador.nombre.trim()}"`,
+          mensaje:
+            `Las horas del proyecto pasan de ${formatearNumero(resumen.totalAntes)} h a ${formatearNumero(resumen.totalDespues)} h. ` +
+            'Lo que estaba cargado en horas fijas pasa a porcentaje del proyecto (mantiene su parte en este momento) y desde ahí se adapta al total nuevo, ' +
+            'así que estas asignaciones cambian de horas:',
+          detalle: resumen.lineas.join(' · '),
+          textoConfirmar: 'Guardar igual',
+          alConfirmar: async () => {
+            await guardarCon(reabrir, true);
+          },
+        });
+        return;
       }
     }
 

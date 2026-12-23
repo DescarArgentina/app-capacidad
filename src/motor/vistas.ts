@@ -442,7 +442,13 @@ export function opcionesDeFiltro(resultado: ResultadoMotor): OpcionesDeFiltro {
 export function horasFinalesEstimadas(
   item: Pick<ResultadoItem, 'horasConsumidas' | 'porcentajeAvance'>,
 ): number | null {
-  if (item.horasConsumidas === null || item.porcentajeAvance === null || item.porcentajeAvance <= 0) {
+  // Las dos cifras tienen que ser distintas de cero; si no, se toman las presupuestadas (D65).
+  if (
+    item.horasConsumidas === null ||
+    item.porcentajeAvance === null ||
+    item.porcentajeAvance <= 0 ||
+    item.horasConsumidas <= 0
+  ) {
     return null;
   }
   return (item.horasConsumidas * 100) / item.porcentajeAvance;

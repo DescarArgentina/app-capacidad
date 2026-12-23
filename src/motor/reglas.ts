@@ -310,12 +310,12 @@ function rangoEfectivo(a: Asignacion | AsignacionPropuesta, datos: DatosModelo):
  * del proyecto o cotización, hasta su fin real, menos las pausas (D20, D32). Sin esto, la conversión de horas a porcentaje
  * contaba días anteriores al inicio o pausados, que el motor descarta (H-HORAS-VENTANA).
  */
-function ventanasDelDestino(a: Asignacion | AsignacionPropuesta, datos: DatosModelo): Rango[] {
+function ventanasDelDestino(a: Asignacion | AsignacionPropuesta, datos: DatosModelo, conFinReal = true): Rango[] {
   if (a.proyectoId !== null) {
     const p = datos.proyectos.find((x) => x.id === a.proyectoId);
     if (p === undefined) return [{ desde: null, hasta: null }];
     return restarIntervalos(
-      { desde: p.fechaInicio, hasta: p.fechaFinReal ?? null },
+      { desde: p.fechaInicio, hasta: conFinReal ? (p.fechaFinReal ?? null) : null },
       p.pausas.map((x) => ({ desde: x.desde, hasta: x.hasta })),
     );
   }
@@ -436,11 +436,12 @@ export function validarSobreasignacion(
     // Un proyecto que cerró antes de que la asignación empezara no le pide nada a la persona.
     const base = rangoEfectivo(a, datos);
     if (base === null) return null;
-    // Con fecha "hasta" la ventana está siempre cerrada: la declarada, o antes si el proyecto cerró (base.hasta no es null).
-    const rango: Rango = { desde: base.desde, hasta: base.hasta };
-    if (diferenciaEnDias(a.fechaDesde, rango.hasta!) < 0) return null;
+    // Igual que el motor: el porcentaje se mide sobre la ventana DECLARADA, sin recortarla por el fin real del proyecto
+    // (al cerrarse queda la "foto" como estaba, D65). Con fecha "hasta" la ventana siempre está cerrada.
+    const rango: Rango = { desde: a.fechaDesde, hasta: a.fechaHasta ?? base.hasta };
+    if (rango.hasta === null || diferenciaEnDias(a.fechaDesde, rango.hasta) < 0) return null;
     // Igual que el motor: solo cuentan los días en que el destino está activo (desde su inicio, sin pausas).
-    const rangos = ventanasDelDestino(a, datos)
+    const rangos = ventanasDelDestino(a, datos, false)
       .map((v) => interseccionDeRangos(rango, v))
       .filter((r): r is Rango => r !== null);
     let disponible = 0;
@@ -459,30 +460,51 @@ export function validarSobreasignacion(
 
   const violaciones: ViolacionSobreasignacion[] = [];
 
+  /** Días en que el destino de la asignación está en curso (desde su inicio, sin pausas): fuera de ellos no pide nada. */
+  const ventanasPorAsignacion = new Map<Asignacion | AsignacionPropuesta, Rango[]>();
+  const ventanasDe = (a: Asignacion | AsignacionPropuesta): Rango[] => {
+    let v = ventanasPorAsignacion.get(a);
+    if (v === undefined) {
+      v = ventanasDelDestino(a, datos);
+      ventanasPorAsignacion.set(a, v);
+    }
+    return v;
+  };
   for (const semana of semanas) {
     if (!rangoTocaSemana(semana, rangoDeAsignacion(propuesta))) continue;
     const capacidad = capacidadDe(semana);
     if (capacidad.dias === 0) continue;
 
-    const activas: Array<{ id: string; nombre: string; peso: number }> = [];
-
+    // Pesos de la semana: cada asignación pesa lo mismo todos sus días; lo que cambia día a día es cuáles están en curso.
+    const delaSemana: Array<{ a: Asignacion | AsignacionPropuesta; vigencia: Rango; id: string; nombre: string; peso: number }> = [];
     for (const a of existentes) {
       const rango = vigenciaDe(a);
       if (rango === null || !rangoTocaSemana(semana, rango)) continue;
       const peso = pesoEn(a, semana, capacidad);
       if (peso === null) continue; // sin peso explicito: se lleva el remanente, no sobreasigna
-      activas.push({ id: a.id, nombre: nombreDelDestino(a, datos), peso });
+      delaSemana.push({ a, vigencia: rango, id: a.id, nombre: nombreDelDestino(a, datos), peso });
     }
-
     const pesoPropuesto = pesoEn(propuesta, semana, capacidad);
     if (pesoPropuesto === null) continue;
-    activas.push({
+    delaSemana.push({
+      a: propuesta,
+      vigencia: vigenciaDe(propuesta)!,
       id: propuesta.id ?? 'nueva',
       nombre: nombreDelDestino(propuesta, datos),
       peso: pesoPropuesto,
     });
 
-    const suma = activas.reduce((t, a) => t + a.peso, 0);
+    // La semana se mide completa: solo compiten las asignaciones cuyo proyecto o cotización está en curso
+    // en algún momento de ESA semana dentro de su vigencia (un proyecto que todavía no empezó, o que está pausado toda
+    // la semana, no le pide nada a la persona). Los pesos no se achican por día: lun-mie 80 % + jue-vie 80 % se rechaza.
+    const activas = delaSemana.filter((x) =>
+      ventanasDe(x.a).some((v) => {
+        const comun = interseccionDeRangos(x.vigencia, v);
+        return comun !== null && rangoTocaSemana(semana, comun);
+      }),
+    );
+    if (!activas.some((x) => x.a === propuesta)) continue;
+    const suma = activas.reduce((t, x) => t + x.peso, 0);
     if (suma <= 1 + 1e-9) continue;
 
     const sumaPrevia = suma - pesoPropuesto;
@@ -493,10 +515,10 @@ export function validarSobreasignacion(
       capacidadHoras: capacidad.horas,
       horasLibres: Math.max(0, capacidad.horas * (1 - sumaPrevia)),
       horasDeExceso: capacidad.horas * (suma - 1),
-      detalle: activas.map((a) => ({
-        asignacionId: a.id,
-        nombre: a.nombre,
-        porcentaje: a.peso * 100,
+      detalle: activas.map((x) => ({
+        asignacionId: x.id,
+        nombre: x.nombre,
+        porcentaje: x.peso * 100,
       })),
     });
   }

@@ -54,7 +54,9 @@ describe('N-1: una asignación abierta dura hasta el fin estimado (o real) de su
   });
 
   it('mientras A sigue en marcha, la misma asignación sí sobreasigna', () => {
-    const v = validarSobreasignacion(base(), propuesta({ fechaDesde: semana(0), fechaHasta: semana(0) }), HOY);
+    // B ya tiene que estar en curso esa semana: un proyecto que todavia no empezo no le pide nada a la persona (D65).
+    const enCurso = base({ proyectos: [proyecto('A', { horasPresupuestadas: 45 }), proyecto('B', { horasPresupuestadas: 1000 })] });
+    const v = validarSobreasignacion(enCurso, propuesta({ fechaDesde: semana(0), fechaHasta: semana(0) }), HOY);
     expect(v.length).toBeGreaterThan(0);
     expect(v[0]!.porcentajeTotal).toBeCloseTo(140, 6);
   });
@@ -77,7 +79,8 @@ describe('N-1: una asignación abierta dura hasta el fin estimado (o real) de su
       ],
     });
     expect(validarSobreasignacion(d, propuesta({ fechaDesde: semana(8) }), HOY)).toEqual([]);
-    expect(validarSobreasignacion(d, propuesta({ fechaDesde: semana(1), fechaHasta: semana(1) }), HOY).length).toBeGreaterThan(0);
+    const bEnCurso = { ...d, proyectos: [d.proyectos[0]!, proyecto('B', { horasPresupuestadas: 1000 })] };
+    expect(validarSobreasignacion(bEnCurso, propuesta({ fechaDesde: semana(1), fechaHasta: semana(1) }), HOY).length).toBeGreaterThan(0);
   });
 
   it('el resultado no depende de cuál de las dos asignaciones abiertas se carga primero', () => {
@@ -162,7 +165,7 @@ describe('N-3: una cotización nunca modifica a los proyectos reales (modelo par
     }
   });
 
-  it('entre proyectos reales D18 sigue igual: al concluir uno, su parte pasa a los que quedan', () => {
+  it('entre proyectos reales (D65): al concluir uno, el que queda conserva su % (no absorbe el del otro)', () => {
     const d = datos({
       colaboradores: [colaborador('juan')],
       proyectos: [proyecto('A', { horasPresupuestadas: 1000 }), proyecto('B', { horasPresupuestadas: 20 })],
@@ -173,7 +176,7 @@ describe('N-3: una cotización nunca modifica a los proyectos reales (modelo par
     });
     const r = calcularModoReal(d, { hoy: HOY, horizonteSemanas: 6 });
     expect(semanaDeItem(r, 'A', semana(0))!.horasDirectas).toBeCloseTo(22.5, 6);
-    expect(semanaDeItem(r, 'A', semana(5))!.horasDirectas).toBeCloseTo(45, 6);
+    expect(semanaDeItem(r, 'A', semana(5))!.horasDirectas).toBeCloseTo(22.5, 6);
   });
 });
 

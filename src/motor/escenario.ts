@@ -85,7 +85,10 @@ function normalizarPrioridad(peso: number | null): { valor: number; normalizada:
  * alguna, no hay con que proyectar (`null`, no una division por cero).
  */
 export function horasFinalesEstimadasDe(p: Pick<Proyecto, 'horasConsumidas' | 'porcentajeAvance'>): number | null {
-  if (p.horasConsumidas === null || p.porcentajeAvance === null || p.porcentajeAvance <= 0) return null;
+  // El dato solo vale si las dos cifras son distintas de cero: con alguna en cero se toman las presupuestadas (D65).
+  if (p.horasConsumidas === null || p.porcentajeAvance === null || p.porcentajeAvance <= 0 || p.horasConsumidas <= 0) {
+    return null;
+  }
   return (p.horasConsumidas * 100) / p.porcentajeAvance;
 }
 

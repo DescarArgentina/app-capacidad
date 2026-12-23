@@ -11,12 +11,22 @@ import { cantidadConNombre, formatearFecha } from '../formato';
 import type { AccionDeshacer } from '../deshacer';
 import type { RegistroDeIdsRecreados } from '../idsRecreados';
 
-/** Asignaciones del proyecto que terminan el día del cierre (las abiertas o que terminan después). */
+/** Cargada en horas (o como % del proyecto, que son horas): el cierre no la toca, queda como estaba (D65). */
+function esEnHoras(a: AsignacionListada): boolean {
+  return a.modo === 'horas' || (a.porcentajeSobre === 'proyecto' && a.pesoDedicacion !== null);
+}
+
+/**
+ * Asignaciones del proyecto que terminan el día del cierre (las abiertas o que terminan después). Las cargadas en horas
+ * no: conservan su ventana para que el cierre no cambie el porcentaje de nadie hacia atrás; el motor las corta igual
+ * en el fin real del proyecto.
+ */
 export function asignacionesQueTerminan(asignaciones: readonly AsignacionListada[], proyectoId: string, fechaFinReal: string): AsignacionListada[] {
   return asignaciones.filter(
     (a) =>
       a.tipoDestino === 'proyecto' &&
       a.destinoId === proyectoId &&
+      !esEnHoras(a) &&
       a.fechaDesde <= fechaFinReal &&
       (a.fechaHasta === null || a.fechaHasta > fechaFinReal),
   );

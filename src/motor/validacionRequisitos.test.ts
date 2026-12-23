@@ -1155,16 +1155,14 @@ describe('S7.1 - el validador de guardado no debe bloquear cargas que el motor N
       expect(r.alertasSobreasignacion).toHaveLength(0);
     });
 
-    // PREGUNTA P-6 (comportamiento fijado, no es un it.fails porque D18 lo explica literalmente): la asignacion
-    // vieja de P1 sigue "declarada" (abierta) y se la considera "concluida que compartia fecha" (D18, caso
-    // Shapecorp/PRODISMO), asi que la nueva al 80 % se infla al 100 % (45 h a P2, 0 al pool) aunque P1 y P2 jamas
-    // coincidieron en el tiempo. Con la asignacion de P1 cerrada (fechaHasta) daria 36 h a P2 y 9 h al pool.
-    it('(comportamiento actual) una asignacion nueva al 80 % posterior al cierre de otro proyecto consume el 100 %', () => {
+    // PREGUNTA P-6, CORREGIDA (D65): ya no se redistribuye a las asignaciones con %. La nueva al 80 % se queda en 80 %
+    // (36 h a P2, 9 h al pool) con la asignacion vieja de P1 abierta o cerrada.
+    it('[CORREGIDO D65] una asignacion nueva al 80 % posterior al cierre de otro proyecto conserva su 80 %', () => {
       const r = calcularModoReal(conP2(), OPC_FEB);
       const feb = semanaDeColaborador(r, 'juan', '2026-02-02')!;
-      expect(feb.demanda).toBeCloseTo(1, 9);
-      expect(feb.horasPorItem['P2']).toBeCloseTo(45, 6);
-      expect(feb.horasAlPool).toBeCloseTo(0, 6);
+      expect(feb.demanda).toBeCloseTo(0.8, 9);
+      expect(feb.horasPorItem['P2']).toBeCloseTo(36, 6);
+      expect(feb.horasAlPool).toBeCloseTo(9, 6);
 
       const conFechaHasta: DatosModelo = {
         ...conP2(),

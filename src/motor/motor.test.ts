@@ -285,8 +285,8 @@ describe('asignacion con peso explicito: el resto va al pool (D18)', () => {
   });
 });
 
-describe('la sobreviviente de un peso compartido se lleva todo cuando la otra concluye (D18, caso Shapecorp/PRODISMO)', () => {
-  it('agota una asignacion y la otra pasa de su peso chico al 100 % desde la semana siguiente', () => {
+describe('la sobreviviente de un peso compartido conserva su % cuando la otra concluye (D65, reemplaza a D18; caso Shapecorp/PRODISMO)', () => {
+  it('agota una asignacion y la otra sigue con su peso chico: lo liberado va al pool, no se le reparte', () => {
     const d = datos({
       colaboradores: [colaborador('alejandro')],
       proyectos: [
@@ -305,13 +305,13 @@ describe('la sobreviviente de un peso compartido se lleva todo cuando la otra co
     // Semana 2: prodismo ya no tiene nada para consumir.
     expect(semanaDeItem(r, 'prodismo', W2)!.horasTotales).toBeCloseTo(0, 9);
 
-    // Semana 2 completa: shapecorp (1 % declarado) pasa a llevarse el 100 % de
-    // alejandro, no solo su 1 %, porque prodismo (con quien compartia) ya concluyo.
+    // Semana 2 completa: shapecorp sigue con su 1 % declarado (0,45 h). Lo que dejo libre prodismo
+    // (44,55 h) NO se le reparte: va al pool del area (D65).
     const shapecorpW2 = semanaDeItem(r, 'shapecorp', W2)!;
-    expect(shapecorpW2.horasDirectas).toBeCloseTo(45, 9);
+    expect(shapecorpW2.horasDirectas).toBeCloseTo(0.45, 9);
     const alejandroW2 = semanaDeColaborador(r, 'alejandro', W2)!;
-    expect(alejandroW2.horasAlPool).toBeCloseTo(0, 9);
-    expect(alejandroW2.demanda).toBeCloseTo(1, 9);
+    expect(alejandroW2.horasAlPool).toBeCloseTo(44.55, 9);
+    expect(alejandroW2.demanda).toBeCloseTo(0.01, 9);
     expect(alejandroW2.sobreasignado).toBe(false);
   });
 
@@ -334,7 +334,7 @@ describe('la sobreviviente de un peso compartido se lleva todo cuando la otra co
     expect(semanaDeColaborador(r, 'alejandro', W2)!.horasAlPool).toBeCloseTo(0, 9);
   });
 
-  it('generaliza a N: si quedan 2 activas de 3, se reparten lo liberado proporcional a su propio peso', () => {
+  it('generaliza a N: si quedan 2 activas de 3, cada una conserva su peso y lo liberado va al pool', () => {
     const d = datos({
       colaboradores: [colaborador('martina')],
       proyectos: [
@@ -354,15 +354,14 @@ describe('la sobreviviente de un peso compartido se lleva todo cuando la otra co
     expect(semanaDeItem(r, 'pA', W1)!.horasAcumuladas).toBeCloseTo(10, 9);
     expect(semanaDeItem(r, 'pA', W2)!.horasTotales).toBeCloseTo(0, 9);
 
-    // Semana 2: el 50 % liberado por pA se reparte entre pB y pC proporcional a su
-    // propio peso (0,3 y 0,2 -> quedan en 0,6 y 0,4 del total de martina), nada al pool.
+    // Semana 2: el 50 % liberado por pA NO se reparte: pB y pC siguen en 0,3 y 0,2 y el resto va al pool (D65).
     const pBW2 = semanaDeItem(r, 'pB', W2)!;
     const pCW2 = semanaDeItem(r, 'pC', W2)!;
-    expect(pBW2.horasDirectas).toBeCloseTo(45 * 0.6, 9);
-    expect(pCW2.horasDirectas).toBeCloseTo(45 * 0.4, 9);
+    expect(pBW2.horasDirectas).toBeCloseTo(45 * 0.3, 9);
+    expect(pCW2.horasDirectas).toBeCloseTo(45 * 0.2, 9);
     const martinaW2 = semanaDeColaborador(r, 'martina', W2)!;
-    expect(martinaW2.horasAlPool).toBeCloseTo(0, 9);
-    expect(martinaW2.demanda).toBeCloseTo(1, 9);
+    expect(martinaW2.horasAlPool).toBeCloseTo(45 * 0.5, 9);
+    expect(martinaW2.demanda).toBeCloseTo(0.5, 9);
     expect(martinaW2.sobreasignado).toBe(false);
   });
 });

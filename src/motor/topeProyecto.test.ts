@@ -411,7 +411,7 @@ describe('la redistribucion de una asignacion concluida no oculta una sobreasign
     }
   });
 
-  it('lo que ya funcionaba sigue igual: si las que quedan suman menos de 1, se reparten hasta 100 %', () => {
+  it('D65: si las que quedan suman menos de 1, conservan su % (no se reparten hasta 100 %)', () => {
     const d = datos({
       colaboradores: [colaborador('c1')],
       proyectos: [proyecto('a', { horasPresupuestadas: 9000 }), proyecto('b', { horasPresupuestadas: 9000 }), proyecto('vieja', { horasPresupuestadas: 18 })],
@@ -422,6 +422,6 @@ describe('la redistribucion de una asignacion concluida no oculta una sobreasign
       ],
     });
     const r = calcularModoReal(d, { hoy: W1, horizonteSemanas: 10 });
-    expect(semanaDeColaborador(r, 'c1', semana(6))!.horasEnAsignaciones).toBeCloseTo(45, 6); // 0,6 + 0,4 de 45 h
+    expect(semanaDeColaborador(r, 'c1', semana(6))!.horasEnAsignaciones).toBeCloseTo(22.5, 6); // 0,3 + 0,2 de 45 h
   });
 });

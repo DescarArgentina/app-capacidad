@@ -651,16 +651,41 @@ function calcularConHorizonte(
     }
   }
 
+  /**
+   * Capacidad de una persona en una semana. Las del horizonte ya están calculadas; las de afuera (semanas anteriores al
+   * arranque o posteriores al horizonte) se calculan al pedirlas, así la conversión de horas a porcentaje usa toda la
+   * ventana de la asignación y no cambia con el horizonte elegido (D65).
+   */
+  const colaboradorPorId = new Map(datos.colaboradores.map((c) => [c.id, c]));
+  const detalleDe = (colaboradorId: string, semana: SemanaISO): DetalleCapacidadSemanal | undefined => {
+    const clave = claveAusencia(colaboradorId, semana);
+    const hecho = capacidad.get(clave);
+    if (hecho !== undefined) return hecho;
+    const colaborador = colaboradorPorId.get(colaboradorId);
+    if (colaborador === undefined) return undefined;
+    const detalle = calcularCapacidadSemanal({
+      colaborador,
+      semana,
+      ausencia: indices.ausencias.get(clave),
+      horasExcepcion: indices.excepciones.get(semana) ?? 0,
+      parametros: datos.parametros,
+      semanaActual,
+      factorEstacional: factorEstacionalAplicable(factores, colaborador, semana),
+    });
+    capacidad.set(clave, detalle);
+    return detalle;
+  };
+
   /** Horas por día hábil activo de una persona en una semana. */
   const horasPorDia = (colaboradorId: string, semana: SemanaISO): number => {
-    const d = capacidad.get(claveAusencia(colaboradorId, semana));
+    const d = detalleDe(colaboradorId, semana);
     if (d === undefined || d.diasActivos.length === 0) return 0;
     return d.horasEfectivas / d.diasActivos.length;
   };
 
   /** Días hábiles de la semana en que la persona está vigente (alta / baja). */
   const diasVigentes = (colaboradorId: string, semana: SemanaISO): readonly ISODate[] =>
-    capacidad.get(claveAusencia(colaboradorId, semana))?.diasActivos ?? [];
+    detalleDe(colaboradorId, semana)?.diasActivos ?? [];
 
   // --------------------------------------------------- asignaciones preparadas
   const itemPorId = new Map(escenario.items.map((i) => [i.id, i]));
@@ -781,26 +806,11 @@ function calcularConHorizonte(
         const explicitas = activas.filter((p) => p.peso !== null);
         const sinPeso = activas.filter((p) => p.peso === null);
 
-        // Si entre las asignaciones con peso explicito que compartian esta fecha con las
-        // que siguen activas hoy hay alguna que ya concluyo (agoto sus horas o cerro), su
-        // parte liberada se reparte entre las que quedan activas, proporcional al peso de
-        // cada una — nunca al pool mientras siga habiendo alguna activa con la que
-        // compartia (D18, caso Shapecorp/PRODISMO, generalizado a N asignaciones). Si esta
-        // asignacion siempre fue la unica de la persona, se preserva el diseno original:
-        // su remanente sigue yendo al pool del area.
-        // Solo cuentan las asignaciones de proyectos: que concluya una de cotización no libera
-        // nada para las reales (la cotización es un modelo paralelo, nunca adelanta un proyecto).
-        const vigentesDeclaradas = asignaciones.filter(
-          (p) => p.peso !== null && !p.esDeCotizacion && dentroDeRango(dia, p.rangoDeclarado),
-        );
-        const sumaExplicitaOriginal = explicitas.reduce((s, p) => s + (p.peso ?? 0), 0);
-        const huboConcluidas =
-          vigentesDeclaradas.length > explicitas.filter((p) => !p.esDeCotizacion).length;
-        // Solo se redistribuye hacia ARRIBA: si las que siguen activas ya suman 1 o mas, se queda
-        // como esta y la sobreasignacion se ve (nunca se achica un exceso real a 100 %, seccion 19).
-        const factorRedistribucion =
-          huboConcluidas && sumaExplicitaOriginal > EPS && sumaExplicitaOriginal < 1 ? 1 / sumaExplicitaOriginal : 1;
-        const sumaExplicita = sumaExplicitaOriginal * factorRedistribucion;
+        // Una asignación con porcentaje fijo mantiene SIEMPRE su porcentaje: cuando otra concluye (agotó sus
+        // horas o cerró) no se reparte su parte entre las que quedan con porcentaje (D65, reemplaza a D18).
+        // Lo que no reservan los porcentajes fijos lo usan las asignaciones sin porcentaje, en partes iguales;
+        // si no hay ninguna, va al pool del área.
+        const sumaExplicita = explicitas.reduce((s, p) => s + (p.peso ?? 0), 0);
 
         // Lo que no reservaron los pesos explícitos: se lo llevan las asignaciones sin
         // peso (en partes iguales), y si no hay ninguna, va al pool.
@@ -821,7 +831,7 @@ function calcularConHorizonte(
         };
 
         for (const p of explicitas) {
-          const pesoEfectivo = (p.peso ?? 0) * factorRedistribucion;
+          const pesoEfectivo = p.peso ?? 0;
           const horas = acotarAlTope(p, (porDia * pesoEfectivo) / divisor);
           acumular(horasPorItemLocal, p.itemId, horas);
           acumularDia(horasPorItemDiaLocal, p.itemId, dia, horas);
@@ -1113,7 +1123,15 @@ function prepararAsignaciones(
     // comporta como una dedicación sin peso (respeta los pesos explícitos de la persona, reparte en partes iguales
     // lo que queda y, si está sola, usa todo su tiempo) y termina sola al consumir esas horas (D53).
     const abiertaEnHoras = esAbiertaEnHoras(asignacion);
-    const peso = abiertaEnHoras ? null : resolverPeso(asignacion, item, rangos, semanas, horasPorDia, diasVigentes, avisos);
+    // El porcentaje al que se convierten las horas se mide sobre la ventana declarada, SIN recortarla por el fin real
+    // del proyecto: al cerrarse queda la "foto" como estaba y lo que cambia es de ahí en adelante (D65).
+    const rangosParaConvertir = restarIntervalos(
+      { desde: item.fechaInicio, hasta: null },
+      item.pausas.map((p) => ({ desde: p.desde, hasta: p.hasta })),
+    ).map((v) => interseccion(rangoAsignacion, v));
+    const peso = abiertaEnHoras
+      ? null
+      : resolverPeso(asignacion, item, rangosParaConvertir, semanas, horasPorDia, diasVigentes, avisos);
     // La parte del proyecto, en % (sobre las horas totales de hoy) o en horas fijas.
     const topePorcentaje = asignacion.topePorcentajeProyecto ?? null;
     const topeDeclarado =
@@ -1202,13 +1220,22 @@ function capacidadEnRango(
   horasPorDia: (colaboradorId: string, semana: SemanaISO) => number,
   diasVigentes: (colaboradorId: string, semana: SemanaISO) => readonly ISODate[],
 ): number {
+  // Se recorre TODA la ventana de la asignación, no solo las semanas del horizonte calculado: así el porcentaje al que
+  // se convierten las horas no depende de cuánto se proyecta (D65). `semanas` solo acota una ventana sin fin.
+  const SEMANAS_MAXIMAS = 520;
+  const ultimaDelHorizonte = semanas[semanas.length - 1];
   let total = 0;
-  for (const semana of semanas) {
-    const vigentes = new Set(diasVigentes(colaboradorId, semana));
-    let dias = 0;
-    for (const rango of rangos) dias += diasHabilesDeSemanaEn(semana, rango).filter((d) => vigentes.has(d)).length;
-    if (dias === 0) continue;
-    total += horasPorDia(colaboradorId, semana) * dias;
+  for (const rango of rangos) {
+    if (rango.desde === null) continue;
+    const fin = rango.hasta ?? ultimaDelHorizonte;
+    if (fin === undefined || diferenciaEnDias(rango.desde, fin) < 0) continue;
+    const delRango = semanasEntre(lunesDe(rango.desde), fin).slice(0, SEMANAS_MAXIMAS);
+    for (const semana of delRango) {
+      const vigentes = new Set(diasVigentes(colaboradorId, semana));
+      const dias = diasHabilesDeSemanaEn(semana, rango).filter((d) => vigentes.has(d)).length;
+      if (dias === 0) continue;
+      total += horasPorDia(colaboradorId, semana) * dias;
+    }
   }
   return total;
 }
