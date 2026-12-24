@@ -1,7 +1,0 @@
-﻿ 0-Abrir aplicacion.bat            |  9 ++++++---
- CONTEXTO-COMPLETO.md              |  1 +
- DECISIONES.md                     |  9 +++++++++
- src/importador/planilla.ts        |  4 +++-
- src/servidor/importarAusencias.ts |  5 +++--
- src/servidor/informeFormatos.ts   | 10 +++++++---
- 6 files changed, 29 insertions(+), 9 deletions(-)
